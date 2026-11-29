@@ -1,4 +1,5 @@
-import { Swords, SkipForward, FlagOff } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { Swords, SkipForward, FlagOff, ChevronRight } from 'lucide-react';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
 import { useMapStore } from '../../store/useMapStore.js';
@@ -9,33 +10,43 @@ export default function InitiativeBar({ isGM, myTokenId }) {
   const selectToken = useRoomStore((s) => s.selectToken);
   const tokens = useMapStore((s) => s.tokens);
 
-  const active = useCombatStore((s) => s.active);
+  const phase = useCombatStore((s) => s.phase);
   const round = useCombatStore((s) => s.round);
   const turnIndex = useCombatStore((s) => s.turnIndex);
   const order = useCombatStore((s) => s.order);
 
-  if (!active || order.length === 0) return null;
+  if (phase !== 'active' || order.length === 0) return null;
 
   const currentEntry = order[turnIndex];
   const canAdvance = isGM || (myTokenId && currentEntry?.tokenId === myTokenId);
 
+  // เรียงคิวหมุนวนโดยเอาเจ้าของเทิร์นปัจจุบันขึ้นซ้ายสุด แล้วไล่คิวถัดไปทางขวา
+  const rotatedQueue = order.map((_, offset) => {
+    const idx = (turnIndex + offset) % order.length;
+    return {
+      entry: order[idx],
+      isCurrent: offset === 0,
+      isNextRoundStart: offset > 0 && idx === 0,
+    };
+  });
+
   return (
     <div
-      className="glass-panel hud-interactive"
+      className="glass-panel hud-interactive init-bar-track"
       style={{
         padding: '7px 10px',
         display: 'flex',
         alignItems: 'center',
         gap: 8,
         maxWidth: '100%',
-        borderColor: 'rgba(250, 204, 21, 0.42)',
+        borderColor: `${currentEntry?.color || '#FACC15'}77`,
       }}
     >
       {/* ป้ายรอบปัจจุบัน */}
       <div
         className="badge-pill"
         style={{
-          background: 'rgba(250, 204, 21, 0.14)',
+          background: 'rgba(250, 204, 21, 0.16)',
           borderColor: 'rgba(250, 204, 21, 0.5)',
           color: '#FACC15',
           fontWeight: 700,
@@ -46,65 +57,112 @@ export default function InitiativeBar({ isGM, myTokenId }) {
         <span className="font-display">R{round}</span>
       </div>
 
-      {/* รายชื่อคิว Initiative เลื่อนแนวนอนได้บนมือถือ */}
+      {/* คิวเทิร์น: ถึงเทิร์นใครโชว์กรอบ+ชื่อเต็ม คิวถัดไปโชว์เฉพาะไอคอนเรียงไปทางขวา */}
       <div
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: 6,
+          gap: 5,
           overflowX: 'auto',
           flex: 1,
-          paddingBottom: 2,
+          padding: '2px 0',
           scrollbarWidth: 'none',
         }}
       >
-        {order.map((entry, idx) => {
-          const isCurrent = idx === turnIndex;
+        {rotatedQueue.map(({ entry, isCurrent, isNextRoundStart }, pos) => {
           const live = tokens.find((t) => t.id === entry.tokenId);
-          const hp = live?.hp ?? 0;
+          const isDead = (live?.hp ?? 0) <= 0;
 
           return (
-            <button
-              key={entry.tokenId}
-              type="button"
-              onClick={() => selectToken(entry.tokenId)}
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
-                padding: '5px 10px',
-                borderRadius: 999,
-                flexShrink: 0,
-                cursor: 'pointer',
-                fontFamily: 'var(--font-body)',
-                fontSize: '0.76rem',
-                color: isCurrent ? '#12141E' : 'var(--text-main)',
-                fontWeight: isCurrent ? 700 : 500,
-                background: isCurrent
-                  ? 'linear-gradient(135deg, #FACC15 0%, #F2C679 100%)'
-                  : 'rgba(12, 14, 22, 0.68)',
-                border: `1px solid ${isCurrent ? '#FACC15' : `${entry.color}55`}`,
-                boxShadow: isCurrent ? '0 0 14px rgba(250, 204, 21, 0.4)' : 'none',
-                opacity: hp <= 0 ? 0.45 : 1,
-              }}
-            >
-              <span>{entry.icon}</span>
-              <span>{entry.name}</span>
-              <span
-                className="font-display"
-                style={{
-                  fontSize: '0.72rem',
-                  opacity: isCurrent ? 0.85 : 0.7,
-                }}
-              >
-                {entry.total}
-              </span>
-            </button>
+            <div key={entry.tokenId} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
+              {pos > 0 && (
+                <ChevronRight
+                  size={14}
+                  color={isNextRoundStart ? '#FACC15' : 'rgba(242, 198, 121, 0.45)'}
+                />
+              )}
+
+              {isNextRoundStart && (
+                <span
+                  className="font-display"
+                  style={{
+                    fontSize: '0.64rem',
+                    color: '#FACC15',
+                    padding: '1px 5px',
+                    borderRadius: 6,
+                    background: 'rgba(250, 204, 21, 0.14)',
+                    marginRight: 2,
+                  }}
+                >
+                  R{round + 1}
+                </span>
+              )}
+
+              {isCurrent ? (
+                <motion.button
+                  layout
+                  type="button"
+                  onClick={() => selectToken(entry.tokenId)}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 7,
+                    padding: '5px 12px',
+                    borderRadius: 12,
+                    cursor: 'pointer',
+                    fontFamily: 'var(--font-body)',
+                    fontSize: '0.8rem',
+                    fontWeight: 700,
+                    color: '#FFFBEB',
+                    background: `linear-gradient(135deg, ${entry.color}42 0%, rgba(18, 20, 30, 0.92) 100%)`,
+                    border: `2px solid ${entry.color || '#FACC15'}`,
+                    boxShadow: `0 0 16px ${entry.color || '#FACC15'}66`,
+                    opacity: isDead ? 0.45 : 1,
+                  }}
+                >
+                  <span style={{ fontSize: '1rem' }}>{isDead ? '💀' : entry.icon}</span>
+                  <span>{entry.name}</span>
+                  <span
+                    className="font-display"
+                    style={{
+                      fontSize: '0.72rem',
+                      padding: '1px 6px',
+                      borderRadius: 999,
+                      background: 'rgba(0,0,0,0.45)',
+                      color: entry.color || '#FACC15',
+                    }}
+                  >
+                    {entry.total}
+                  </span>
+                </motion.button>
+              ) : (
+                <motion.button
+                  layout
+                  type="button"
+                  onClick={() => selectToken(entry.tokenId)}
+                  title={`${entry.name} (Initiative ${entry.total})${isDead ? ' — สิ้นชีพ' : ''}`}
+                  style={{
+                    width: 34,
+                    height: 34,
+                    borderRadius: '50%',
+                    display: 'grid',
+                    placeItems: 'center',
+                    cursor: 'pointer',
+                    fontSize: '0.96rem',
+                    background: 'rgba(12, 14, 22, 0.78)',
+                    border: `1.5px solid ${isDead ? '#475569' : `${entry.color}66`}`,
+                    opacity: isDead ? 0.35 : 0.88,
+                  }}
+                >
+                  {isDead ? '💀' : entry.icon}
+                </motion.button>
+              )}
+            </div>
           );
         })}
       </div>
 
-      {/* ปุ่มจบเทิร์น & จบไฟต์ */}
+      {/* ปุ่มจบเทิร์น & จบศึก */}
       <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
         {canAdvance && (
           <button

@@ -1,12 +1,47 @@
-import { useRef } from 'react';
-import { Group, Circle, Text, Rect } from 'react-konva';
+import { useEffect, useRef } from 'react';
+import { Group, Circle, Text, Rect, Line } from 'react-konva';
+import Konva from 'konva';
 import { BOARD_CONFIG, gridToCenterPx, snapToGrid } from '@shared/gameRules.js';
+
+// ลูกศรเรืองแสงชี้ลงบนหัว ลอยขึ้นลงเบาๆ เพื่อบอกว่าถึงเทิร์นใคร
+function FloatingTurnArrow({ baseY, color }) {
+  const arrowRef = useRef(null);
+
+  useEffect(() => {
+    const node = arrowRef.current;
+    if (!node) return;
+    const layer = node.getLayer();
+    const anim = new Konva.Animation((frame) => {
+      if (!frame) return;
+      const offset = Math.sin(frame.time * 0.0052) * 5;
+      node.y(baseY + offset);
+    }, layer);
+    anim.start();
+    return () => anim.stop();
+  }, [baseY]);
+
+  return (
+    <Group ref={arrowRef} y={baseY} listening={false}>
+      <Line
+        points={[-8, -12, 8, -12, 0, 2]}
+        closed
+        fill={color || '#FACC15'}
+        stroke="#FFFBEB"
+        strokeWidth={1.6}
+        shadowColor={color || '#FACC15'}
+        shadowBlur={16}
+        shadowOpacity={0.95}
+      />
+    </Group>
+  );
+}
 
 export default function TokenNode({
   token,
   dragPreview,
   isSelected,
   isActiveTurn,
+  canDrag,
   cols,
   rows,
   onSelect,
@@ -21,12 +56,20 @@ export default function TokenNode({
   const renderX = dragPreview ? dragPreview.x : basePos.x;
   const renderY = dragPreview ? dragPreview.y : basePos.y;
 
-  const hpRatio = Math.max(0, Math.min(1, token.hp / Math.max(1, token.maxHp)));
+  const hp = token.hp ?? 0;
+  const maxHp = Math.max(1, token.maxHp ?? 1);
+  const hpRatio = Math.max(0, Math.min(1, hp / maxHp));
   const hpColor = hpRatio > 0.5 ? '#6EE7B7' : hpRatio > 0.25 ? '#F2C679' : '#FB7185';
+
   const statuses = token.statuses || [];
+  const isDead = hp <= 0;
   const isStealth = statuses.some((s) => s.id === 'stealth');
   const isLocked = statuses.some((s) => s.lockMove);
-  const statusIcons = statuses.map((s) => s.icon || '✦').slice(0, 4).join('');
+  const statusIcons = statuses.map((s) => s.icon || '✦').slice(0, 4).join(' ');
+  const hasTopStatus = Boolean(statusIcons);
+
+  const hpText = `${hp}/${maxHp}${(token.shield || 0) > 0 ? ` 🛡️${token.shield}` : ''}`;
+  const arrowBaseY = hasTopStatus ? -radius - 50 : -radius - 36;
 
   const handleDragStart = (e) => {
     e.cancelBubble = true;
@@ -61,8 +104,8 @@ export default function TokenNode({
     <Group
       x={renderX}
       y={renderY}
-      opacity={token.hp <= 0 ? 0.38 : isStealth ? 0.58 : 1}
-      draggable
+      opacity={isDead ? 0.42 : isStealth ? 0.58 : 1}
+      draggable={canDrag}
       onClick={(e) => {
         e.cancelBubble = true;
         onSelect(token.id);
@@ -75,20 +118,66 @@ export default function TokenNode({
       onDragMove={handleDragMove}
       onDragEnd={handleDragEnd}
     >
-      {/* วงแสงเทิร์นปัจจุบัน */}
-      {isActiveTurn && (
-        <Circle
-          radius={radius + 9}
-          stroke="#FACC15"
-          strokeWidth={2.5}
-          shadowColor="#FACC15"
-          shadowBlur={18}
-          shadowOpacity={0.95}
+      {/* ลูกศรเรืองแสงลอยขึ้นลงบนหัวเมื่อถึงเทิร์นตัวนี้ */}
+      {isActiveTurn && !isDead && (
+        <FloatingTurnArrow baseY={arrowBaseY} color={token.color || '#FACC15'} />
+      )}
+
+      {/* ไอคอนสถานะบัฟ/ดีบัฟเหนือหลอดเลือด */}
+      {hasTopStatus && (
+        <Text
+          text={statusIcons}
+          x={-48}
+          y={-radius - 38}
+          width={96}
+          align="center"
+          fontSize={12}
+          fill="#F5EFE6"
+          shadowColor="#000000"
+          shadowBlur={5}
           listening={false}
         />
       )}
 
-      {/* วงแสงออร่าเมื่อถูกคลิกเลือกเป็นเป้าหมาย */}
+      {/* รายละเอียดเลขเลือด & โล่บนหัว (ไม่แสดง AC) */}
+      <Text
+        text={isDead ? 'สิ้นชีพ' : hpText}
+        x={-48}
+        y={-radius - 23}
+        width={96}
+        align="center"
+        fontSize={10.5}
+        fontStyle="bold"
+        fontFamily="Noto Sans Thai"
+        fill={isDead ? '#FDA4AF' : '#F5EFE6'}
+        shadowColor="#000000"
+        shadowBlur={5}
+        listening={false}
+      />
+
+      {/* หลอดเลือดบนหัวโทเคน */}
+      <Rect
+        x={-24}
+        y={-radius - 10}
+        width={48}
+        height={6}
+        cornerRadius={3}
+        fill="rgba(8, 10, 16, 0.9)"
+        stroke="rgba(255, 255, 255, 0.16)"
+        strokeWidth={0.8}
+        listening={false}
+      />
+      <Rect
+        x={-24}
+        y={-radius - 10}
+        width={48 * hpRatio}
+        height={6}
+        cornerRadius={3}
+        fill={hpColor}
+        listening={false}
+      />
+
+      {/* เส้นประวงเลือกเป้าหมายเมื่อคลิกโทเคน */}
       {isSelected && (
         <Circle
           radius={radius + 5}
@@ -102,8 +191,8 @@ export default function TokenNode({
         />
       )}
 
-      {/* วงเกราะป้องกันเมื่อมีโล่ (เช่น Sylvan Shield / Epic Tale) */}
-      {(token.shield || 0) > 0 && (
+      {/* วงเกราะป้องกันเมื่อมีโล่ */}
+      {(token.shield || 0) > 0 && !isDead && (
         <Circle
           radius={radius + 2}
           stroke="#6EE7B7"
@@ -114,11 +203,11 @@ export default function TokenNode({
         />
       )}
 
-      {/* ตัวเหรียญพื้นเข้ม */}
+      {/* เหรียญโทเคนหลัก */}
       <Circle
         radius={radius}
         fill="#1D2030"
-        stroke={isLocked ? '#FACC15' : token.color || '#F2C679'}
+        stroke={isDead ? '#64748B' : isLocked ? '#FACC15' : token.color || '#F2C679'}
         strokeWidth={3}
         shadowColor="#000000"
         shadowBlur={10}
@@ -128,7 +217,7 @@ export default function TokenNode({
 
       {/* ไอคอนตัวละคร */}
       <Text
-        text={token.hp <= 0 ? '💀' : token.icon || '✨'}
+        text={isDead ? '💀' : token.icon || '✨'}
         fontSize={22}
         width={radius * 2}
         height={radius * 2}
@@ -139,52 +228,16 @@ export default function TokenNode({
         listening={false}
       />
 
-      {/* แถบไอคอนสถานะด้านบนหัว */}
-      {(statusIcons || (token.shield || 0) > 0) && (
-        <Text
-          text={`${(token.shield || 0) > 0 ? `🛡️${token.shield} ` : ''}${statusIcons}`}
-          x={-44}
-          y={-radius - 16}
-          width={88}
-          align="center"
-          fontSize={12}
-          fill="#F5EFE6"
-          shadowColor="#000000"
-          shadowBlur={4}
-          listening={false}
-        />
-      )}
-
-      {/* หลอดเลือด */}
-      <Rect
-        x={-22}
-        y={radius + 3}
-        width={44}
-        height={5}
-        cornerRadius={3}
-        fill="rgba(10, 12, 18, 0.85)"
-        listening={false}
-      />
-      <Rect
-        x={-22}
-        y={radius + 3}
-        width={44 * hpRatio}
-        height={5}
-        cornerRadius={3}
-        fill={hpColor}
-        listening={false}
-      />
-
-      {/* ป้ายชื่อตัวละคร */}
+      {/* ป้ายชื่อด้านล่างเหรียญ */}
       <Text
         text={token.name}
-        x={-48}
-        y={radius + 10}
-        width={96}
+        x={-52}
+        y={radius + 6}
+        width={104}
         align="center"
         fontSize={11}
         fontFamily="Noto Sans Thai"
-        fill="#F5EFE6"
+        fill={isDead ? '#94A3B8' : '#F5EFE6'}
         shadowColor="#000000"
         shadowBlur={4}
         listening={false}

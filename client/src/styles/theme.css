@@ -118,7 +118,7 @@ body,
   background: rgba(12, 14, 22, 0.78);
   color: var(--text-main);
   font-family: var(--font-body);
-  font-size: 16px; /* กัน iOS Safari ซูมจออัตโนมัติตอนแตะช่องกรอก */
+  font-size: 16px;
   outline: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -140,7 +140,92 @@ body,
   white-space: nowrap;
 }
 
-/* ===== หน้าล็อกอิน (เลื่อนได้เมื่อคีย์บอร์ดมือถือเด้ง) ===== */
+/* ===== อนิเมชั่น Initiative Bar พื้นหลังไหลไปฝั่งขวา ===== */
+@keyframes initFlowRight {
+  0% {
+    background-position: 0 0;
+  }
+  100% {
+    background-position: 96px 0;
+  }
+}
+
+.init-bar-track {
+  position: relative;
+  overflow: hidden;
+  background-color: rgba(20, 23, 36, 0.9);
+  background-image: repeating-linear-gradient(
+    -55deg,
+    rgba(242, 198, 121, 0.09) 0px,
+    rgba(242, 198, 121, 0.09) 14px,
+    transparent 14px,
+    transparent 34px
+  );
+  background-size: 96px 96px;
+  animation: initFlowRight 3.2s linear infinite;
+}
+
+/* ===== แสงสีประจำตัวฟุ้งขอบหน้าจอเมื่อถึงเทิร์นตัวเอง ===== */
+@keyframes turnEdgePulse {
+  0%,
+  100% {
+    opacity: 0.52;
+  }
+  50% {
+    opacity: 0.96;
+  }
+}
+
+.turn-edge-glow {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 18;
+  box-shadow:
+    inset 0 0 42px 8px var(--turn-glow-color, #f2c679),
+    inset 0 0 110px 4px var(--turn-glow-soft, rgba(242, 198, 121, 0.32));
+  animation: turnEdgePulse 2.2s ease-in-out infinite;
+}
+
+/* ===== เอฟเฟกต์ลูกเต๋าหมุน & ระเบิดแสงใน Popup Initiative ===== */
+@keyframes diceSpinFast {
+  0% {
+    transform: rotate(0deg) scale(1);
+  }
+  50% {
+    transform: rotate(180deg) scale(1.09);
+  }
+  100% {
+    transform: rotate(360deg) scale(1);
+  }
+}
+
+@keyframes initBurstShockwave {
+  0% {
+    transform: scale(0.5);
+    opacity: 0.95;
+  }
+  100% {
+    transform: scale(2.45);
+    opacity: 0;
+  }
+}
+
+.dice-orb-spinning {
+  animation: diceSpinFast 0.45s linear infinite;
+}
+
+.init-burst-ring {
+  position: absolute;
+  inset: 0;
+  border-radius: 26px;
+  border: 3px solid var(--burst-color, #f2c679);
+  box-shadow: 0 0 36px var(--burst-color, #f2c679);
+  animation: initBurstShockwave 0.72s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  pointer-events: none;
+}
+
+/* ===== หน้าล็อกอิน ===== */
 .auth-page {
   width: 100%;
   height: 100dvh;
@@ -317,7 +402,7 @@ body,
   gap: 6px;
 }
 
-/* ===== แท็บเล็ต (<= 900px) ===== */
+/* ===== แท็บเล็ต (ไม่เกิน 900px) ===== */
 @media (max-width: 900px) {
   .stat-grid-6 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -327,7 +412,7 @@ body,
   }
 }
 
-/* ===== มือถือ (<= 640px) ===== */
+/* ===== มือถือ (ไม่เกิน 640px) ===== */
 @media (max-width: 640px) {
   .hide-mobile {
     display: none !important;
@@ -368,7 +453,6 @@ body,
     border-radius: 14px;
   }
 
-  /* เปลี่ยนหน้าสร้างตัวละครเป็นเต็มจอสบายตาบนมือถือ */
   .creation-overlay {
     padding: 0;
     align-items: flex-end;
@@ -399,7 +483,6 @@ body,
     grid-template-columns: 1fr;
   }
 
-  /* เปลี่ยนลิ้นชักชีตเป็น Bottom Sheet เต็มความกว้าง */
   .sheet-drawer {
     left: 0;
     right: 0;

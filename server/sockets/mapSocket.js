@@ -2,43 +2,78 @@ import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
 import { BOARD_CONFIG } from '../../shared/gameRules.js';
 import { MapScene } from '../models/MapScene.js';
+import { CombatSession } from '../models/CombatSession.js';
+
+function isTokenOwnedBySocket(token, socket) {
+  if (socket.data.isGM) return true;
+  if (!token) return false;
+  if (socket.data.characterId && token.characterId) {
+    return token.characterId === socket.data.characterId;
+  }
+  return Boolean(socket.data.playerName) && token.name === socket.data.playerName;
+}
 
 export function registerMapSocket(io, socket) {
-  // 1. ระหว่างลาก: ส่งต่อพิกัดสดผ่าน RAM ล้วนๆ ไม่แตะ MongoDB
-  socket.on(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, ({ roomCode, tokenId, x, y }) => {
+  // 1. ระหว่างลาก: ตรวจสิทธิ์เบื้องต้นแล้วส่งพิกัดสดผ่าน RAM
+  socket.on(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, ({ roomCode, tokenId, x, y, characterId }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !tokenId) return;
+
+    if (!socket.data.isGM && characterId && socket.data.characterId && characterId !== socket.data.characterId) {
+      return;
+    }
 
     socket.to(code).emit(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, { tokenId, x, y });
   });
 
-  // 2. เมื่อปล่อยเมาส์วาง Token: ตรวจสถานะล็อกขา ก่อนบันทึกลง MongoDB
+  // 2. เมื่อปล่อยเมาส์วาง Token: ตรวจความเป็นเจ้าของ + เทิร์นต่อสู้ + สถานะล็อกขา
   socket.on(SOCKET_EVENTS.TOKEN_MOVE_COMMIT, async ({ roomCode, tokenId, col, row }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !tokenId) return;
 
     try {
-      const map = await MapScene.findOne(
-        { roomCode: code, 'tokens.id': tokenId },
-        { 'tokens.$': 1 }
-      ).lean();
+      const [map, combat] = await Promise.all([
+        MapScene.findOne({ roomCode: code, 'tokens.id': tokenId }, { 'tokens.$': 1 }).lean(),
+        CombatSession.findOne({ roomCode: code }).lean(),
+      ]);
 
       const existing = map?.tokens?.[0];
       if (!existing) return;
 
-      // หากติดเถาวัลย์พันธนาการ / อัสนีจองจำ / มึนงง ห้ามผู้เล่นลากขยับ (ยกเว้น GM)
-      const moveLock = (existing.statuses || []).find((s) => s.lockMove);
-      if (moveLock && !socket.data.isGM) {
-        socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
-          message: `⛓️ ${existing.name} ติด "${moveLock.label}" ขยับไม่ได้! กดปุ่มสลัดให้หลุดก่อน`,
-        });
-        // ดีดตำแหน่งบนหน้าจอกลับช่องเดิมทันที
+      const snapBack = (message) => {
+        if (message) socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message });
         io.to(code).emit(SOCKET_EVENTS.TOKEN_MOVE_COMMIT, {
           tokenId,
           col: existing.col,
           row: existing.row,
         });
-        return;
+      };
+
+      // ห้ามผู้เล่นทั่วไปลากโทเคนของคนอื่น มอนสเตอร์ หรือชาวบ้าน
+      if (!isTokenOwnedBySocket(existing, socket)) {
+        return snapBack('คุณสามารถขยับได้เฉพาะตัวละครของตัวเองเท่านั้น');
+      }
+
+      if (!socket.data.isGM) {
+        if ((existing.hp ?? 0) <= 0) {
+          return snapBack('ตัวละครสิ้นชีพแล้ว ไม่สามารถเคลื่อนที่ได้');
+        }
+
+        if (combat?.phase === 'rolling') {
+          return snapBack('กรุณาทอยเต๋า Initiative ให้ครบก่อนเริ่มขยับตัวละคร');
+        }
+
+        if (combat?.phase === 'active' || combat?.active) {
+          const activeEntry = combat.order?.[combat.turnIndex];
+          if (!activeEntry || activeEntry.tokenId !== existing.id) {
+            return snapBack('ยังไม่ถึงเทิร์นของคุณ ไม่สามารถเคลื่อนที่ได้');
+          }
+        }
+
+        const moveLock = (existing.statuses || []).find((s) => s.lockMove);
+        if (moveLock) {
+          return snapBack(`⛓️ ${existing.name} ติด "${moveLock.label}" ขยับไม่ได้!`);
+        }
       }
 
       const safeCol = Math.max(0, Math.round(Number(col) || 0));
@@ -59,13 +94,18 @@ export function registerMapSocket(io, socket) {
     }
   });
 
-  // 3. เพิ่มตัวละครใหม่ลงกระดาน (รองรับ characterId, พลังงาน, เกจ Burst และ dexMod)
+  // 3. เพิ่มตัวละครใหม่ลงกระดาน
   socket.on(SOCKET_EVENTS.TOKEN_ADD, async ({ roomCode, token }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !token?.name) return;
 
+    // ผู้เล่นทั่วไปเสกได้เฉพาะตัวละครฮีโร่ของตัวเอง
+    if (!socket.data.isGM && token.characterId !== socket.data.characterId) {
+      socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'คุณสามารถส่งลงกระดานได้เฉพาะตัวละครของตัวเอง' });
+      return;
+    }
+
     try {
-      // กันส่งฮีโร่ตัวเดียวกันซ้ำลงกระดาน
       if (token.characterId) {
         const dup = await MapScene.findOne({
           roomCode: code,
@@ -108,10 +148,10 @@ export function registerMapSocket(io, socket) {
     }
   });
 
-  // 4. ลบตัวละครออกจากกระดาน
+  // 4. ลบตัวละครออกจากกระดาน (เฉพาะ GM)
   socket.on(SOCKET_EVENTS.TOKEN_DELETE, async ({ roomCode, tokenId }) => {
     const code = roomCode || socket.data.roomCode;
-    if (!code || !tokenId) return;
+    if (!code || !tokenId || !socket.data.isGM) return;
 
     try {
       await MapScene.updateOne({ roomCode: code }, { $pull: { tokens: { id: tokenId } } });
@@ -121,7 +161,7 @@ export function registerMapSocket(io, socket) {
     }
   });
 
-  // 5. ปักหมุดแสงส่งสัญญาณบนแผนที่
+  // 5. ปักหมุดแสงบนแผนที่
   socket.on(SOCKET_EVENTS.MAP_PING, ({ roomCode, x, y, color }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code) return;

@@ -4,7 +4,6 @@ import { Room } from '../models/Room.js';
 import { MapScene } from '../models/MapScene.js';
 import { CombatSession } from '../models/CombatSession.js';
 
-// ตัวละคร/ศัตรูตั้งต้นเมื่อเปิดห้องใหม่ (สเกล 1 ช่อง = 1 ft)
 function createStarterTokens() {
   return [
     {
@@ -41,59 +40,66 @@ function createStarterTokens() {
 export function registerRoomSocket(io, socket, context) {
   const { roomPlayers } = context;
 
-  socket.on(SOCKET_EVENTS.ROOM_JOIN, async ({ roomCode, playerName, isGM = false }) => {
-    try {
-      const code = String(roomCode || '').trim().toUpperCase();
-      const name = String(playerName || 'นักผจญภัย').trim().slice(0, 24);
+  socket.on(
+    SOCKET_EVENTS.ROOM_JOIN,
+    async ({ roomCode, playerName, isGM = false, characterId = '' }) => {
+      try {
+        const code = String(roomCode || '').trim().toUpperCase();
+        const name = String(playerName || 'นักผจญภัย').trim().slice(0, 24);
 
-      if (!code || code.length < 3) {
-        socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'กรุณากรอกรหัสห้องอย่างน้อย 3 ตัวอักษร' });
-        return;
+        if (!code || code.length < 3) {
+          socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+            message: 'กรุณากรอกรหัสห้องอย่างน้อย 3 ตัวอักษร',
+          });
+          return;
+        }
+
+        let room = await Room.findOne({ code }).lean();
+        if (!room) {
+          room = (await Room.create({ code })).toObject();
+        }
+
+        let map = await MapScene.findOne({ roomCode: code }).lean();
+        if (!map) {
+          map = (
+            await MapScene.create({
+              roomCode: code,
+              tokens: createStarterTokens(),
+            })
+          ).toObject();
+        }
+
+        let combat = await CombatSession.findOne({ roomCode: code }).lean();
+        if (!combat) {
+          combat = (await CombatSession.create({ roomCode: code })).toObject();
+        }
+
+        socket.join(code);
+        socket.data.roomCode = code;
+        socket.data.playerName = name;
+        socket.data.isGM = Boolean(isGM);
+        socket.data.characterId = String(characterId || '');
+
+        if (!roomPlayers.has(code)) {
+          roomPlayers.set(code, new Map());
+        }
+        roomPlayers.get(code).set(socket.id, {
+          socketId: socket.id,
+          playerName: name,
+          isGM: Boolean(isGM),
+          characterId: socket.data.characterId,
+        });
+
+        const players = Array.from(roomPlayers.get(code).values());
+
+        socket.emit(SOCKET_EVENTS.ROOM_STATE, { room, map, players, combat });
+        io.to(code).emit(SOCKET_EVENTS.ROOM_PLAYERS_UPDATE, players);
+      } catch (error) {
+        console.error('ROOM_JOIN error:', error);
+        socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ไม่สามารถเข้าห้องได้ กรุณาลองใหม่' });
       }
-
-      let room = await Room.findOne({ code }).lean();
-      if (!room) {
-        room = (await Room.create({ code })).toObject();
-      }
-
-      let map = await MapScene.findOne({ roomCode: code }).lean();
-      if (!map) {
-        map = (
-          await MapScene.create({
-            roomCode: code,
-            tokens: createStarterTokens(),
-          })
-        ).toObject();
-      }
-
-      let combat = await CombatSession.findOne({ roomCode: code }).lean();
-      if (!combat) {
-        combat = (await CombatSession.create({ roomCode: code })).toObject();
-      }
-
-      socket.join(code);
-      socket.data.roomCode = code;
-      socket.data.playerName = name;
-      socket.data.isGM = Boolean(isGM);
-
-      if (!roomPlayers.has(code)) {
-        roomPlayers.set(code, new Map());
-      }
-      roomPlayers.get(code).set(socket.id, {
-        socketId: socket.id,
-        playerName: name,
-        isGM: Boolean(isGM),
-      });
-
-      const players = Array.from(roomPlayers.get(code).values());
-
-      socket.emit(SOCKET_EVENTS.ROOM_STATE, { room, map, players, combat });
-      io.to(code).emit(SOCKET_EVENTS.ROOM_PLAYERS_UPDATE, players);
-    } catch (error) {
-      console.error('ROOM_JOIN error:', error);
-      socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ไม่สามารถเข้าห้องได้ กรุณาลองใหม่' });
     }
-  });
+  );
 
   socket.on('disconnect', () => {
     const code = socket.data.roomCode;

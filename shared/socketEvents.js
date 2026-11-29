@@ -17,9 +17,11 @@ export const SOCKET_EVENTS = {
   DICE_ROLL: 'dice:roll',
   DICE_RESULT: 'dice:result',
 
-  // ระบบเทิร์นเบสต่อสู้ & สกิล 4 หมวด
+  // ระบบเทิร์นเบสต่อสู้, Initiative Rework & สกิล 4 หมวด
   COMBAT_STATE: 'combat:state',
   COMBAT_START: 'combat:start',
+  COMBAT_INIT_ROLL: 'combat:init_roll',
+  COMBAT_INIT_FORCE_START: 'combat:init_force_start',
   COMBAT_END: 'combat:end',
   COMBAT_NEXT_TURN: 'combat:next_turn',
   COMBAT_CAST: 'combat:cast',
@@ -28,6 +30,5 @@ export const SOCKET_EVENTS = {
   COMBAT_REST: 'combat:rest',
   COMBAT_VFX: 'combat:vfx',
 
-  // แชททั่วไป (เผื่อขยายต่อ)
   CHAT_SEND: 'chat:send',
 };

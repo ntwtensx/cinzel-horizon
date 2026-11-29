@@ -71,6 +71,13 @@ export function useSocketSync() {
       useCombatStore.getState().setCombatState(combat);
     };
 
+    const onInitRollEvent = (payload) => {
+      useCombatStore.getState().setInitRollEvent({
+        ...payload,
+        receivedAt: Date.now(),
+      });
+    };
+
     const onDiceResult = (result) => {
       useCombatStore.getState().setSpotlightRoll(result);
       clearTimeout(spotlightTimer);
@@ -83,7 +90,7 @@ export function useSocketSync() {
       useMapStore.getState().addVfx(vfx);
       setTimeout(() => {
         useMapStore.getState().removeVfx(vfx.id);
-      }, 1600);
+      }, 2400);
     };
 
     socket.on('connect', onConnect);
@@ -98,6 +105,7 @@ export function useSocketSync() {
     socket.on(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
     socket.on(SOCKET_EVENTS.MAP_PING, onMapPing);
     socket.on(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
+    socket.on(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
     socket.on(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
     socket.on(SOCKET_EVENTS.COMBAT_VFX, onCombatVfx);
 
@@ -114,6 +122,7 @@ export function useSocketSync() {
       socket.off(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
       socket.off(SOCKET_EVENTS.MAP_PING, onMapPing);
       socket.off(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
+      socket.off(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
       socket.off(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
       socket.off(SOCKET_EVENTS.COMBAT_VFX, onCombatVfx);
     };
@@ -148,6 +157,12 @@ export const socketActions = {
   },
   startCombat(roomCode) {
     socket.emit(SOCKET_EVENTS.COMBAT_START, { roomCode });
+  },
+  rollInitiative(roomCode, tokenId) {
+    socket.emit(SOCKET_EVENTS.COMBAT_INIT_ROLL, { roomCode, tokenId });
+  },
+  forceStartInitiative(roomCode) {
+    socket.emit(SOCKET_EVENTS.COMBAT_INIT_FORCE_START, { roomCode });
   },
   endCombat(roomCode) {
     socket.emit(SOCKET_EVENTS.COMBAT_END, { roomCode });

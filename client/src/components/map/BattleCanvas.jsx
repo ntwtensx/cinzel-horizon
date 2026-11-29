@@ -1,5 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Stage, Layer, Rect, Line, Circle, Group, Text, Label, Tag } from 'react-konva';
+import {
+  Stage,
+  Layer,
+  Rect,
+  Line,
+  Circle,
+  RegularPolygon,
+  Group,
+  Text,
+  Label,
+  Tag,
+} from 'react-konva';
 import Konva from 'konva';
 import {
   BOARD_CONFIG,
@@ -7,6 +18,7 @@ import {
   gridToCenterPx,
   snapToGrid,
 } from '@shared/gameRules.js';
+import { useAuthStore } from '../../store/useAuthStore.js';
 import { useMapStore } from '../../store/useMapStore.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
@@ -65,44 +77,223 @@ function PingRipple({ ping }) {
   );
 }
 
-// ตัวเลขดาเมจ / ฮีล / สถานะลอยขึ้นจากตัวเป้าหมายเมื่อร่ายสกิล
-function VfxFloatText({ x, y, text, color }) {
-  const textRef = useRef(null);
+// อนิเมชั่นลูกเต๋าหมุนเรืองแสงบนหัวผู้กระทำ -> ระเบิดแสงออกเป็นตัวเลขคำนวณแล้ว
+function OverheadDiceVfx({ x, y, roll, color }) {
+  const rootRef = useRef(null);
+  const polyRef = useRef(null);
+  const burstRef = useRef(null);
+  const [displayText, setDisplayText] = useState(() => String(Math.ceil(Math.random() * 20)));
+  const [phase, setPhase] = useState('spin'); // spin -> burst
+
+  const accent = roll?.isNat20
+    ? '#FACC15'
+    : roll?.isNat1
+      ? '#FB7185'
+      : color || '#F2C679';
 
   useEffect(() => {
-    const node = textRef.current;
-    if (!node) return;
-    const tween = new Konva.Tween({
-      node,
-      duration: 1.35,
-      y: y - 54,
-      opacity: 0,
-      easing: Konva.Easings.EaseOut,
-    });
-    tween.play();
-    return () => tween.destroy();
-  }, [y]);
+    const root = rootRef.current;
+    const poly = polyRef.current;
+    const burst = burstRef.current;
+    if (!root || !poly) return;
+
+    const layer = root.getLayer();
+    let lastFlip = 0;
+    let burstTriggered = false;
+
+    const anim = new Konva.Animation((frame) => {
+      if (!frame) return;
+      const t = frame.time;
+
+      if (t < 600) {
+        // ช่วงหมุนสุ่มเรืองแสงฟุ้งๆ
+        poly.rotation(t * 0.95);
+        const pulse = 1 + Math.sin(t * 0.024) * 0.1;
+        poly.scale({ x: pulse, y: pulse });
+        if (t - lastFlip > 55) {
+          lastFlip = t;
+          setDisplayText(String(1 + Math.floor(Math.random() * 20)));
+        }
+      } else {
+        if (!burstTriggered) {
+          burstTriggered = true;
+          setPhase('burst');
+          setDisplayText(String(roll?.total ?? '★'));
+          poly.rotation(0);
+        }
+
+        const dt = t - 600;
+        // วงแสงระเบิดขยายตัวแล้วจาง
+        if (burst && dt < 520) {
+          const p = dt / 520;
+          burst.radius(14 + p * 46);
+          burst.opacity(1 - p);
+        } else if (burst) {
+          burst.opacity(0);
+        }
+
+        // ตัวลูกเต๋าเด้งรับแรงระเบิดแล้วค่อยๆ ลอยจางหาย
+        if (dt < 220) {
+          const s = 1.42 - (dt / 220) * 0.34;
+          poly.scale({ x: s, y: s });
+        } else {
+          poly.scale({ x: 1.08, y: 1.08 });
+        }
+
+        if (dt > 700) {
+          const fade = Math.max(0, 1 - (dt - 700) / 480);
+          root.opacity(fade);
+          root.y(y - (dt - 700) * 0.045);
+        }
+      }
+    }, layer);
+
+    anim.start();
+    return () => anim.stop();
+  }, [roll, y]);
+
+  const modLabel =
+    phase === 'burst' && !roll?.auto && roll?.mod
+      ? `${roll.base}${roll.mod > 0 ? `+${roll.mod}` : roll.mod}`
+      : '';
 
   return (
-    <Text
-      ref={textRef}
-      x={x - 56}
-      y={y - 26}
-      width={112}
-      align="center"
-      text={text}
-      fontSize={17}
-      fontStyle="bold"
-      fontFamily="Cinzel"
-      fill={color || '#F2C679'}
-      shadowColor="#000000"
-      shadowBlur={8}
-      listening={false}
-    />
+    <Group ref={rootRef} x={x} y={y} listening={false}>
+      {/* แสงระเบิดตอนเฉลยตัวเลข */}
+      <Circle
+        ref={burstRef}
+        radius={14}
+        stroke={accent}
+        strokeWidth={3.5}
+        opacity={0}
+        shadowColor={accent}
+        shadowBlur={24}
+      />
+
+      {/* ตัวลูกเต๋าหกเหลี่ยม D20 เรืองแสง */}
+      <RegularPolygon
+        ref={polyRef}
+        sides={6}
+        radius={20}
+        fill={phase === 'burst' ? '#151828' : '#1E2236'}
+        stroke={accent}
+        strokeWidth={phase === 'burst' ? 3 : 2.2}
+        shadowColor={accent}
+        shadowBlur={phase === 'burst' ? 28 : 18}
+        shadowOpacity={0.95}
+      />
+
+      {/* ตัวเลขสุ่ม -> ตัวเลขผลลัพธ์คำนวณแล้ว */}
+      <Text
+        text={displayText}
+        x={-28}
+        y={-11}
+        width={56}
+        align="center"
+        fontSize={phase === 'burst' ? 19 : 15}
+        fontStyle="bold"
+        fontFamily="Cinzel"
+        fill={phase === 'burst' ? '#FFFBEB' : accent}
+        stroke="#0A0C12"
+        strokeWidth={3}
+        fillAfterStrokeEnabled
+      />
+
+      {/* ป้ายสูตรย่อยใต้ลูกเต๋า (เช่น 14+3) */}
+      {modLabel && (
+        <Text
+          text={roll?.isNat20 ? 'NAT 20!' : roll?.isNat1 ? 'NAT 1!' : modLabel}
+          x={-44}
+          y={22}
+          width={88}
+          align="center"
+          fontSize={10.5}
+          fontStyle="bold"
+          fontFamily="Cinzel"
+          fill={accent}
+          stroke="#0A0C12"
+          strokeWidth={2.5}
+          fillAfterStrokeEnabled
+        />
+      )}
+    </Group>
+  );
+}
+
+// ข้อความผลลัพธ์บนเป้าหมาย (MISS! / CRIT / ดาเมจตัวหนาขอบดำ) เด้งทันทีหลังลูกเต๋าบนหัวระเบิด
+function VfxFloatText({ x, y, text, color, kind, delayMs = 0 }) {
+  const groupRef = useRef(null);
+
+  useEffect(() => {
+    const node = groupRef.current;
+    if (!node) return;
+
+    node.opacity(0);
+    node.scale({ x: 0.55, y: 0.55 });
+
+    let popTween = null;
+    let floatTween = null;
+
+    const timer = setTimeout(() => {
+      if (!groupRef.current) return;
+      node.opacity(1);
+
+      popTween = new Konva.Tween({
+        node,
+        duration: 0.2,
+        scaleX: 1.18,
+        scaleY: 1.18,
+        easing: Konva.Easings.BackEaseOut,
+        onFinish: () => {
+          if (!groupRef.current) return;
+          floatTween = new Konva.Tween({
+            node,
+            duration: 1.15,
+            y: y - 58,
+            scaleX: 1,
+            scaleY: 1,
+            opacity: 0,
+            easing: Konva.Easings.EaseOut,
+          });
+          floatTween.play();
+        },
+      });
+      popTween.play();
+    }, delayMs);
+
+    return () => {
+      clearTimeout(timer);
+      popTween?.destroy();
+      floatTween?.destroy();
+    };
+  }, [y, delayMs]);
+
+  const isBig = kind === 'crit' || kind === 'miss' || kind === 'damage';
+
+  return (
+    <Group ref={groupRef} x={x} y={y - 24} listening={false}>
+      <Text
+        x={-84}
+        y={-14}
+        width={168}
+        align="center"
+        text={text}
+        fontSize={kind === 'crit' ? 25 : isBig ? 22 : 16}
+        fontStyle="bold"
+        fontFamily={kind === 'status' ? 'Noto Sans Thai' : 'Cinzel'}
+        fill={color || '#F2C679'}
+        stroke="#090B12"
+        strokeWidth={4.5}
+        fillAfterStrokeEnabled
+        shadowColor={color || '#000000'}
+        shadowBlur={kind === 'crit' ? 18 : 10}
+      />
+    </Group>
   );
 }
 
 export default function BattleCanvas({ stageRef }) {
+  const session = useAuthStore((s) => s.session);
   const room = useRoomStore((s) => s.room);
   const selectedTokenId = useRoomStore((s) => s.selectedTokenId);
   const selectToken = useRoomStore((s) => s.selectToken);
@@ -114,10 +305,14 @@ export default function BattleCanvas({ stageRef }) {
   const vfxList = useMapStore((s) => s.vfxList);
   const commitTokenMove = useMapStore((s) => s.commitTokenMove);
 
-  const combatActive = useCombatStore((s) => s.active);
+  const combatPhase = useCombatStore((s) => s.phase);
   const order = useCombatStore((s) => s.order);
   const turnIndex = useCombatStore((s) => s.turnIndex);
-  const activeTurnTokenId = combatActive ? order[turnIndex]?.tokenId : null;
+  const activeTurnTokenId = combatPhase === 'active' ? order[turnIndex]?.tokenId : null;
+
+  const isGM = session?.mode === 'gm';
+  const myCharacterId = session?.character?.blueprint?.id || '';
+  const myNameTh = session?.character?.blueprint?.nameTh || '';
 
   const [viewport, setViewport] = useState({
     width: window.innerWidth,
@@ -175,6 +370,20 @@ export default function BattleCanvas({ stageRef }) {
     }
     return lines;
   }, [cols, rows, tileSize, boardW, boardH]);
+
+  // ตรวจสิทธิ์การลากโทเคน: ผู้เล่นลากได้เฉพาะตัวละครตัวเอง และต้องถึงเทิร์นตัวเองในฉากต่อสู้
+  const canDragToken = (token) => {
+    if (isGM) return true;
+    const isMine =
+      (myCharacterId && token.characterId === myCharacterId) ||
+      (myNameTh && token.name === myNameTh);
+    if (!isMine) return false;
+    if ((token.hp ?? 0) <= 0) return false;
+    if (combatPhase === 'rolling') return false;
+    if (combatPhase === 'active' && activeTurnTokenId !== token.id) return false;
+    if ((token.statuses || []).some((s) => s.lockMove)) return false;
+    return true;
+  };
 
   const emitPingAtPointer = () => {
     const stage = stageRef.current;
@@ -284,6 +493,7 @@ export default function BattleCanvas({ stageRef }) {
       socketActions.dragPreview({
         roomCode: room.code,
         tokenId: token.id,
+        characterId: token.characterId || '',
         x: pos.x,
         y: pos.y,
       });
@@ -374,7 +584,7 @@ export default function BattleCanvas({ stageRef }) {
         )}
       </Layer>
 
-      {/* เลเยอร์ 2: ตัวละครทั้งหมดบนกระดาน */}
+      {/* เลเยอร์ 2: โทเคนทั้งหมดบนกระดาน */}
       <Layer>
         {tokens.map((token) => (
           <TokenNode
@@ -383,6 +593,7 @@ export default function BattleCanvas({ stageRef }) {
             dragPreview={dragPreviews[token.id]}
             isSelected={selectedTokenId === token.id}
             isActiveTurn={activeTurnTokenId === token.id}
+            canDrag={canDragToken(token)}
             cols={cols}
             rows={rows}
             onSelect={selectToken}
@@ -392,7 +603,7 @@ export default function BattleCanvas({ stageRef }) {
         ))}
       </Layer>
 
-      {/* เลเยอร์ 3: ไม้บรรทัดระยะ, หมุดแสง Ping และตัวเลขดาเมจ/ฮีล VFX */}
+      {/* เลเยอร์ 3: ไม้บรรทัดระยะ, หมุดแสง Ping, ลูกเต๋าหมุนบนหัว และข้อความ MISS/ดาเมจ */}
       <Layer listening={false}>
         {ruler && ruler.distFt > 0 && (
           <Group>
@@ -432,6 +643,24 @@ export default function BattleCanvas({ stageRef }) {
           <PingRipple key={ping.id} ping={ping} />
         ))}
 
+        {/* ลูกเต๋าหมุนเรืองแสงระเบิดเลขบนหัวผู้ร่าย */}
+        {vfxList.map((vfx) => {
+          if (!vfx.casterId || !vfx.casterRoll) return null;
+          const caster = tokens.find((tok) => tok.id === vfx.casterId);
+          if (!caster) return null;
+          const pos = gridToCenterPx(caster.col, caster.row, tileSize);
+          return (
+            <OverheadDiceVfx
+              key={`dice-${vfx.id}`}
+              x={pos.x}
+              y={pos.y - 72}
+              roll={vfx.casterRoll}
+              color={vfx.color}
+            />
+          );
+        })}
+
+        {/* ข้อความดาเมจตัวหนา / MISS! / ฮีล ลอยขึ้นที่เป้าหมายหลังลูกเต๋าระเบิด */}
         {vfxList.map((vfx) =>
           (vfx.targets || []).map((t, idx) => {
             const targetToken = tokens.find((tok) => tok.id === t.tokenId);
@@ -439,11 +668,13 @@ export default function BattleCanvas({ stageRef }) {
             const pos = gridToCenterPx(targetToken.col, targetToken.row, tileSize);
             return (
               <VfxFloatText
-                key={`${vfx.id}-${t.tokenId}-${idx}`}
+                key={`hit-${vfx.id}-${t.tokenId}-${idx}`}
                 x={pos.x}
-                y={pos.y - idx * 18}
+                y={pos.y - idx * 24}
                 text={t.text}
                 color={t.color}
+                kind={t.kind}
+                delayMs={vfx.casterRoll ? 580 : 0}
               />
             );
           })

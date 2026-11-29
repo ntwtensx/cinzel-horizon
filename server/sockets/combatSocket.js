@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '../../shared/characters/index.js';
 import { computeCharacterStats } from '../../shared/skillsAndStats.js';
@@ -11,10 +12,13 @@ import {
   appendLogs,
   applyDamageToToken,
   applyHealToToken,
-  buildInitiativeOrder,
   createLogEntry,
+  createPendingInitiativeOrder,
   resolveAbilityCast,
+  sortInitiativeOrder,
 } from '../engines/combatEngine.js';
+
+const finalizeTimers = new Map();
 
 async function getOrCreateCombat(roomCode) {
   let combat = await CombatSession.findOne({ roomCode });
@@ -24,7 +28,6 @@ async function getOrCreateCombat(roomCode) {
   return combat;
 }
 
-// จับคู่พิมพ์เขียวตัวละครจาก characterId หรือชื่อ (พร้อมซ่อม Token เก่าจาก Phase 2 อัตโนมัติ)
 function resolveBlueprintForToken(token) {
   if (!token) return null;
   if (token.characterId) {
@@ -43,11 +46,9 @@ function resolveBlueprintForToken(token) {
     }
     return byName;
   }
-
   return null;
 }
 
-// ดึง Modifier จริงของตัวละครฮีโร่จาก CharacterState (หากเป็นมอนสเตอร์ใช้ค่า dexMod พื้นฐาน)
 async function getTokenModifiers(token) {
   const fallback = {
     STR: 1,
@@ -68,7 +69,6 @@ async function getTokenModifiers(token) {
   return computed.modifiers;
 }
 
-// ซิงค์ค่าเลือด พลังงาน และเกจ Burst ของฮีโร่กลับลงทะเบียนตัวละคร
 async function syncHeroStates(tokens = []) {
   const heroUpdates = tokens
     .filter((t) => Boolean(t.characterId))
@@ -89,8 +89,62 @@ async function syncHeroStates(tokens = []) {
   }
 }
 
+// ปิดเฟสทอย Initiative -> เรียงลำดับจากมากไปน้อย -> เปิดฉากเทิร์นแรก
+async function finalizeInitiativePhase(io, roomCode) {
+  const existingTimer = finalizeTimers.get(roomCode);
+  if (existingTimer) {
+    clearTimeout(existingTimer);
+    finalizeTimers.delete(roomCode);
+  }
+
+  const combat = await CombatSession.findOne({ roomCode });
+  if (!combat || combat.phase !== 'rolling') return;
+
+  // ทอยแทนตัวที่ยังไม่ได้กดทอย (เช่น มอนสเตอร์ หรือผู้เล่นที่ยังไม่กด)
+  for (const entry of combat.order) {
+    if (!entry.rolled) {
+      const r = rollD20({ mod: entry.dexMod });
+      entry.rolled = true;
+      entry.roll = r.chosen;
+      entry.total = r.total;
+    }
+  }
+
+  combat.order = sortInitiativeOrder(combat.order);
+  combat.phase = 'active';
+  combat.active = true;
+  combat.round = 1;
+  combat.turnIndex = 0;
+
+  const first = combat.order[0];
+  appendLogs(combat, [
+    createLogEntry({
+      type: 'turn',
+      title: '⚔️ เรียงลำดับ Initiative เสร็จสิ้น!',
+      detail: combat.order.map((o, i) => `${i + 1}. ${o.name} (${o.total})`).join(' · '),
+    }),
+    ...(first
+      ? [
+          createLogEntry({
+            type: 'turn',
+            actorName: first.name,
+            actorColor: first.color,
+            title: `🔥 เริ่มเทิร์นแรก: ${first.icon} ${first.name}`,
+            detail: `รอบที่ 1 · Initiative ${first.total}`,
+          }),
+        ]
+      : []),
+  ]);
+
+  combat.markModified('order');
+  combat.markModified('logs');
+  await combat.save();
+
+  io.to(roomCode).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+}
+
 export function registerCombatSocket(io, socket) {
-  // 1. ทอยเต๋าอิสระ & ทอยทักษะ 18 รายการ
+  // 1. ทอยเต๋าอิสระ & ทอย 18 ทักษะ (พร้อมหมุนลูกเต๋าบนหัวโทเคนถ้ามีตัวอยู่บนแมพ)
   socket.on(
     SOCKET_EVENTS.DICE_ROLL,
     async ({ roomCode, formula = '1d20', label = 'ทอยเต๋า', mode = 'normal', actorName, actorColor, statModifiers = {} }) => {
@@ -114,20 +168,46 @@ export function registerCombatSocket(io, socket) {
           isNat1: result.isNat1,
         });
 
-        const combat = await getOrCreateCombat(code);
+        const [combat, map] = await Promise.all([
+          getOrCreateCombat(code),
+          MapScene.findOne({ roomCode: code }).lean(),
+        ]);
         appendLogs(combat, log);
         combat.markModified('logs');
         await combat.save();
 
         io.to(code).emit(SOCKET_EVENTS.DICE_RESULT, { ...result, label, actorName: name, actorColor: color, log });
         io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+
+        // ส่งอนิเมชั่นลูกเต๋าหมุนบนหัวโทเคนของคนทอยด้วย
+        const casterToken = map?.tokens?.find(
+          (t) =>
+            (socket.data.characterId && t.characterId === socket.data.characterId) ||
+            t.name === name
+        );
+        if (casterToken) {
+          io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, {
+            id: crypto.randomUUID(),
+            casterId: casterToken.id,
+            color,
+            casterRoll: {
+              base: result.chosen ?? result.total,
+              mod: result.mod ?? 0,
+              total: result.total,
+              isNat20: Boolean(result.isNat20),
+              isNat1: Boolean(result.isNat1),
+              auto: false,
+            },
+            targets: [],
+          });
+        }
       } catch (error) {
         console.error('DICE_ROLL error:', error);
       }
     }
   );
 
-  // 2. เริ่มฉากต่อสู้ (GM): ทอย Initiative เรียงคิวทุกตัวละครบนแมพ
+  // 2. GM กด "เริ่มศึก" -> เปิดเฟส Popup ให้ทุกคนกดทอย Initiative กลางจอ
   socket.on(SOCKET_EVENTS.COMBAT_START, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code) return;
@@ -141,12 +221,6 @@ export function registerCombatSocket(io, socket) {
       const map = await MapScene.findOne({ roomCode: code });
       if (!map) return;
 
-      const order = buildInitiativeOrder(map.tokens);
-      if (order.length === 0) {
-        socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ต้องมีฮีโร่หรือมอนสเตอร์บนกระดานอย่างน้อย 1 ตัวก่อนเริ่มต่อสู้' });
-        return;
-      }
-
       for (const token of map.tokens) {
         const bp = resolveBlueprintForToken(token);
         if (!bp) continue;
@@ -158,30 +232,33 @@ export function registerCombatSocket(io, socket) {
         }
         token.usesRemaining = nextUses;
       }
+
+      const pendingOrder = createPendingInitiativeOrder(map.tokens);
+      if (pendingOrder.length === 0) {
+        socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+          message: 'ต้องมีฮีโร่หรือมอนสเตอร์ที่ยังมีชีวิตอยู่บนกระดานอย่างน้อย 1 ตัว',
+        });
+        return;
+      }
+
       map.markModified('tokens');
       await map.save();
 
       const combat = await getOrCreateCombat(code);
-      combat.active = true;
+      combat.phase = 'rolling';
+      combat.active = false;
       combat.round = 1;
       combat.turnIndex = 0;
-      combat.order = order;
+      combat.order = pendingOrder;
 
-      const first = order[0];
-      appendLogs(combat, [
+      appendLogs(
+        combat,
         createLogEntry({
           type: 'turn',
-          title: '⚔️ เปิดฉากการต่อสู้! (ทอย Initiative แล้ว)',
-          detail: order.map((o, i) => `${i + 1}. ${o.name} (${o.total})`).join(' · '),
-        }),
-        createLogEntry({
-          type: 'turn',
-          actorName: first.name,
-          actorColor: first.color,
-          title: `🔥 เริ่มเทิร์นแรก: ${first.icon} ${first.name}`,
-          detail: `รอบที่ 1 · Initiative ${first.total}`,
-        }),
-      ]);
+          title: '🎲 เปิดเฟสทอยเต๋า Initiative!',
+          detail: 'ผู้เล่นทุกคนกดทอยเต๋าเพื่อชิงลำดับเทิร์นการต่อสู้',
+        })
+      );
 
       combat.markModified('order');
       combat.markModified('logs');
@@ -194,13 +271,83 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 3. จบฉากต่อสู้ (GM)
+  // 3. ผู้เล่น (หรือ GM) กดทอยเต๋า Initiative ใน Popup
+  socket.on(SOCKET_EVENTS.COMBAT_INIT_ROLL, async ({ roomCode, tokenId } = {}) => {
+    const code = roomCode || socket.data.roomCode;
+    if (!code || !tokenId) return;
+
+    try {
+      const combat = await CombatSession.findOne({ roomCode: code });
+      if (!combat || combat.phase !== 'rolling') return;
+
+      const entry = combat.order.find((o) => o.tokenId === tokenId);
+      if (!entry || entry.rolled) return;
+
+      // ยืนยันสิทธิ์: ผู้เล่นทอยได้เฉพาะของตัวละครตัวเอง (GM ทอยให้ตัวไหนก็ได้)
+      if (!socket.data.isGM && entry.characterId !== socket.data.characterId) {
+        return;
+      }
+
+      const rolled = rollD20({ mod: entry.dexMod });
+      entry.rolled = true;
+      entry.roll = rolled.chosen;
+      entry.total = rolled.total;
+
+      combat.markModified('order');
+      await combat.save();
+
+      // ส่งผลลัพธ์ละเอียดให้ Popup เล่นอนิเมชั่น หมุน -> เลขฐาน -> +โบนัส -> ระเบิดแสง
+      io.to(code).emit(SOCKET_EVENTS.COMBAT_INIT_ROLL, {
+        tokenId: entry.tokenId,
+        name: entry.name,
+        color: entry.color,
+        base: rolled.chosen,
+        mod: entry.dexMod,
+        total: rolled.total,
+        isNat20: rolled.isNat20,
+        isNat1: rolled.isNat1,
+      });
+      io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+
+      // หากทุกคน (รวมมอนสเตอร์) ทอยครบแล้ว รอ 2.2 วิให้อนนิเมชั่นระเบิดแสงจบแล้วเปิดเทิร์นแรกอัตโนมัติ
+      const allRolled = combat.order.every((o) => o.rolled);
+      if (allRolled && !finalizeTimers.has(code)) {
+        const timer = setTimeout(() => {
+          finalizeInitiativePhase(io, code).catch((err) => console.error('finalize init err:', err));
+        }, 2200);
+        finalizeTimers.set(code, timer);
+      }
+    } catch (error) {
+      console.error('COMBAT_INIT_ROLL error:', error);
+    }
+  });
+
+  // 4. GM กด "ทอยแทนที่เหลือ & เริ่มศึกทันที" (กันเกมค้างกรณีมีมอนสเตอร์หลายตัวหรือเพื่อนยังไม่ได้กด)
+  socket.on(SOCKET_EVENTS.COMBAT_INIT_FORCE_START, async ({ roomCode } = {}) => {
+    const code = roomCode || socket.data.roomCode;
+    if (!code || !socket.data.isGM) return;
+
+    try {
+      await finalizeInitiativePhase(io, code);
+    } catch (error) {
+      console.error('COMBAT_INIT_FORCE_START error:', error);
+    }
+  });
+
+  // 5. จบฉากต่อสู้ (GM)
   socket.on(SOCKET_EVENTS.COMBAT_END, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !socket.data.isGM) return;
 
     try {
+      const existingTimer = finalizeTimers.get(code);
+      if (existingTimer) {
+        clearTimeout(existingTimer);
+        finalizeTimers.delete(code);
+      }
+
       const combat = await getOrCreateCombat(code);
+      combat.phase = 'idle';
       combat.active = false;
       combat.order = [];
       combat.turnIndex = 0;
@@ -210,7 +357,7 @@ export function registerCombatSocket(io, socket) {
         createLogEntry({
           type: 'system',
           title: '🕊️ จบฉากการต่อสู้แล้ว',
-          detail: 'กลับสู่โหมดสำรวจอิสระ',
+          detail: 'กลับสู่โหมดสำรวจอิสระ (ซ่อนแถบท่าต่อสู้แล้ว)',
         })
       );
       combat.markModified('order');
@@ -223,7 +370,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 4. เลื่อนเทิร์นถัดไป
+  // 6. เลื่อนเทิร์นถัดไป (เฉพาะเจ้าของเทิร์นปัจจุบัน หรือ GM)
   socket.on(SOCKET_EVENTS.COMBAT_NEXT_TURN, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code) return;
@@ -233,7 +380,13 @@ export function registerCombatSocket(io, socket) {
         getOrCreateCombat(code),
         MapScene.findOne({ roomCode: code }),
       ]);
-      if (!combat.active || !map) return;
+      if (combat.phase !== 'active' || !map) return;
+
+      const currentEntry = combat.order[combat.turnIndex];
+      if (!socket.data.isGM && currentEntry?.characterId !== socket.data.characterId) {
+        socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ยังไม่ถึงเทิร์นของคุณ ไม่สามารถกดจบเทิร์นได้' });
+        return;
+      }
 
       const { logs } = advanceCombatTurn(combat, map.tokens);
       appendLogs(combat, logs);
@@ -250,7 +403,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 5. ร่ายท่าต่อสู้ 4 หมวด หรือท่ามอนสเตอร์ของ GM
+  // 7. ร่ายท่าต่อสู้ 4 หมวด (บังคับต้องอยู่ในฉากต่อสู้ + ถึงเทิร์นตัวเอง ยกเว้น Reaction)
   socket.on(
     SOCKET_EVENTS.COMBAT_CAST,
     async ({ roomCode, casterTokenId, abilityId, targetTokenId, rollMode = 'normal', customAbility }) => {
@@ -264,9 +417,29 @@ export function registerCombatSocket(io, socket) {
         ]);
         if (!map) return;
 
+        if (combat.phase !== 'active') {
+          socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+            message: 'ยังไม่เข้าสู่ฉากต่อสู้ ไม่สามารถใช้ท่าต่อสู้ได้',
+          });
+          return;
+        }
+
         const casterToken = map.tokens.find((t) => t.id === casterTokenId);
         if (!casterToken) {
           socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ไม่พบตัวละครผู้ร่ายบนกระดาน' });
+          return;
+        }
+
+        const bp = resolveBlueprintForToken(casterToken);
+
+        // ตรวจสอบสิทธิ์ความเป็นเจ้าของ
+        if (!socket.data.isGM && casterToken.characterId !== socket.data.characterId) {
+          socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'คุณสั่งร่ายสกิลแทนตัวละครอื่นไม่ได้' });
+          return;
+        }
+
+        if ((casterToken.hp ?? 0) <= 0) {
+          socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: `${casterToken.name} สิ้นชีพแล้ว ไม่สามารถออกแอ็กชันได้` });
           return;
         }
 
@@ -279,13 +452,32 @@ export function registerCombatSocket(io, socket) {
         }
 
         let ability = customAbility || null;
-        if (!ability) {
-          const bp = resolveBlueprintForToken(casterToken);
-          ability = bp?.abilities?.find((a) => a.id === abilityId) || null;
+        if (!ability && bp) {
+          ability = bp.abilities?.find((a) => a.id === abilityId) || null;
         }
         if (!ability) {
           socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ไม่พบข้อมูลสกิลที่ต้องการใช้' });
           return;
+        }
+
+        // บังคับกติกาเทิร์น: หากไม่ถึงเทิร์นตัวเอง ทำอะไรไม่ได้เลย ยกเว้นท่าหมวด Reaction
+        const currentEntry = combat.order[combat.turnIndex];
+        const isCasterTurn = currentEntry?.tokenId === casterToken.id;
+        const casterEntry = combat.order.find((o) => o.tokenId === casterToken.id);
+
+        if (!socket.data.isGM && !isCasterTurn) {
+          if (ability.category !== 'reaction') {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+              message: 'ยังไม่ถึงเทิร์นของคุณ (นอกเทิร์นใช้ได้เฉพาะท่า Reaction เท่านั้น)',
+            });
+            return;
+          }
+          if (casterEntry?.reactionUsed) {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+              message: 'ใช้ท่า Reaction ในรอบนี้ไปแล้ว (รีเซ็ตเมื่อถึงเทิร์นหน้าของคุณ)',
+            });
+            return;
+          }
         }
 
         const statModifiers = await getTokenModifiers(casterToken);
@@ -303,11 +495,11 @@ export function registerCombatSocket(io, socket) {
           return;
         }
 
-        if (combat.active) {
-          const entry = combat.order.find((o) => o.tokenId === casterToken.id);
-          if (entry) {
-            if (ability.category === 'reaction') entry.reactionUsed = true;
-            else entry.actionUsed = true;
+        if (casterEntry) {
+          if (ability.category === 'reaction' && !isCasterTurn) {
+            casterEntry.reactionUsed = true;
+          } else {
+            casterEntry.actionUsed = true;
           }
         }
 
@@ -328,7 +520,7 @@ export function registerCombatSocket(io, socket) {
     }
   );
 
-  // 6. ทอยสลัดสถานะให้หลุด
+  // 8. ทอยสลัดสถานะให้หลุด (เฉพาะเทิร์นตัวเองหรือ GM พร้อมหมุนลูกเต๋าบนหัว)
   socket.on(SOCKET_EVENTS.COMBAT_ESCAPE_ROLL, async ({ roomCode, tokenId, statusId }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !tokenId || !statusId) return;
@@ -343,6 +535,15 @@ export function registerCombatSocket(io, socket) {
       const token = map.tokens.find((t) => t.id === tokenId);
       const status = token?.statuses?.find((s) => s.id === statusId);
       if (!token || !status) return;
+
+      if (!socket.data.isGM) {
+        if (token.characterId !== socket.data.characterId) return;
+        const currentEntry = combat.order?.[combat.turnIndex];
+        if (combat.phase === 'active' && currentEntry?.tokenId !== token.id) {
+          socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ต้องรอถึงเทิร์นของคุณก่อนจึงจะทอยสลัดหลุดได้' });
+          return;
+        }
+      }
 
       const mods = await getTokenModifiers(token);
       const statKey = status.escapeStat || 'STR';
@@ -374,13 +575,33 @@ export function registerCombatSocket(io, socket) {
 
       io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens });
       io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
-      io.to(code).emit(SOCKET_EVENTS.DICE_RESULT, { ...rolled, label: `สลัด ${status.label}`, actorName: token.name, actorColor: token.color, log });
+      io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, {
+        id: crypto.randomUUID(),
+        casterId: token.id,
+        color: escaped ? '#6EE7B7' : '#FB7185',
+        casterRoll: {
+          base: rolled.chosen,
+          mod: rolled.mod,
+          total: rolled.total,
+          isNat20: rolled.isNat20,
+          isNat1: rolled.isNat1,
+          auto: false,
+        },
+        targets: [
+          {
+            tokenId: token.id,
+            text: escaped ? 'ESCAPED!' : 'LOCKED!',
+            color: escaped ? '#6EE7B7' : '#FB7185',
+            kind: escaped ? 'heal' : 'miss',
+          },
+        ],
+      });
     } catch (error) {
       console.error('COMBAT_ESCAPE_ROLL error:', error);
     }
   });
 
-  // 7. เครื่องมือ GM ปรับค่าบน Token
+  // 9. เครื่องมือ GM ปรับค่าบน Token
   socket.on(
     SOCKET_EVENTS.COMBAT_GM_ADJUST,
     async ({ roomCode, tokenId, hpDelta = 0, energyDelta = 0, burstDelta = 0, addStatusId = '', clearStatuses = false }) => {
@@ -454,7 +675,7 @@ export function registerCombatSocket(io, socket) {
     }
   );
 
-  // 8. GM กดตั้งแคมป์พักผ่อน
+  // 10. GM กดตั้งแคมป์พักผ่อน
   socket.on(SOCKET_EVENTS.COMBAT_REST, async ({ roomCode, restType = 'short' } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !socket.data.isGM) return;

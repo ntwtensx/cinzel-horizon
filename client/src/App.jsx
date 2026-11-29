@@ -26,6 +26,8 @@ import BattleCanvas from './components/map/BattleCanvas.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
 import InitiativeBar from './components/combat/InitiativeBar.jsx';
+import InitiativeRollModal from './components/combat/InitiativeRollModal.jsx';
+import TurnEdgeGlow from './components/combat/TurnEdgeGlow.jsx';
 import DiceTray from './components/combat/DiceTray.jsx';
 import ActionHotbar from './components/combat/ActionHotbar.jsx';
 
@@ -66,7 +68,11 @@ export default function App() {
 
   const map = useMapStore((s) => s.map);
   const tokens = useMapStore((s) => s.tokens);
-  const combatActive = useCombatStore((s) => s.active);
+
+  const combatPhase = useCombatStore((s) => s.phase);
+  const combatRound = useCombatStore((s) => s.round);
+  const combatOrder = useCombatStore((s) => s.order);
+  const combatTurnIndex = useCombatStore((s) => s.turnIndex);
 
   useEffect(() => {
     if (!session || !isConnected) return;
@@ -81,6 +87,7 @@ export default function App() {
       roomCode: session.roomCode,
       playerName,
       isGM: session.mode === 'gm',
+      characterId: session.character?.blueprint?.id || '',
     });
   }, [session, isConnected, room?.code]);
 
@@ -106,6 +113,13 @@ export default function App() {
     ? tokens.find((t) => t.characterId === myBlueprint.id || t.name === myBlueprint.nameTh)
     : null;
   const selectedToken = tokens.find((t) => t.id === selectedTokenId);
+
+  const isMyTurn =
+    combatPhase === 'active' &&
+    Boolean(myToken) &&
+    combatOrder[combatTurnIndex]?.tokenId === myToken.id;
+
+  const livingHeroes = tokens.filter((t) => t.role === 'hero' && (t.hp ?? 0) > 0);
 
   const handleCopyCode = () => {
     navigator.clipboard?.writeText(room.code);
@@ -176,6 +190,19 @@ export default function App() {
     <div className="canvas-shell">
       <BattleCanvas stageRef={stageRef} />
 
+      {/* แสงสีประจำตัวฟุ้งขอบหน้าจอเมื่อถึงเทิร์นของผู้เล่น */}
+      {!isGM && (
+        <TurnEdgeGlow
+          active={isMyTurn}
+          color={myBlueprint?.color || '#F2C679'}
+          characterName={myBlueprint?.nameTh || ''}
+          round={combatRound}
+        />
+      )}
+
+      {/* Popup กดทอยเต๋า Initiative กลางหน้าจอเมื่อ GM กดเริ่มศึก */}
+      <InitiativeRollModal isGM={isGM} myTokenId={myToken?.id} />
+
       <div className="hud-layer">
         {/* ส่วนบน: ข้อมูลห้อง + เครื่องมือ + แถบ Initiative Bar */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
@@ -239,11 +266,11 @@ export default function App() {
 
             <div className="glass-panel hud-interactive hud-bar-card">
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                {isGM && !combatActive && (
+                {isGM && combatPhase === 'idle' && (
                   <button
                     className="btn-gold hud-icon-btn"
                     onClick={() => socketActions.startCombat(room.code)}
-                    title="เริ่มฉากต่อสู้ & ทอย Initiative"
+                    title="เริ่มฉากต่อสู้ & เปิด Popup ทอย Initiative"
                   >
                     <Swords size={14} />
                     <span className="hide-mobile">เริ่มศึก</span>
@@ -304,7 +331,6 @@ export default function App() {
 
           <InitiativeBar isGM={isGM} myTokenId={myToken?.id} />
 
-          {/* แจ้งเตือน Error สั้นๆ (เช่น เดินไม่ได้เพราะติดเถาวัลย์ หรือพลังงานไม่พอ) */}
           {roomError && (
             <div
               className="glass-panel"
@@ -322,9 +348,11 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง: แถบสกิล 4 หมวด + การ์ดตัวละคร + การ์ดเป้าหมายที่เลือก */}
+        {/* ส่วนล่าง: แถบสกิล (แสดงเฉพาะตอนต่อสู้) + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {session.mode === 'player' && <ActionHotbar character={session.character} />}
+          {session.mode === 'player' && combatPhase === 'active' && (
+            <ActionHotbar character={session.character} />
+          )}
 
           <div className="hud-bottom-row">
             {session.mode === 'player' ? (
@@ -334,7 +362,7 @@ export default function App() {
                 className="glass-panel"
                 style={{ padding: '8px 12px', fontSize: '0.76rem', color: 'var(--gold)' }}
               >
-                👑 โหมด GM · กด ⚔️ เพื่อเริ่มเทิร์นเบส หรือแตะ Token เพื่อปรับ HP/สั่งมอนโจมตี
+                👑 โหมด GM · กด ⚔️ เพื่อเปิด Popup ทอย Initiative หรือแตะโทเคนเพื่อปรับค่า/สั่งมอนตี
               </div>
             )}
 
@@ -350,15 +378,18 @@ export default function App() {
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-                    <span style={{ fontSize: '1.3rem', flexShrink: 0 }}>{selectedToken.icon}</span>
+                    <span style={{ fontSize: '1.3rem', flexShrink: 0 }}>
+                      {(selectedToken.hp ?? 0) <= 0 ? '💀' : selectedToken.icon}
+                    </span>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 600, fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {selectedToken.name}
                       </div>
+                      {/* ซ่อน AC จากผู้เล่นทั่วไป แสดงเฉพาะ GM */}
                       <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
                         HP {selectedToken.hp}/{selectedToken.maxHp}
-                        {(selectedToken.shield || 0) > 0 && ` · 🛡️${selectedToken.shield}`} · AC{' '}
-                        {selectedToken.ac} · {selectedToken.speedFt} ft
+                        {(selectedToken.shield || 0) > 0 && ` · 🛡️${selectedToken.shield}`}
+                        {isGM && ` · AC ${selectedToken.ac}`} · {selectedToken.speedFt} ft
                       </div>
                     </div>
                   </div>
@@ -389,7 +420,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* แถบสถานะที่ติดอยู่ + ปุ่ม GM ควบคุมด่วน */}
                 {(selectedToken.statuses?.length > 0 || isGM) && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
                     {(selectedToken.statuses || []).map((st) => (
@@ -440,28 +470,29 @@ export default function App() {
                         >
                           +5 HP
                         </button>
-                        {selectedToken.role === 'monster' && (
-                          <button
-                            type="button"
-                            className="btn-gold"
-                            onClick={() => {
-                              const firstHero = tokens.find((t) => t.role === 'hero' && t.hp > 0);
-                              if (!firstHero) {
-                                useRoomStore.getState().setError('ยังไม่มีฮีโร่บนกระดานให้มอนสเตอร์โจมตี');
-                                return;
+
+                        {/* GM เลือกฮีโร่ที่ยังมีชีวิตให้มอนสเตอร์ตัวนี้โจมตีในฉากต่อสู้ */}
+                        {selectedToken.role === 'monster' &&
+                          combatPhase === 'active' &&
+                          (selectedToken.hp ?? 0) > 0 &&
+                          livingHeroes.map((hero) => (
+                            <button
+                              key={hero.id}
+                              type="button"
+                              className="btn-gold"
+                              onClick={() =>
+                                socketActions.castAbility({
+                                  roomCode: room.code,
+                                  casterTokenId: selectedToken.id,
+                                  targetTokenId: hero.id,
+                                  customAbility: MONSTER_STRIKE,
+                                })
                               }
-                              socketActions.castAbility({
-                                roomCode: room.code,
-                                casterTokenId: selectedToken.id,
-                                targetTokenId: firstHero.id,
-                                customAbility: MONSTER_STRIKE,
-                              });
-                            }}
-                            style={{ padding: '4px 9px', fontSize: '0.72rem' }}
-                          >
-                            ⚔️ ตีฮีโร่
-                          </button>
-                        )}
+                              style={{ padding: '4px 8px', fontSize: '0.72rem' }}
+                            >
+                              ⚔️ ตี {hero.icon} {hero.name}
+                            </button>
+                          ))}
                       </>
                     )}
                   </div>
