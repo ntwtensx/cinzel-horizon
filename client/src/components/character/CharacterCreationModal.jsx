@@ -112,119 +112,106 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
   const freeSkillSet = new Set(blueprint.skillRules.freeSkills || []);
 
   return (
-    <div
-      style={{
-        position: 'fixed',
-        inset: 0,
-        zIndex: 50,
-        background: 'rgba(8, 10, 16, 0.84)',
-        backdropFilter: 'blur(8px)',
-        display: 'grid',
-        placeItems: 'center',
-        padding: 16,
-        overflowY: 'auto',
-      }}
-    >
+    <div className="creation-overlay">
       <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        className="glass-panel"
-        style={{
-          width: '100%',
-          maxWidth: 960,
-          maxHeight: '92vh',
-          overflowY: 'auto',
-          padding: 24,
-        }}
+        initial={{ opacity: 0, y: 18 }}
+        animate={{ opacity: 1, y: 0 }}
+        className="glass-panel creation-modal"
       >
-        {/* ส่วนหัวข้อมูลตัวละคร & เผ่าพันธุ์ */}
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-start',
-            gap: 12,
-            borderBottom: '1px solid var(--border-subtle)',
-            paddingBottom: 16,
-            marginBottom: 18,
-          }}
-        >
-          <div style={{ display: 'flex', gap: 14, alignItems: 'center' }}>
-            <div
-              style={{
-                width: 58,
-                height: 58,
-                borderRadius: 16,
-                display: 'grid',
-                placeItems: 'center',
-                fontSize: '1.9rem',
-                background: 'rgba(255,255,255,0.04)',
-                border: `2px solid ${blueprint.color}`,
-                boxShadow: `0 0 18px ${blueprint.color}44`,
-              }}
-            >
-              {blueprint.icon}
-            </div>
-            <div>
-              <h2 className="font-display" style={{ color: blueprint.color, fontSize: '1.35rem' }}>
-                {blueprint.name}{' '}
-                <span style={{ fontFamily: 'var(--font-body)', fontSize: '1rem', color: 'var(--text-main)' }}>
-                  ({blueprint.nameTh})
-                </span>
-              </h2>
-              <div style={{ fontSize: '0.86rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                เผ่าพันธุ์: <strong style={{ color: 'var(--text-main)' }}>{blueprint.race.nameTh}</strong> · อาชีพ:{' '}
-                <strong style={{ color: 'var(--gold)' }}>{blueprint.className}</strong> ({blueprint.title})
-              </div>
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-                {blueprint.race.traits.map((t) => (
-                  <span
-                    key={t.id}
-                    className="badge-pill"
-                    title={t.desc}
-                    style={{ fontSize: '0.75rem', borderColor: `${blueprint.color}55` }}
-                  >
-                    ✦ {t.name}: <span style={{ color: 'var(--text-muted)' }}>{t.desc}</span>
-                  </span>
-                ))}
-              </div>
-            </div>
+        {/* แถบสรุปติดขอบบนเวลาเลื่อนหน้าจอบนมือถือ */}
+        <div className="creation-sticky-bar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+            <span style={{ fontSize: '1.25rem' }}>{blueprint.icon}</span>
+            <strong style={{ color: blueprint.color, fontSize: '0.92rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+              {blueprint.nameTh}
+            </strong>
           </div>
 
-          <button className="btn-ghost" onClick={onClose} style={{ padding: 8 }} title="ยกเลิก">
-            <X size={18} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+            <span
+              className="badge-pill"
+              style={{
+                fontSize: '0.75rem',
+                borderColor: remaining === 0 ? '#6EE7B7' : '#F2C679',
+                color: remaining === 0 ? '#6EE7B7' : '#F2C679',
+                fontWeight: 700,
+              }}
+            >
+              แต้ม: {remaining}/27
+            </span>
+            <span
+              className="badge-pill"
+              style={{
+                fontSize: '0.75rem',
+                borderColor: skillCheck.complete ? '#6EE7B7' : '#F2C679',
+                color: skillCheck.complete ? '#6EE7B7' : '#F2C679',
+                fontWeight: 700,
+              }}
+            >
+              ทักษะ: {skillCheck.chosenCount}/{skillCheck.totalRequired}
+            </span>
+            <button type="button" className="btn-ghost" onClick={onClose} style={{ padding: 6 }} title="ปิด">
+              <X size={17} />
+            </button>
+          </div>
         </div>
 
-        {/* แถบสรุปค่าสถิติสุทธิแบบเรียลไทม์ */}
+        {/* ข้อมูลเผ่าพันธุ์ & อาชีพ */}
+        <div style={{ marginBottom: 16 }}>
+          <h2 className="font-display" style={{ color: blueprint.color, fontSize: 'clamp(1.1rem, 4vw, 1.35rem)' }}>
+            {blueprint.name}
+          </h2>
+          <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 2 }}>
+            เผ่าพันธุ์: <strong style={{ color: 'var(--text-main)' }}>{blueprint.race.nameTh}</strong> · อาชีพ:{' '}
+            <strong style={{ color: 'var(--gold)' }}>{blueprint.className}</strong> ({blueprint.title})
+          </div>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+            {blueprint.race.traits.map((t) => (
+              <span
+                key={t.id}
+                style={{
+                  fontSize: '0.74rem',
+                  padding: '5px 10px',
+                  borderRadius: 10,
+                  background: 'rgba(255,255,255,0.04)',
+                  border: `1px solid ${blueprint.color}44`,
+                  lineHeight: 1.35,
+                }}
+              >
+                ✦ <strong>{t.name}:</strong> <span style={{ color: 'var(--text-muted)' }}>{t.desc}</span>
+              </span>
+            ))}
+          </div>
+        </div>
+
+        {/* แถบสถิติสุทธิ */}
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))',
-            gap: 10,
-            marginBottom: 20,
+            gridTemplateColumns: 'repeat(auto-fit, minmax(110px, 1fr))',
+            gap: 8,
+            marginBottom: 18,
           }}
         >
-          <div className="badge-pill" style={{ justifyContent: 'center', padding: '10px 12px' }}>
-            <Heart size={15} color="#6EE7B7" /> HP สูงสุด: <strong>{computed.maxHp}</strong>
+          <div className="badge-pill" style={{ justifyContent: 'center', padding: '8px 10px' }}>
+            <Heart size={14} color="#6EE7B7" /> HP <strong>{computed.maxHp}</strong>
           </div>
-          <div className="badge-pill" style={{ justifyContent: 'center', padding: '10px 12px' }}>
-            <Shield size={15} color="#38BDF8" /> เกราะ AC: <strong>{computed.ac}</strong>
+          <div className="badge-pill" style={{ justifyContent: 'center', padding: '8px 10px' }}>
+            <Shield size={14} color="#38BDF8" /> AC <strong>{computed.ac}</strong>
           </div>
-          <div className="badge-pill" style={{ justifyContent: 'center', padding: '10px 12px' }}>
-            <Zap size={15} color="#FACC15" /> Initiative: <strong>{formatMod(computed.initiative)}</strong>
+          <div className="badge-pill" style={{ justifyContent: 'center', padding: '8px 10px' }}>
+            <Zap size={14} color="#FACC15" /> Init <strong>{formatMod(computed.initiative)}</strong>
           </div>
-          <div className="badge-pill" style={{ justifyContent: 'center', padding: '10px 12px' }}>
-            <Footprints size={15} color="#F2C679" /> ระยะเดิน: <strong>{computed.speedFt} ft</strong>
+          <div className="badge-pill" style={{ justifyContent: 'center', padding: '8px 10px' }}>
+            <Footprints size={14} color="#F2C679" /> <strong>{computed.speedFt} ft</strong>
           </div>
-          <div className="badge-pill" style={{ justifyContent: 'center', padding: '10px 12px' }}>
-            <Sparkles size={15} color={blueprint.resource.color} /> {blueprint.resource.nameTh}:{' '}
-            <strong>{computed.maxEnergy}</strong>
+          <div className="badge-pill" style={{ justifyContent: 'center', padding: '8px 10px' }}>
+            <Sparkles size={14} color={blueprint.resource.color} /> พลัง <strong>{computed.maxEnergy}</strong>
           </div>
         </div>
 
-        <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 22 }}>
-          {/* ส่วนที่ 1: Status Ability Scores (6 สี + ช่องค่าหลักเรืองแสง) */}
+        <form onSubmit={handleSubmit} style={{ display: 'grid', gap: 20 }}>
+          {/* ส่วนที่ 1: Status Ability Scores 6 สี */}
           <section>
             <div
               style={{
@@ -232,55 +219,39 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
                 flexWrap: 'wrap',
                 justifyContent: 'space-between',
                 alignItems: 'center',
-                gap: 10,
+                gap: 8,
                 marginBottom: 12,
               }}
             >
               <div>
-                <h3 style={{ fontSize: '1rem', color: 'var(--gold)' }}>
-                  1. จัดแต้ม Status Ability Scores (Point Buy 27 แต้ม)
+                <h3 style={{ fontSize: '0.96rem', color: 'var(--gold)' }}>
+                  1. Status Ability Scores (Point Buy 27 แต้ม)
                 </h3>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  ช่องที่เรืองแสงคือค่าพลังหลักของอาชีพนี้ · ค่า 8–13 ใช้ช่องละ 1 แต้ม, 14–15 ใช้ช่องละ 2 แต้ม
+                <p style={{ fontSize: '0.77rem', color: 'var(--text-muted)' }}>
+                  ช่องเรืองแสงคือค่าหลัก · ค่า 8–13 ใช้ 1 แต้ม, 14–15 ใช้ 2 แต้ม
                 </p>
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                <span
-                  className="badge-pill"
-                  style={{
-                    borderColor: remaining === 0 ? '#6EE7B7' : '#F2C679',
-                    color: remaining === 0 ? '#6EE7B7' : '#F2C679',
-                    fontWeight: 700,
-                  }}
-                >
-                  แต้มคงเหลือ: {remaining} / {POINT_BUY_RULES.BUDGET}
-                </span>
+              <div style={{ display: 'flex', gap: 6 }}>
                 <button
                   type="button"
                   className="btn-ghost"
                   onClick={() => setBaseStats({ ...blueprint.quickPreset })}
-                  style={{ padding: '6px 10px', fontSize: '0.78rem', display: 'flex', gap: 5, alignItems: 'center' }}
+                  style={{ padding: '7px 10px', fontSize: '0.76rem', display: 'flex', gap: 5, alignItems: 'center' }}
                 >
-                  <Wand2 size={14} color="var(--gold)" /> จัดแต้มแนะนำ
+                  <Wand2 size={14} color="var(--gold)" /> จัดแนะนำ
                 </button>
                 <button
                   type="button"
                   className="btn-ghost"
                   onClick={() => setBaseStats(createDefaultBaseStats())}
-                  style={{ padding: '6px 10px', fontSize: '0.78rem', display: 'flex', gap: 5, alignItems: 'center' }}
+                  style={{ padding: '7px 10px', fontSize: '0.76rem', display: 'flex', gap: 5, alignItems: 'center' }}
                 >
                   <RotateCcw size={14} /> รีเซ็ต
                 </button>
               </div>
             </div>
 
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(138px, 1fr))',
-                gap: 12,
-              }}
-            >
+            <div className="stat-grid-6">
               {STAT_KEYS.map((key) => {
                 const meta = ABILITY_META[key];
                 const isPrimary = blueprint.primaryStats.includes(key);
@@ -298,11 +269,11 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
                   <div
                     key={key}
                     style={{
-                      padding: 12,
+                      padding: '12px 10px',
                       borderRadius: 14,
-                      background: isPrimary ? `${meta.color}16` : 'rgba(12, 14, 22, 0.72)',
+                      background: isPrimary ? `${meta.color}18` : 'rgba(12, 14, 22, 0.72)',
                       border: `1.5px solid ${isPrimary ? meta.color : `${meta.color}44`}`,
-                      boxShadow: isPrimary ? `0 0 20px ${meta.glow}` : 'none',
+                      boxShadow: isPrimary ? `0 0 18px ${meta.glow}` : 'none',
                       textAlign: 'center',
                       position: 'relative',
                     }}
@@ -316,9 +287,9 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
                           transform: 'translateX(-50%)',
                           background: meta.color,
                           color: '#11131B',
-                          fontSize: '0.68rem',
+                          fontSize: '0.66rem',
                           fontWeight: 800,
-                          padding: '1px 8px',
+                          padding: '1px 7px',
                           borderRadius: 999,
                           whiteSpace: 'nowrap',
                         }}
@@ -327,44 +298,35 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
                       </div>
                     )}
 
-                    <div className="font-display" style={{ color: meta.color, fontWeight: 800, fontSize: '1rem' }}>
+                    <div className="font-display" style={{ color: meta.color, fontWeight: 800, fontSize: '0.95rem' }}>
                       {meta.label}
                     </div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', marginBottom: 6 }}>
+                    <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginBottom: 4 }}>
                       {meta.th}
                     </div>
 
-                    {/* Modifier เด่นชัด */}
                     <div
                       className="font-display"
-                      style={{
-                        fontSize: '1.65rem',
-                        fontWeight: 800,
-                        color: meta.color,
-                        lineHeight: 1.1,
-                      }}
+                      style={{ fontSize: '1.55rem', fontWeight: 800, color: meta.color, lineHeight: 1.1 }}
                     >
                       {formatMod(mod)}
                     </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', marginBottom: 8 }}>
-                      รวมสุทธิ <strong style={{ color: 'var(--text-main)' }}>{total}</strong>
-                      {racial > 0 && (
-                        <span style={{ color: '#6EE7B7', marginLeft: 4 }}>(เผ่า +{racial})</span>
-                      )}
+                    <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', marginBottom: 8 }}>
+                      รวม <strong style={{ color: 'var(--text-main)' }}>{total}</strong>
+                      {racial > 0 && <span style={{ color: '#6EE7B7', marginLeft: 3 }}>(+{racial})</span>}
                     </div>
 
-                    {/* ปุ่มกด +/- แต้มพื้นฐาน */}
                     <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}>
                       <button
                         type="button"
                         className="btn-ghost"
                         disabled={!canDec}
                         onClick={() => adjustStat(key, -1)}
-                        style={{ width: 28, height: 28, display: 'grid', placeItems: 'center', opacity: canDec ? 1 : 0.35 }}
+                        style={{ width: 34, height: 34, display: 'grid', placeItems: 'center', opacity: canDec ? 1 : 0.3 }}
                       >
-                        <Minus size={14} />
+                        <Minus size={15} />
                       </button>
-                      <span className="font-display" style={{ minWidth: 24, fontWeight: 700 }}>
+                      <span className="font-display" style={{ minWidth: 22, fontWeight: 700, fontSize: '1rem' }}>
                         {base}
                       </span>
                       <button
@@ -372,9 +334,9 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
                         className="btn-ghost"
                         disabled={!canInc}
                         onClick={() => adjustStat(key, 1)}
-                        style={{ width: 28, height: 28, display: 'grid', placeItems: 'center', opacity: canInc ? 1 : 0.35 }}
+                        style={{ width: 34, height: 34, display: 'grid', placeItems: 'center', opacity: canInc ? 1 : 0.3 }}
                       >
-                        <Plus size={14} />
+                        <Plus size={15} />
                       </button>
                     </div>
                   </div>
@@ -383,45 +345,18 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
             </div>
           </section>
 
-          {/* ส่วนที่ 2: ทักษะพิเศษ 18 รายการตามกติกาคลาส */}
+          {/* ส่วนที่ 2: 18 ทักษะพิเศษ */}
           <section>
-            <div
-              style={{
-                display: 'flex',
-                flexWrap: 'wrap',
-                justifyContent: 'space-between',
-                alignItems: 'center',
-                gap: 10,
-                marginBottom: 10,
-              }}
-            >
-              <div>
-                <h3 style={{ fontSize: '1rem', color: 'var(--gold)' }}>
-                  2. เลือกทักษะพิเศษ (18 รายการตามกติกา DnD 5e)
-                </h3>
-                <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                  {blueprint.skillRules.note} (ชำนาญจะได้รับโบนัส +2)
-                </p>
-              </div>
-              <span
-                className="badge-pill"
-                style={{
-                  borderColor: skillCheck.complete ? '#6EE7B7' : '#F2C679',
-                  color: skillCheck.complete ? '#6EE7B7' : '#F2C679',
-                  fontWeight: 700,
-                }}
-              >
-                เลือกแล้ว: {skillCheck.chosenCount} / {skillCheck.totalRequired} ทักษะ
-              </span>
+            <div style={{ marginBottom: 10 }}>
+              <h3 style={{ fontSize: '0.96rem', color: 'var(--gold)' }}>
+                2. เลือกทักษะพิเศษ ({skillCheck.chosenCount} / {skillCheck.totalRequired} รายการ)
+              </h3>
+              <p style={{ fontSize: '0.77rem', color: 'var(--text-muted)' }}>
+                {blueprint.skillRules.note} (ชำนาญ +2)
+              </p>
             </div>
 
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fill, minmax(265px, 1fr))',
-                gap: 8,
-              }}
-            >
+            <div className="skill-grid-18">
               {SKILLS_18.map((skill) => {
                 const statMeta = ABILITY_META[skill.stat];
                 const bonus = computed.skillBonuses[skill.id];
@@ -442,18 +377,14 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: 8,
-                      padding: '9px 12px',
+                      padding: '10px 12px',
+                      minHeight: 48,
                       borderRadius: 11,
                       textAlign: 'left',
                       cursor: canToggle ? 'pointer' : 'default',
-                      background:
-                        isChosen || isFree
-                          ? `${statMeta.color}1C`
-                          : 'rgba(12, 14, 22, 0.55)',
-                      border: `1px solid ${
-                        isChosen || isFree ? statMeta.color : 'var(--border-subtle)'
-                      }`,
-                      opacity: !canToggle && !isFree ? 0.42 : 1,
+                      background: isChosen || isFree ? `${statMeta.color}1C` : 'rgba(12, 14, 22, 0.55)',
+                      border: `1px solid ${isChosen || isFree ? statMeta.color : 'var(--border-subtle)'}`,
+                      opacity: !canToggle && !isFree ? 0.4 : 1,
                       color: 'var(--text-main)',
                       fontFamily: 'var(--font-body)',
                     }}
@@ -461,9 +392,9 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
                     <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
                       <span
                         style={{
-                          width: 18,
-                          height: 18,
-                          borderRadius: 5,
+                          width: 20,
+                          height: 20,
+                          borderRadius: 6,
                           flexShrink: 0,
                           display: 'grid',
                           placeItems: 'center',
@@ -472,7 +403,7 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
                           color: '#11131B',
                         }}
                       >
-                        {(isChosen || isFree) && <Check size={12} strokeWidth={3} />}
+                        {(isChosen || isFree) && <Check size={13} strokeWidth={3} />}
                       </span>
                       <div style={{ minWidth: 0 }}>
                         <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>
@@ -481,29 +412,19 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
                           {isFree && (
                             <span
                               style={{
-                                marginLeft: 6,
-                                fontSize: '0.68rem',
+                                marginLeft: 5,
+                                fontSize: '0.66rem',
                                 padding: '1px 6px',
                                 borderRadius: 999,
                                 background: 'rgba(110, 231, 183, 0.2)',
                                 color: '#6EE7B7',
                               }}
                             >
-                              เผ่าพันธุ์
+                              เผ่า
                             </span>
                           )}
                         </div>
-                        <div
-                          style={{
-                            fontSize: '0.73rem',
-                            color: 'var(--text-muted)',
-                            whiteSpace: 'nowrap',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                          }}
-                        >
-                          {skill.th}
-                        </div>
+                        <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>{skill.th}</div>
                       </div>
                     </div>
 
@@ -512,6 +433,7 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
                       style={{
                         fontWeight: 700,
                         fontSize: '0.95rem',
+                        flexShrink: 0,
                         color: bonus.proficient ? statMeta.color : 'var(--text-muted)',
                       }}
                     >
@@ -523,26 +445,26 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
             </div>
           </section>
 
-          {/* ส่วนที่ 3: ตั้งรหัส PIN 4 หลักล็อกตัวละคร */}
+          {/* ส่วนที่ 3: ตั้งรหัส PIN 4 หลัก */}
           <section
             style={{
-              padding: 16,
+              padding: 14,
               borderRadius: 14,
               background: 'rgba(242, 198, 121, 0.06)',
               border: '1px solid var(--border-warm)',
             }}
           >
-            <h3 style={{ fontSize: '1rem', color: 'var(--gold)', marginBottom: 4, display: 'flex', gap: 7, alignItems: 'center' }}>
+            <h3 style={{ fontSize: '0.96rem', color: 'var(--gold)', marginBottom: 4, display: 'flex', gap: 6, alignItems: 'center' }}>
               <Lock size={16} /> 3. ตั้งรหัส PIN 4 หลักประจำตัวละคร
             </h3>
-            <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 12 }}>
-              หลังยืนยันแล้ว ตัวละครนี้จะถูกล็อกเป็นของคุณ ผู้อื่นจะไม่สามารถเข้าเล่นได้หากไม่มีรหัส 4 หลักนี้
+            <p style={{ fontSize: '0.77rem', color: 'var(--text-muted)', marginBottom: 12 }}>
+              หลังยืนยันแล้วผู้อื่นจะไม่สามารถเข้าตัวละครนี้ได้หากไม่มีรหัส 4 หลักนี้
             </p>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: 12 }}>
+            <div className="pin-grid">
               <div>
                 <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: 5 }}>
-                  รหัส PIN 4 หลัก (ตัวเลขเท่านั้น)
+                  รหัส PIN 4 หลัก
                 </label>
                 <input
                   type="password"
@@ -583,25 +505,38 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
                 background: 'rgba(251, 113, 133, 0.14)',
                 border: '1px solid rgba(251, 113, 133, 0.45)',
                 color: '#FDA4AF',
-                fontSize: '0.86rem',
+                fontSize: '0.85rem',
               }}
             >
               {error}
             </div>
           )}
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
-            <button type="button" className="btn-ghost" onClick={onClose} style={{ padding: '11px 18px' }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 10 }}>
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={onClose}
+              style={{ padding: '12px 18px', minHeight: 46 }}
+            >
               ยกเลิก
             </button>
             <button
               type="submit"
               className="btn-gold"
               disabled={submitting}
-              style={{ padding: '11px 22px', display: 'flex', alignItems: 'center', gap: 8 }}
+              style={{
+                flex: '1 1 220px',
+                padding: '12px 20px',
+                minHeight: 46,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 8,
+              }}
             >
               <Sparkles size={17} />
-              {submitting ? 'กำลังบันทึกลงทะเบียน...' : 'ยืนยันปลุกตัวละคร & เข้าสู่กระดาน'}
+              {submitting ? 'กำลังบันทึก...' : 'ยืนยันปลุกตัวละคร & เข้ากระดาน'}
             </button>
           </div>
         </form>

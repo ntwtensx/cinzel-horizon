@@ -9,6 +9,9 @@ import {
   Crown,
   Flame,
   LogOut,
+  ZoomIn,
+  ZoomOut,
+  X,
 } from 'lucide-react';
 import { BOARD_CONFIG } from '@shared/gameRules.js';
 import { useAuthStore } from './store/useAuthStore.js';
@@ -29,6 +32,7 @@ export default function App() {
 
   const stageRef = useRef(null);
   const [copied, setCopied] = useState(false);
+  const [playersOpen, setPlayersOpen] = useState(false);
 
   const session = useAuthStore((s) => s.session);
   const logout = useAuthStore((s) => s.logout);
@@ -37,11 +41,11 @@ export default function App() {
   const room = useRoomStore((s) => s.room);
   const players = useRoomStore((s) => s.players);
   const selectedTokenId = useRoomStore((s) => s.selectedTokenId);
+  const selectToken = useRoomStore((s) => s.selectToken);
 
   const map = useMapStore((s) => s.map);
   const tokens = useMapStore((s) => s.tokens);
 
-  // เชื่อมเข้าห้องกระดานอัตโนมัติทันทีที่ปลดล็อกตัวละครหรือเข้าโหมด GM
   useEffect(() => {
     if (!session || !isConnected) return;
     if (room?.code === session.roomCode) return;
@@ -64,7 +68,7 @@ export default function App() {
 
   if (!room) {
     return (
-      <div style={{ height: '100%', display: 'grid', placeItems: 'center', color: 'var(--gold)' }}>
+      <div className="auth-page" style={{ color: 'var(--gold)' }}>
         <div className="glass-panel" style={{ padding: '20px 28px', textAlign: 'center' }}>
           <Flame size={26} style={{ marginBottom: 8 }} />
           <div>กำลังเปิดโต๊ะผจญภัย {session.roomCode}...</div>
@@ -77,7 +81,7 @@ export default function App() {
   const selectedToken = tokens.find((t) => t.id === selectedTokenId);
 
   const handleCopyCode = () => {
-    navigator.clipboard.writeText(room.code);
+    navigator.clipboard?.writeText(room.code);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
   };
@@ -102,15 +106,34 @@ export default function App() {
     });
   };
 
+  const handleZoomBy = (factor) => {
+    const stage = stageRef.current;
+    if (!stage) return;
+    const oldScale = stage.scaleX();
+    const newScale = Math.max(0.38, Math.min(2.2, oldScale * factor));
+    const center = { x: stage.width() / 2, y: stage.height() / 2 };
+    const pointTo = {
+      x: (center.x - stage.x()) / oldScale,
+      y: (center.y - stage.y()) / oldScale,
+    };
+    stage.scale({ x: newScale, y: newScale });
+    stage.position({
+      x: center.x - pointTo.x * newScale,
+      y: center.y - pointTo.y * newScale,
+    });
+  };
+
   const handleResetCamera = () => {
     const stage = stageRef.current;
     if (!stage) return;
+    const isMobile = window.innerWidth <= 640;
+    const targetScale = isMobile ? 0.68 : 1;
     const boardW = (map?.cols || BOARD_CONFIG.DEFAULT_COLS) * BOARD_CONFIG.TILE_SIZE;
     const boardH = (map?.rows || BOARD_CONFIG.DEFAULT_ROWS) * BOARD_CONFIG.TILE_SIZE;
-    stage.scale({ x: 1, y: 1 });
+    stage.scale({ x: targetScale, y: targetScale });
     stage.position({
-      x: Math.round((window.innerWidth - boardW) / 2),
-      y: Math.round((window.innerHeight - boardH) / 2),
+      x: Math.round((stage.width() - boardW * targetScale) / 2),
+      y: Math.round((stage.height() - boardH * targetScale) / 2),
     });
   };
 
@@ -121,96 +144,122 @@ export default function App() {
   };
 
   return (
-    <div style={{ width: '100%', height: '100%', position: 'relative' }}>
+    <div className="canvas-shell">
       <BattleCanvas stageRef={stageRef} />
 
       <div className="hud-layer">
-        {/* แถวบน: ข้อมูลโต๊ะ + เครื่องมือ GM + ปุ่มสลับตัวละคร */}
+        {/* แถวบน: ข้อมูลห้อง + ปุ่มควบคุมกล้อง & GM */}
         <div className="hud-row">
-          <div
-            className="glass-panel hud-interactive"
-            style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 12 }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <Flame size={19} color="var(--gold)" />
-              <span className="font-display" style={{ color: 'var(--gold)', fontWeight: 700 }}>
-                CINZEL HORIZON
-              </span>
+          <div style={{ position: 'relative' }}>
+            <div className="glass-panel hud-interactive hud-bar-card">
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                <Flame size={18} color="var(--gold)" />
+                <span className="font-display hide-mobile" style={{ color: 'var(--gold)', fontWeight: 700, fontSize: '0.92rem' }}>
+                  CINZEL HORIZON
+                </span>
+              </div>
+
+              <button
+                className="badge-pill btn-ghost"
+                onClick={handleCopyCode}
+                title="คัดลอกรหัสโต๊ะให้เพื่อน"
+                style={{ color: 'var(--gold)' }}
+              >
+                <span className="font-display">{room.code}</span>
+                {copied ? <Check size={13} /> : <Copy size={13} />}
+              </button>
+
+              <button
+                className="badge-pill btn-ghost"
+                onClick={() => setPlayersOpen(!playersOpen)}
+                title="ดูรายชื่อผู้เล่นในห้อง"
+              >
+                <Users size={14} color="var(--heal)" />
+                <span>{players.length}</span>
+                <span className="hide-mobile" style={{ color: 'var(--text-muted)' }}>
+                  {players.map((p) => p.playerName).join(', ')}
+                </span>
+                {players.some((p) => p.isGM) && <Crown size={13} color="var(--gold)" />}
+              </button>
             </div>
 
-            <button
-              className="badge-pill btn-ghost"
-              onClick={handleCopyCode}
-              title="คัดลอกรหัสโต๊ะให้เพื่อน"
-              style={{ color: 'var(--gold)' }}
-            >
-              <span className="font-display">{room.code}</span>
-              {copied ? <Check size={13} /> : <Copy size={13} />}
-            </button>
-
-            <div className="badge-pill">
-              <Users size={14} color="var(--heal)" />
-              <span>{players.length}</span>
-              <span style={{ color: 'var(--text-muted)', marginLeft: 2 }}>
-                {players.map((p) => p.playerName).join(', ')}
-              </span>
-              {players.some((p) => p.isGM) && <Crown size={13} color="var(--gold)" />}
-            </div>
+            {playersOpen && (
+              <div
+                className="glass-panel hud-interactive"
+                style={{
+                  position: 'absolute',
+                  top: 'calc(100% + 6px)',
+                  left: 0,
+                  minWidth: 210,
+                  padding: '10px 12px',
+                  zIndex: 30,
+                }}
+              >
+                <div style={{ fontSize: '0.75rem', color: 'var(--gold)', marginBottom: 6 }}>
+                  ผู้เล่นออนไลน์ ({players.length})
+                </div>
+                <div style={{ display: 'grid', gap: 5 }}>
+                  {players.map((p) => (
+                    <div key={p.socketId} style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <span>{p.isGM ? '👑' : '🕯️'}</span>
+                      <span>{p.playerName}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
 
-          <div
-            className="glass-panel hud-interactive"
-            style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8 }}
-          >
-            {isGM &&
-              GM_QUICK_SPAWNS.map((preset) => (
-                <button
-                  key={preset.role}
-                  className="btn-ghost"
-                  onClick={() => handleQuickSpawn(preset)}
-                  style={{
-                    padding: '7px 11px',
-                    fontSize: '0.82rem',
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 5,
-                  }}
-                >
-                  <Plus size={14} color={preset.color} />
-                  {preset.icon} {preset.label}
-                </button>
-              ))}
+          <div className="glass-panel hud-interactive hud-bar-card">
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              {isGM &&
+                GM_QUICK_SPAWNS.map((preset) => (
+                  <button
+                    key={preset.role}
+                    className="btn-ghost hud-icon-btn"
+                    onClick={() => handleQuickSpawn(preset)}
+                    title={`เสก${preset.label}`}
+                  >
+                    <Plus size={14} color={preset.color} />
+                    <span>{preset.icon}</span>
+                    <span className="hide-mobile">{preset.label}</span>
+                  </button>
+                ))}
+            </div>
 
-            <button
-              className="btn-ghost"
-              onClick={handleResetCamera}
-              title="จัดกึ่งกลางกระดาน"
-              style={{ padding: '7px 10px' }}
-            >
-              <LocateFixed size={16} color="var(--gold)" />
-            </button>
-
-            <button
-              className="btn-ghost"
-              onClick={handleLogout}
-              title="สลับตัวละคร / ออกไปหน้าล็อกอิน"
-              style={{ padding: '7px 10px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.78rem' }}
-            >
-              <LogOut size={15} /> สลับตัว
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+              <button className="btn-ghost hud-icon-btn" onClick={() => handleZoomBy(0.85)} title="ซูมออก">
+                <ZoomOut size={15} />
+              </button>
+              <button className="btn-ghost hud-icon-btn" onClick={() => handleZoomBy(1.18)} title="ซูมเข้า">
+                <ZoomIn size={15} />
+              </button>
+              <button className="btn-ghost hud-icon-btn" onClick={handleResetCamera} title="จัดกึ่งกลางกระดาน">
+                <LocateFixed size={15} color="var(--gold)" />
+              </button>
+              <button
+                className="btn-ghost hud-icon-btn"
+                onClick={handleLogout}
+                title="สลับตัวละคร"
+                style={{ color: 'var(--text-muted)' }}
+              >
+                <LogOut size={15} />
+                <span className="hide-mobile">สลับตัว</span>
+              </button>
+            </div>
           </div>
         </div>
 
-        {/* แถวล่าง: แผงตัวละครผู้เล่น (ซ้าย) + ข้อมูล Token ที่เลือก (ขวา) */}
-        <div className="hud-row" style={{ alignItems: 'flex-end' }}>
+        {/* แถวล่าง: การ์ดตัวละครผู้เล่น + การ์ด Token ที่เลือก (ซ้อนสวยไม่ทับกันบนมือถือ) */}
+        <div className="hud-bottom-row">
           {session.mode === 'player' ? (
             <CharacterDock character={session.character} />
           ) : (
             <div
               className="glass-panel"
-              style={{ padding: '8px 14px', fontSize: '0.78rem', color: 'var(--gold)' }}
+              style={{ padding: '8px 12px', fontSize: '0.76rem', color: 'var(--gold)' }}
             >
-              👑 โหมด Game Master · กดปุ่มมุมขวาบนเพื่อเสกมอนสเตอร์/ชาวบ้าน หรือคลิกขวาปักหมุดบนแมพ
+              👑 โหมด GM · แตะ 2 ครั้งบนพื้นว่างเพื่อปักหมุดแสง
             </div>
           )}
 
@@ -218,35 +267,49 @@ export default function App() {
             <div
               className="glass-panel hud-interactive"
               style={{
-                padding: '10px 16px',
+                padding: '9px 12px',
                 display: 'flex',
                 alignItems: 'center',
-                gap: 14,
+                justifyContent: 'space-between',
+                gap: 10,
               }}
             >
-              <span style={{ fontSize: '1.4rem' }}>{selectedToken.icon}</span>
-              <div>
-                <div style={{ fontWeight: 600, fontSize: '0.94rem' }}>{selectedToken.name}</div>
-                <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                  HP {selectedToken.hp}/{selectedToken.maxHp} · AC {selectedToken.ac} · เดิน{' '}
-                  {selectedToken.speedFt} ft · ช่อง ({selectedToken.col}, {selectedToken.row})
+              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <span style={{ fontSize: '1.35rem', flexShrink: 0 }}>{selectedToken.icon}</span>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 600, fontSize: '0.9rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {selectedToken.name}
+                  </div>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                    HP {selectedToken.hp}/{selectedToken.maxHp} · AC {selectedToken.ac} · {selectedToken.speedFt} ft
+                  </div>
                 </div>
               </div>
-              {isGM && (
+
+              <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                {isGM && (
+                  <button
+                    className="btn-ghost hud-icon-btn"
+                    onClick={() =>
+                      socketActions.deleteToken({
+                        roomCode: room.code,
+                        tokenId: selectedToken.id,
+                      })
+                    }
+                    title="ลบออกจากแมพ (GM)"
+                    style={{ color: 'var(--danger)' }}
+                  >
+                    <Trash2 size={15} />
+                  </button>
+                )}
                 <button
-                  className="btn-ghost"
-                  onClick={() =>
-                    socketActions.deleteToken({
-                      roomCode: room.code,
-                      tokenId: selectedToken.id,
-                    })
-                  }
-                  title="ลบตัวละครออกจากแมพ (GM)"
-                  style={{ padding: '7px 10px', color: 'var(--danger)' }}
+                  className="btn-ghost hud-icon-btn"
+                  onClick={() => selectToken(null)}
+                  title="ปิดแถบข้อมูล"
                 >
-                  <Trash2 size={16} />
+                  <X size={15} />
                 </button>
-              )}
+              </div>
             </div>
           )}
         </div>

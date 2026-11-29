@@ -17,10 +17,8 @@ export default function CharacterLogin() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  // หน้าต่างสร้างตัวละครเมื่อเลือกตัวที่ยังว่าง
   const [creationBlueprint, setCreationBlueprint] = useState(null);
 
-  // ประตูแอดมิน (GM)
   const [gmPanelOpen, setGmPanelOpen] = useState(false);
   const [gmPasscode, setGmPasscode] = useState('');
   const [gmVerified, setGmVerified] = useState(false);
@@ -102,14 +100,12 @@ export default function CharacterLogin() {
   };
 
   return (
-    <div style={{ height: '100%', display: 'grid', placeItems: 'center', padding: 20 }}>
+    <div className="auth-page">
       <motion.div
-        initial={{ opacity: 0, y: 16, scale: 0.97 }}
+        initial={{ opacity: 0, y: 14, scale: 0.98 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        className="glass-panel"
-        style={{ width: '100%', maxWidth: 460, padding: 28, position: 'relative' }}
+        className="glass-panel auth-card"
       >
-        {/* ปุ่มประตู GM มุมขวาบน */}
         <button
           type="button"
           className="btn-ghost"
@@ -118,13 +114,12 @@ export default function CharacterLogin() {
             setError('');
             setGmNotice('');
           }}
-          title="ประตู Game Master"
           style={{
             position: 'absolute',
-            top: 16,
-            right: 16,
-            padding: '6px 10px',
-            fontSize: '0.76rem',
+            top: 14,
+            right: 14,
+            padding: '7px 10px',
+            fontSize: '0.78rem',
             display: 'flex',
             alignItems: 'center',
             gap: 5,
@@ -132,15 +127,14 @@ export default function CharacterLogin() {
           }}
         >
           {gmPanelOpen ? <ArrowLeft size={14} /> : <KeyRound size={14} />}
-          {gmPanelOpen ? 'กลับหน้าผู้เล่น' : 'GM'}
+          {gmPanelOpen ? 'ผู้เล่น' : 'GM'}
         </button>
 
-        {/* โลโก้ Cinzel Horizon */}
-        <div style={{ textAlign: 'center', marginBottom: 22 }}>
+        <div style={{ textAlign: 'center', marginBottom: 20 }}>
           <div
             style={{
-              width: 52,
-              height: 52,
+              width: 50,
+              height: 50,
               borderRadius: 15,
               margin: '0 auto 10px',
               display: 'grid',
@@ -150,9 +144,12 @@ export default function CharacterLogin() {
               color: 'var(--gold)',
             }}
           >
-            <Flame size={26} />
+            <Flame size={25} />
           </div>
-          <h1 className="font-display" style={{ fontSize: '1.65rem', color: 'var(--gold)' }}>
+          <h1
+            className="font-display"
+            style={{ fontSize: 'clamp(1.35rem, 5vw, 1.65rem)', color: 'var(--gold)' }}
+          >
             CINZEL HORIZON
           </h1>
           <p style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 4 }}>
@@ -160,7 +157,6 @@ export default function CharacterLogin() {
           </p>
         </div>
 
-        {/* โหมดผู้เล่น: Dropdown รายชื่อตัวละครในทะเบียน */}
         {!gmPanelOpen ? (
           <form onSubmit={handleContinuePlayer} style={{ display: 'grid', gap: 14 }}>
             <div>
@@ -181,64 +177,78 @@ export default function CharacterLogin() {
                 {loading && <option value="">กำลังโหลดทะเบียนตัวละคร...</option>}
                 {roster.map((c) => (
                   <option key={c.id} value={c.id} style={{ background: '#12141E', color: '#F5EFE6' }}>
-                    {c.icon} {c.nameTh} ({c.name}) — {c.claimed ? '🔒 มีเจ้าของแล้ว' : '🟢 ว่าง'}
+                    {c.icon} {c.nameTh} ({c.name}) — {c.claimed ? '🔒 ล็อกแล้ว' : '🟢 ว่าง'}
                   </option>
                 ))}
               </select>
             </div>
 
-            {/* การ์ดพรีวิวตัวละครที่เลือกจาก Dropdown */}
             {selectedChar && (
               <div
                 style={{
-                  padding: 13,
+                  padding: 12,
                   borderRadius: 13,
                   background: 'rgba(12, 14, 22, 0.65)',
                   border: `1px solid ${selectedChar.color}55`,
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 12,
+                  gap: 11,
                 }}
               >
                 <div
                   style={{
-                    width: 46,
-                    height: 46,
+                    width: 44,
+                    height: 44,
                     borderRadius: 12,
+                    flexShrink: 0,
                     display: 'grid',
                     placeItems: 'center',
-                    fontSize: '1.5rem',
+                    fontSize: '1.45rem',
                     border: `1.5px solid ${selectedChar.color}`,
                     background: `${selectedChar.color}16`,
                   }}
                 >
                   {selectedChar.icon}
                 </div>
-                <div style={{ flex: 1 }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.95rem', color: selectedChar.color }}>
-                    {selectedChar.nameTh}{' '}
-                    <span className="font-display" style={{ fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-                      {selectedChar.name}
-                    </span>
+                <div style={{ flex: 1, minWidth: 0 }}>
+                  <div
+                    style={{
+                      fontWeight: 700,
+                      fontSize: '0.93rem',
+                      color: selectedChar.color,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {selectedChar.nameTh}
                   </div>
-                  <div style={{ fontSize: '0.78rem', color: 'var(--text-muted)' }}>
-                    เผ่า{selectedChar.raceNameTh} · {selectedChar.className} ({selectedChar.title})
+                  <div
+                    style={{
+                      fontSize: '0.76rem',
+                      color: 'var(--text-muted)',
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    เผ่า{selectedChar.raceNameTh} · {selectedChar.className}
                   </div>
                 </div>
                 <span
                   className="badge-pill"
                   style={{
                     fontSize: '0.72rem',
+                    flexShrink: 0,
                     color: selectedChar.claimed ? '#FDA4AF' : '#6EE7B7',
                     borderColor: selectedChar.claimed ? 'rgba(251,113,133,0.4)' : 'rgba(110,231,183,0.4)',
                   }}
                 >
-                  {selectedChar.claimed ? '🔒 ล็อก PIN' : '🟢 ว่าง'}
+                  {selectedChar.claimed ? '🔒 PIN' : '🟢 ว่าง'}
                 </span>
               </div>
             )}
 
-            {/* ช่องกรอก PIN 4 หลัก (ปรากฏเฉพาะตัวละครที่มีเจ้าของแล้ว) */}
             {selectedChar?.claimed && (
               <div>
                 <label style={{ display: 'block', fontSize: '0.82rem', color: 'var(--text-muted)', marginBottom: 6 }}>
@@ -258,7 +268,6 @@ export default function CharacterLogin() {
               </div>
             )}
 
-            {/* ช่องรหัสห้องกระดาน (กรอกไว้ให้แล้ว เปลี่ยนได้เมื่อนัดเล่นห้องอื่น) */}
             <div>
               <label style={{ display: 'block', fontSize: '0.78rem', color: 'var(--text-muted)', marginBottom: 5 }}>
                 รหัสโต๊ะผจญภัย (เข้าห้องเดียวกันกับเพื่อน)
@@ -293,6 +302,7 @@ export default function CharacterLogin() {
               disabled={busy || !selectedChar}
               style={{
                 padding: '13px 16px',
+                minHeight: 46,
                 display: 'flex',
                 alignItems: 'center',
                 justifyContent: 'center',
@@ -304,11 +314,10 @@ export default function CharacterLogin() {
                 ? 'กำลังตรวจสอบ...'
                 : selectedChar?.claimed
                   ? 'ปลดล็อกตัวละครเข้าสู่กระดาน'
-                  : 'เปิดหน้าสร้างตัวละคร & ตั้งรหัส 4 หลัก'}
+                  : 'สร้างตัวละคร & ตั้งรหัส 4 หลัก'}
             </button>
           </form>
         ) : (
-          /* โหมด GM: ยืนยันรหัสเพื่อเข้าโต๊ะหรือรีเซ็ตตัวละคร */
           <div style={{ display: 'grid', gap: 14 }}>
             {!gmVerified ? (
               <form onSubmit={handleGmVerify} style={{ display: 'grid', gap: 12 }}>
@@ -326,7 +335,7 @@ export default function CharacterLogin() {
                   />
                 </div>
                 {error && <div style={{ color: '#FDA4AF', fontSize: '0.82rem' }}>{error}</div>}
-                <button type="submit" className="btn-gold" disabled={busy} style={{ padding: '12px 16px' }}>
+                <button type="submit" className="btn-gold" disabled={busy} style={{ padding: '12px 16px', minHeight: 46 }}>
                   ยืนยันสิทธิ์แอดมิน
                 </button>
               </form>
@@ -347,14 +356,14 @@ export default function CharacterLogin() {
                   type="button"
                   className="btn-gold"
                   onClick={() => loginAsGm(roomCode, gmPasscode)}
-                  style={{ padding: '12px 16px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
+                  style={{ padding: '12px 16px', minHeight: 46, display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8 }}
                 >
-                  <Crown size={17} /> เข้าสู่กระดานในฐานะ Game Master
+                  <Crown size={17} /> เข้าสู่กระดานในฐานะ GM
                 </button>
 
                 <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 12 }}>
                   <div style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: 8 }}>
-                    ปลดล็อก / รีเซ็ตตัวละคร (กรณีผู้เล่นลืมรหัส PIN หรือจัดสเตตัสใหม่)
+                    ปลดล็อก / รีเซ็ตตัวละครกลับเป็นว่าง
                   </div>
                   <div style={{ display: 'grid', gap: 6 }}>
                     {roster.map((c) => (
@@ -364,16 +373,17 @@ export default function CharacterLogin() {
                           display: 'flex',
                           justifyContent: 'space-between',
                           alignItems: 'center',
-                          padding: '7px 10px',
+                          gap: 8,
+                          padding: '8px 10px',
                           borderRadius: 10,
                           background: 'rgba(12,14,22,0.6)',
                           fontSize: '0.82rem',
                         }}
                       >
-                        <span>
+                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                           {c.icon} {c.nameTh}{' '}
                           <span style={{ color: c.claimed ? '#FDA4AF' : '#6EE7B7', fontSize: '0.74rem' }}>
-                            ({c.claimed ? 'ถูกล็อกแล้ว' : 'ว่าง'})
+                            ({c.claimed ? 'ล็อกแล้ว' : 'ว่าง'})
                           </span>
                         </span>
                         {c.claimed && (
@@ -382,9 +392,9 @@ export default function CharacterLogin() {
                             className="btn-ghost"
                             disabled={busy}
                             onClick={() => handleGmResetCharacter(c.id)}
-                            style={{ padding: '4px 9px', fontSize: '0.74rem', color: '#FDA4AF', display: 'flex', gap: 4, alignItems: 'center' }}
+                            style={{ padding: '5px 9px', fontSize: '0.74rem', color: '#FDA4AF', display: 'flex', gap: 4, alignItems: 'center', flexShrink: 0 }}
                           >
-                            <RotateCcw size={12} /> รีเซ็ตเป็นว่าง
+                            <RotateCcw size={12} /> รีเซ็ต
                           </button>
                         )}
                       </div>
@@ -399,7 +409,6 @@ export default function CharacterLogin() {
         )}
       </motion.div>
 
-      {/* โมดอลสร้างตัวละครเมื่อเลือกตัวที่ยังว่าง */}
       {creationBlueprint && (
         <CharacterCreationModal
           blueprint={creationBlueprint}

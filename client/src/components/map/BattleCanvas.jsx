@@ -12,7 +12,17 @@ import { useRoomStore } from '../../store/useRoomStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import TokenNode from './TokenNode.jsx';
 
-// อนิเมชั่นวงคลื่นแสงเมื่อผู้เล่นคลิกขวาปักหมุดบนแมพ
+function getTouchDistance(t1, t2) {
+  return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
+}
+
+function getTouchCenter(t1, t2) {
+  return {
+    x: (t1.clientX + t2.clientX) / 2,
+    y: (t1.clientY + t2.clientY) / 2,
+  };
+}
+
 function PingRipple({ ping }) {
   const ringRef = useRef(null);
 
@@ -71,48 +81,78 @@ export default function BattleCanvas({ stageRef }) {
   });
   const [ruler, setRuler] = useState(null);
 
+  const initializedRef = useRef(false);
+  const lastDistRef = useRef(0);
+  const lastCenterRef = useRef(null);
+
   const tileSize = BOARD_CONFIG.TILE_SIZE;
   const cols = map?.cols || BOARD_CONFIG.DEFAULT_COLS;
   const rows = map?.rows || BOARD_CONFIG.DEFAULT_ROWS;
   const boardW = cols * tileSize;
   const boardH = rows * tileSize;
 
-  // ปรับขนาด Stage ตามหน้าต่างอัตโนมัติ
+  // ปรับขนาดกระดานตามหน้าจอจริง (รวมตอนหมุนจอมือถือหรือแถบ URL หด-ขยาย)
   useEffect(() => {
-    const onResize = () =>
-      setViewport({ width: window.innerWidth, height: window.innerHeight });
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const updateSize = () => {
+      const vv = window.visualViewport;
+      setViewport({
+        width: Math.round(vv?.width || window.innerWidth),
+        height: Math.round(vv?.height || window.innerHeight),
+      });
+    };
+    window.addEventListener('resize', updateSize);
+    window.visualViewport?.addEventListener('resize', updateSize);
+    return () => {
+      window.removeEventListener('resize', updateSize);
+      window.visualViewport?.removeEventListener('resize', updateSize);
+    };
   }, []);
 
-  // จัดกึ่งกลางกระดานครั้งแรกที่เข้าห้อง
-  const initialStagePos = useMemo(
-    () => ({
-      x: Math.round((window.innerWidth - boardW) / 2),
-      y: Math.round((window.innerHeight - boardH) / 2),
-    }),
-    [boardW, boardH]
-  );
+  // จัดกึ่งกลางและย่อกล้องให้พอดีจอมือถือเพียงครั้งเดียวตอนเปิดห้อง (ป้องกันกล้องดีดกลับตอนลาก)
+  useEffect(() => {
+    const stage = stageRef.current;
+    if (!stage || initializedRef.current) return;
+    initializedRef.current = true;
 
-  // สร้างเส้นกริดครั้งเดียว (ประหยัด CPU)
+    const isMobile = window.innerWidth <= 640;
+    const initScale = isMobile ? 0.68 : 1;
+    stage.scale({ x: initScale, y: initScale });
+    stage.position({
+      x: Math.round((window.innerWidth - boardW * initScale) / 2),
+      y: Math.round((window.innerHeight - boardH * initScale) / 2),
+    });
+  }, [stageRef, boardW, boardH]);
+
   const gridLines = useMemo(() => {
     const lines = [];
     for (let c = 0; c <= cols; c++) {
-      lines.push({
-        key: `v-${c}`,
-        points: [c * tileSize, 0, c * tileSize, boardH],
-      });
+      lines.push({ key: `v-${c}`, points: [c * tileSize, 0, c * tileSize, boardH] });
     }
     for (let r = 0; r <= rows; r++) {
-      lines.push({
-        key: `h-${r}`,
-        points: [0, r * tileSize, boardW, r * tileSize],
-      });
+      lines.push({ key: `h-${r}`, points: [0, r * tileSize, boardW, r * tileSize] });
     }
     return lines;
   }, [cols, rows, tileSize, boardW, boardH]);
 
-  // ซูมเข้า-ออกรอบจุดเมาส์
+  const emitPingAtPointer = () => {
+    const stage = stageRef.current;
+    if (!stage || !room?.code) return;
+    const pointer = stage.getPointerPosition();
+    if (!pointer) return;
+
+    const transform = stage.getAbsoluteTransform().copy().invert();
+    const pos = transform.point(pointer);
+    if (pos.x >= 0 && pos.x <= boardW && pos.y >= 0 && pos.y <= boardH) {
+      socketActions.sendPing({
+        roomCode: room.code,
+        x: pos.x,
+        y: pos.y,
+        color: '#F2C679',
+      });
+    }
+  };
+
+  // ซูมด้วยล้อเมาส์บนคอมพิวเตอร์
   const handleWheel = (e) => {
     e.evt.preventDefault();
     const stage = stageRef.current;
@@ -127,7 +167,7 @@ export default function BattleCanvas({ stageRef }) {
 
     const scaleBy = 1.08;
     const rawScale = e.evt.deltaY < 0 ? oldScale * scaleBy : oldScale / scaleBy;
-    const newScale = Math.max(0.45, Math.min(2.2, rawScale));
+    const newScale = Math.max(0.38, Math.min(2.2, rawScale));
 
     stage.scale({ x: newScale, y: newScale });
     stage.position({
@@ -136,23 +176,53 @@ export default function BattleCanvas({ stageRef }) {
     });
   };
 
-  // คลิกขวาบนแมพเพื่อปักหมุดแสง
-  const handleContextMenu = (e) => {
+  // ซูมด้วย 2 นิ้ว (Pinch-to-Zoom) บนมือถือและแท็บเล็ต
+  const handleTouchMove = (e) => {
+    const touches = e.evt.touches;
+    if (!touches || touches.length !== 2) return;
+
     e.evt.preventDefault();
     const stage = stageRef.current;
-    if (!stage || !room?.code) return;
+    if (!stage) return;
 
-    const transform = stage.getAbsoluteTransform().copy().invert();
-    const pos = transform.point(stage.getPointerPosition());
-
-    if (pos.x >= 0 && pos.x <= boardW && pos.y >= 0 && pos.y <= boardH) {
-      socketActions.sendPing({
-        roomCode: room.code,
-        x: pos.x,
-        y: pos.y,
-        color: '#F2C679',
-      });
+    if (stage.isDragging()) {
+      stage.stopDrag();
     }
+
+    const p1 = touches[0];
+    const p2 = touches[1];
+    const newCenter = getTouchCenter(p1, p2);
+    const dist = getTouchDistance(p1, p2);
+
+    if (!lastCenterRef.current || !lastDistRef.current) {
+      lastCenterRef.current = newCenter;
+      lastDistRef.current = dist;
+      return;
+    }
+
+    const oldScale = stage.scaleX();
+    const pointTo = {
+      x: (newCenter.x - stage.x()) / oldScale,
+      y: (newCenter.y - stage.y()) / oldScale,
+    };
+
+    const nextScale = Math.max(0.38, Math.min(2.2, oldScale * (dist / lastDistRef.current)));
+    const dx = newCenter.x - lastCenterRef.current.x;
+    const dy = newCenter.y - lastCenterRef.current.y;
+
+    stage.scale({ x: nextScale, y: nextScale });
+    stage.position({
+      x: newCenter.x - pointTo.x * nextScale + dx,
+      y: newCenter.y - pointTo.y * nextScale + dy,
+    });
+
+    lastDistRef.current = dist;
+    lastCenterRef.current = newCenter;
+  };
+
+  const handleTouchEnd = () => {
+    lastDistRef.current = 0;
+    lastCenterRef.current = null;
   };
 
   const handleDragStep = (token, pos, shouldEmit) => {
@@ -202,13 +272,26 @@ export default function BattleCanvas({ stageRef }) {
       ref={stageRef}
       width={viewport.width}
       height={viewport.height}
-      x={initialStagePos.x}
-      y={initialStagePos.y}
       draggable
       onWheel={handleWheel}
-      onContextMenu={handleContextMenu}
+      onTouchMove={handleTouchMove}
+      onTouchEnd={handleTouchEnd}
+      onContextMenu={(e) => {
+        e.evt.preventDefault();
+        emitPingAtPointer();
+      }}
+      onDblTap={(e) => {
+        if (e.target === e.target.getStage()) {
+          emitPingAtPointer();
+        }
+      }}
       onMouseDown={(e) => {
         if (e.target === e.target.getStage()) selectToken(null);
+      }}
+      onTouchStart={(e) => {
+        if (e.evt.touches?.length === 1 && e.target === e.target.getStage()) {
+          selectToken(null);
+        }
       }}
       style={{ cursor: 'grab' }}
     >
@@ -237,7 +320,6 @@ export default function BattleCanvas({ stageRef }) {
           />
         ))}
 
-        {/* ไฮไลต์ช่องปลายทางระหว่างลาก Token */}
         {ruler && (
           <Rect
             x={ruler.targetCol * tileSize + 2}
@@ -269,7 +351,7 @@ export default function BattleCanvas({ stageRef }) {
         ))}
       </Layer>
 
-      {/* เลเยอร์ 3: เส้นวัดระยะเดิน 5e และหมุดแสง Ping */}
+      {/* เลเยอร์ 3: เส้นวัดระยะเดิน 1ft และหมุดแสง Ping */}
       <Layer listening={false}>
         {ruler && ruler.distFt > 0 && (
           <Group>

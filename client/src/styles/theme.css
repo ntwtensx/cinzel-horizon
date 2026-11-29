@@ -2,7 +2,7 @@
   /* โทนสีหลัก Modern Dark Fantasy Cozy */
   --bg-deep: #12141e;
   --bg-surface: #1b1e2c;
-  --bg-glass: rgba(24, 27, 40, 0.82);
+  --bg-glass: rgba(24, 27, 40, 0.86);
   --border-warm: rgba(242, 198, 121, 0.24);
   --border-subtle: rgba(255, 255, 255, 0.08);
 
@@ -17,18 +17,23 @@
   --text-main: #f5efe6;
   --text-muted: #a5a8bc;
 
-  /* ฟอนต์ & มิติ */
+  /* ฟอนต์ มิติ และระยะขอบปลอดภัยของมือถือ */
   --font-display: 'Cinzel', serif;
   --font-body: 'Noto Sans Thai', sans-serif;
   --radius-lg: 18px;
   --radius-md: 12px;
   --shadow-cozy: 0 18px 45px rgba(0, 0, 0, 0.45);
+  --safe-top: env(safe-area-inset-top, 0px);
+  --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --safe-left: env(safe-area-inset-left, 0px);
+  --safe-right: env(safe-area-inset-right, 0px);
 }
 
 * {
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  -webkit-tap-highlight-color: transparent;
 }
 
 html,
@@ -36,7 +41,9 @@ body,
 #root {
   width: 100%;
   height: 100%;
+  height: 100dvh;
   overflow: hidden;
+  overscroll-behavior: none;
   background: radial-gradient(circle at 50% 20%, #1d2033 0%, var(--bg-deep) 70%);
   color: var(--text-main);
   font-family: var(--font-body);
@@ -78,6 +85,11 @@ body,
   transform: scale(0.97);
 }
 
+.btn-gold:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 .btn-ghost {
   background: rgba(255, 255, 255, 0.05);
   color: var(--text-main);
@@ -93,15 +105,20 @@ body,
   border-color: var(--border-warm);
 }
 
+.btn-ghost:active {
+  transform: scale(0.97);
+}
+
 .input-cozy {
   width: 100%;
+  max-width: 100%;
   padding: 11px 14px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
-  background: rgba(12, 14, 22, 0.75);
+  background: rgba(12, 14, 22, 0.78);
   color: var(--text-main);
   font-family: var(--font-body);
-  font-size: 0.95rem;
+  font-size: 16px; /* กัน iOS Safari ซูมจออัตโนมัติตอนแตะช่องกรอก */
   outline: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
@@ -111,36 +128,292 @@ body,
   box-shadow: 0 0 0 3px rgba(242, 198, 121, 0.15);
 }
 
-/* เลย์เอาต์ HUD ลอยเหนือกระดาน */
+.badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+  white-space: nowrap;
+}
+
+/* ===== หน้าล็อกอิน (เลื่อนได้เมื่อคีย์บอร์ดมือถือเด้ง) ===== */
+.auth-page {
+  width: 100%;
+  height: 100dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: calc(16px + var(--safe-top)) 16px calc(20px + var(--safe-bottom));
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 460px;
+  padding: 26px;
+  position: relative;
+  margin: auto;
+}
+
+/* ===== พื้นที่กระดานและ HUD ลอย ===== */
+.canvas-shell {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  touch-action: none;
+  user-select: none;
+}
+
 .hud-layer {
   position: fixed;
   inset: 0;
   pointer-events: none;
   z-index: 20;
-  padding: 16px;
+  padding: calc(12px + var(--safe-top)) calc(14px + var(--safe-right))
+    calc(12px + var(--safe-bottom)) calc(14px + var(--safe-left));
   display: flex;
   flex-direction: column;
   justify-content: space-between;
+  gap: 10px;
 }
 
 .hud-row {
   display: flex;
   justify-content: space-between;
   align-items: flex-start;
-  gap: 12px;
+  gap: 10px;
+}
+
+.hud-bottom-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-end;
+  gap: 10px;
 }
 
 .hud-interactive {
   pointer-events: auto;
 }
 
-.badge-pill {
+.hud-bar-card {
+  padding: 8px 12px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.hud-icon-btn {
+  padding: 8px 10px;
+  min-width: 36px;
+  min-height: 36px;
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 11px;
-  border-radius: 999px;
+  justify-content: center;
+  gap: 5px;
   font-size: 0.8rem;
-  background: rgba(255, 255, 255, 0.06);
-  border: 1px solid var(--border-subtle);
+}
+
+/* ===== หน้าต่างสร้างตัวละคร ===== */
+.creation-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  background: rgba(8, 10, 16, 0.88);
+  backdrop-filter: blur(8px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+.creation-modal {
+  width: 100%;
+  max-width: 960px;
+  max-height: 92dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 22px;
+}
+
+.creation-sticky-bar {
+  position: sticky;
+  top: -22px;
+  z-index: 15;
+  margin: 0 -22px 18px;
+  padding: 10px 22px;
+  background: rgba(18, 20, 30, 0.94);
+  backdrop-filter: blur(12px);
+  border-bottom: 1px solid var(--border-warm);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.stat-grid-6 {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.skill-grid-18 {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.pin-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+/* ===== การ์ดตัวละคร & ลิ้นชักชีต ===== */
+.dock-card {
+  padding: 10px 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 100%;
+}
+
+.sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(6, 8, 14, 0.55);
+  z-index: 34;
+  pointer-events: auto;
+}
+
+.sheet-drawer {
+  position: fixed;
+  left: 16px;
+  bottom: 84px;
+  width: min(440px, calc(100vw - 32px));
+  max-height: 74dvh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 18px;
+  z-index: 35;
+}
+
+.sheet-stats-mini {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  margin-bottom: 14px;
+}
+
+.sheet-skills-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+/* ===== แท็บเล็ต (<= 900px) ===== */
+@media (max-width: 900px) {
+  .stat-grid-6 {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+  .skill-grid-18 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* ===== มือถือ (<= 640px) ===== */
+@media (max-width: 640px) {
+  .hide-mobile {
+    display: none !important;
+  }
+
+  .auth-card {
+    padding: 20px 16px;
+    border-radius: 16px;
+  }
+
+  .hud-layer {
+    padding: calc(8px + var(--safe-top)) calc(8px + var(--safe-right))
+      calc(8px + var(--safe-bottom)) calc(8px + var(--safe-left));
+  }
+
+  .hud-row {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .hud-bar-card {
+    padding: 7px 10px;
+    justify-content: space-between;
+    border-radius: 14px;
+  }
+
+  .hud-bottom-row {
+    flex-direction: column-reverse;
+    align-items: stretch;
+    gap: 8px;
+  }
+
+  .dock-card {
+    padding: 9px 11px;
+    gap: 10px;
+    justify-content: space-between;
+    border-radius: 14px;
+  }
+
+  /* เปลี่ยนหน้าสร้างตัวละครเป็นเต็มจอสบายตาบนมือถือ */
+  .creation-overlay {
+    padding: 0;
+    align-items: flex-end;
+  }
+
+  .creation-modal {
+    max-height: 100dvh;
+    height: 100dvh;
+    border-radius: 0;
+    border: none;
+    padding: calc(14px + var(--safe-top)) 14px calc(24px + var(--safe-bottom));
+  }
+
+  .creation-sticky-bar {
+    top: calc(-14px - var(--safe-top));
+    margin: 0 -14px 14px;
+    padding: 10px 14px;
+  }
+
+  .stat-grid-6 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+
+  .skill-grid-18,
+  .pin-grid,
+  .sheet-skills-grid {
+    grid-template-columns: 1fr;
+  }
+
+  /* เปลี่ยนลิ้นชักชีตเป็น Bottom Sheet เต็มความกว้าง */
+  .sheet-drawer {
+    left: 0;
+    right: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 82dvh;
+    border-radius: 20px 20px 0 0;
+    border-left: none;
+    border-right: none;
+    border-bottom: none;
+    padding: 16px 14px calc(20px + var(--safe-bottom));
+  }
+
+  .sheet-stats-mini {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
