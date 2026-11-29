@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import {
   Users,
   Plus,
@@ -8,18 +8,20 @@ import {
   Check,
   Crown,
   Flame,
+  LogOut,
 } from 'lucide-react';
 import { BOARD_CONFIG } from '@shared/gameRules.js';
+import { useAuthStore } from './store/useAuthStore.js';
 import { useRoomStore } from './store/useRoomStore.js';
 import { useMapStore } from './store/useMapStore.js';
 import { useSocketSync, socketActions } from './hooks/useSocketSync.js';
 import BattleCanvas from './components/map/BattleCanvas.jsx';
-import LobbyModal from './components/ui/LobbyModal.jsx';
+import CharacterLogin from './components/auth/CharacterLogin.jsx';
+import CharacterDock from './components/character/CharacterDock.jsx';
 
-const QUICK_SPAWNS = [
-  { label: 'ฮีโร่', role: 'hero', icon: '🧙', color: '#A78BFA', hp: 24, ac: 14, speedFt: 30 },
-  { label: 'มอนสเตอร์', role: 'monster', icon: '🐉', color: '#FB7185', hp: 32, ac: 15, speedFt: 30 },
-  { label: 'ชาวบ้าน', role: 'npc', icon: '🧺', color: '#6EE7B7', hp: 10, ac: 10, speedFt: 30 },
+const GM_QUICK_SPAWNS = [
+  { label: 'มอนสเตอร์', role: 'monster', icon: '🐉', color: '#FB7185', hp: 24, ac: 13, speedFt: 6 },
+  { label: 'ชาวบ้าน', role: 'npc', icon: '🏮', color: '#6EE7B7', hp: 10, ac: 10, speedFt: 5 },
 ];
 
 export default function App() {
@@ -28,16 +30,50 @@ export default function App() {
   const stageRef = useRef(null);
   const [copied, setCopied] = useState(false);
 
+  const session = useAuthStore((s) => s.session);
+  const logout = useAuthStore((s) => s.logout);
+
+  const isConnected = useRoomStore((s) => s.isConnected);
   const room = useRoomStore((s) => s.room);
   const players = useRoomStore((s) => s.players);
   const selectedTokenId = useRoomStore((s) => s.selectedTokenId);
+
   const map = useMapStore((s) => s.map);
   const tokens = useMapStore((s) => s.tokens);
 
-  if (!room) {
-    return <LobbyModal />;
+  // เชื่อมเข้าห้องกระดานอัตโนมัติทันทีที่ปลดล็อกตัวละครหรือเข้าโหมด GM
+  useEffect(() => {
+    if (!session || !isConnected) return;
+    if (room?.code === session.roomCode) return;
+
+    const playerName =
+      session.mode === 'gm'
+        ? 'Game Master'
+        : session.character?.blueprint?.nameTh || 'นักผจญภัย';
+
+    socketActions.joinRoom({
+      roomCode: session.roomCode,
+      playerName,
+      isGM: session.mode === 'gm',
+    });
+  }, [session, isConnected, room?.code]);
+
+  if (!session) {
+    return <CharacterLogin />;
   }
 
+  if (!room) {
+    return (
+      <div style={{ height: '100%', display: 'grid', placeItems: 'center', color: 'var(--gold)' }}>
+        <div className="glass-panel" style={{ padding: '20px 28px', textAlign: 'center' }}>
+          <Flame size={26} style={{ marginBottom: 8 }} />
+          <div>กำลังเปิดโต๊ะผจญภัย {session.roomCode}...</div>
+        </div>
+      </div>
+    );
+  }
+
+  const isGM = session.mode === 'gm';
   const selectedToken = tokens.find((t) => t.id === selectedTokenId);
 
   const handleCopyCode = () => {
@@ -47,8 +83,8 @@ export default function App() {
   };
 
   const handleQuickSpawn = (preset) => {
-    const col = Math.floor(2 + Math.random() * 8);
-    const row = Math.floor(2 + Math.random() * 6);
+    const col = Math.floor(3 + Math.random() * 8);
+    const row = Math.floor(3 + Math.random() * 6);
     socketActions.addToken({
       roomCode: room.code,
       token: {
@@ -78,17 +114,22 @@ export default function App() {
     });
   };
 
+  const handleLogout = () => {
+    logout();
+    useRoomStore.getState().leaveRoom();
+    useMapStore.getState().resetMap();
+  };
+
   return (
     <div style={{ width: '100%', height: '100%', position: 'relative' }}>
       <BattleCanvas stageRef={stageRef} />
 
-      {/* แผงควบคุมลอยเหนือกระดาน */}
       <div className="hud-layer">
-        {/* แถวบน: ข้อมูลห้อง + ปุ่มเสกตัวละครด่วน */}
+        {/* แถวบน: ข้อมูลโต๊ะ + เครื่องมือ GM + ปุ่มสลับตัวละคร */}
         <div className="hud-row">
           <div
             className="glass-panel hud-interactive"
-            style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 14 }}
+            style={{ padding: '10px 16px', display: 'flex', alignItems: 'center', gap: 12 }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
               <Flame size={19} color="var(--gold)" />
@@ -100,14 +141,14 @@ export default function App() {
             <button
               className="badge-pill btn-ghost"
               onClick={handleCopyCode}
-              title="คัดลอกรหัสห้องให้เพื่อน"
+              title="คัดลอกรหัสโต๊ะให้เพื่อน"
               style={{ color: 'var(--gold)' }}
             >
               <span className="font-display">{room.code}</span>
               {copied ? <Check size={13} /> : <Copy size={13} />}
             </button>
 
-            <div className="badge-pill" title="ผู้เล่นที่อยู่ในห้องตอนนี้">
+            <div className="badge-pill">
               <Users size={14} color="var(--heal)" />
               <span>{players.length}</span>
               <span style={{ color: 'var(--text-muted)', marginLeft: 2 }}>
@@ -121,23 +162,24 @@ export default function App() {
             className="glass-panel hud-interactive"
             style={{ padding: '8px 10px', display: 'flex', alignItems: 'center', gap: 8 }}
           >
-            {QUICK_SPAWNS.map((preset) => (
-              <button
-                key={preset.role}
-                className="btn-ghost"
-                onClick={() => handleQuickSpawn(preset)}
-                style={{
-                  padding: '7px 11px',
-                  fontSize: '0.82rem',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 5,
-                }}
-              >
-                <Plus size={14} color={preset.color} />
-                {preset.icon} {preset.label}
-              </button>
-            ))}
+            {isGM &&
+              GM_QUICK_SPAWNS.map((preset) => (
+                <button
+                  key={preset.role}
+                  className="btn-ghost"
+                  onClick={() => handleQuickSpawn(preset)}
+                  style={{
+                    padding: '7px 11px',
+                    fontSize: '0.82rem',
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <Plus size={14} color={preset.color} />
+                  {preset.icon} {preset.label}
+                </button>
+              ))}
 
             <button
               className="btn-ghost"
@@ -147,17 +189,30 @@ export default function App() {
             >
               <LocateFixed size={16} color="var(--gold)" />
             </button>
+
+            <button
+              className="btn-ghost"
+              onClick={handleLogout}
+              title="สลับตัวละคร / ออกไปหน้าล็อกอิน"
+              style={{ padding: '7px 10px', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.78rem' }}
+            >
+              <LogOut size={15} /> สลับตัว
+            </button>
           </div>
         </div>
 
-        {/* แถวล่าง: แถบข้อมูลตัวละครที่เลือก + คำแนะนำการควบคุม */}
+        {/* แถวล่าง: แผงตัวละครผู้เล่น (ซ้าย) + ข้อมูล Token ที่เลือก (ขวา) */}
         <div className="hud-row" style={{ alignItems: 'flex-end' }}>
-          <div
-            className="glass-panel"
-            style={{ padding: '8px 14px', fontSize: '0.78rem', color: 'var(--text-muted)' }}
-          >
-            ลากตัวละคร = วัดระยะเดิน 5e · ลากพื้นหลัง = เลื่อนกล้อง · สกรอลล์ = ซูม · คลิกขวา = ปักหมุดแสง
-          </div>
+          {session.mode === 'player' ? (
+            <CharacterDock character={session.character} />
+          ) : (
+            <div
+              className="glass-panel"
+              style={{ padding: '8px 14px', fontSize: '0.78rem', color: 'var(--gold)' }}
+            >
+              👑 โหมด Game Master · กดปุ่มมุมขวาบนเพื่อเสกมอนสเตอร์/ชาวบ้าน หรือคลิกขวาปักหมุดบนแมพ
+            </div>
+          )}
 
           {selectedToken && (
             <div
@@ -177,19 +232,21 @@ export default function App() {
                   {selectedToken.speedFt} ft · ช่อง ({selectedToken.col}, {selectedToken.row})
                 </div>
               </div>
-              <button
-                className="btn-ghost"
-                onClick={() =>
-                  socketActions.deleteToken({
-                    roomCode: room.code,
-                    tokenId: selectedToken.id,
-                  })
-                }
-                title="ลบตัวละครออกจากแมพ"
-                style={{ padding: '7px 10px', color: 'var(--danger)' }}
-              >
-                <Trash2 size={16} />
-              </button>
+              {isGM && (
+                <button
+                  className="btn-ghost"
+                  onClick={() =>
+                    socketActions.deleteToken({
+                      roomCode: room.code,
+                      tokenId: selectedToken.id,
+                    })
+                  }
+                  title="ลบตัวละครออกจากแมพ (GM)"
+                  style={{ padding: '7px 10px', color: 'var(--danger)' }}
+                >
+                  <Trash2 size={16} />
+                </button>
+              )}
             </div>
           )}
         </div>

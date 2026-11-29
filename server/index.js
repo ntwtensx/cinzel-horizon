@@ -8,6 +8,7 @@ import cors from 'cors';
 import { Server } from 'socket.io';
 import { connectDB } from './config/db.js';
 import { setupSockets } from './sockets/index.js';
+import characterRoutes from './routes/characterRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -29,6 +30,9 @@ app.get('/api/health', (_req, res) => {
     uptimeSec: Math.floor(process.uptime()),
   });
 });
+
+// REST API ระบบทะเบียนตัวละคร, การสร้างตัวละคร และรหัส PIN 4 หลัก
+app.use('/api/characters', characterRoutes);
 
 // ตั้งค่า Socket.io
 const io = new Server(server, {
