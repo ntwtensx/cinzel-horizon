@@ -1,0 +1,146 @@
+:root {
+  /* โทนสีหลัก Modern Dark Fantasy Cozy */
+  --bg-deep: #12141e;
+  --bg-surface: #1b1e2c;
+  --bg-glass: rgba(24, 27, 40, 0.82);
+  --border-warm: rgba(242, 198, 121, 0.24);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+
+  /* แสงอุ่นแสงเทียน & สีสถานะเวทมนตร์ */
+  --gold: #f2c679;
+  --gold-deep: #e09652;
+  --arcane: #a78bfa;
+  --heal: #6ee7b7;
+  --danger: #fb7185;
+
+  /* ข้อความ */
+  --text-main: #f5efe6;
+  --text-muted: #a5a8bc;
+
+  /* ฟอนต์ & มิติ */
+  --font-display: 'Cinzel', serif;
+  --font-body: 'Noto Sans Thai', sans-serif;
+  --radius-lg: 18px;
+  --radius-md: 12px;
+  --shadow-cozy: 0 18px 45px rgba(0, 0, 0, 0.45);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: radial-gradient(circle at 50% 20%, #1d2033 0%, var(--bg-deep) 70%);
+  color: var(--text-main);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
+}
+
+/* แผงกระจกฝ้าขอบแสงเทียน */
+.glass-panel {
+  background: var(--bg-glass);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  border: 1px solid var(--border-warm);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-cozy);
+}
+
+.btn-gold {
+  background: linear-gradient(135deg, var(--gold) 0%, var(--gold-deep) 100%);
+  color: #191510;
+  border: none;
+  border-radius: var(--radius-md);
+  font-weight: 700;
+  font-family: var(--font-body);
+  cursor: pointer;
+  transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.15s ease;
+}
+
+.btn-gold:hover {
+  filter: brightness(1.06);
+  box-shadow: 0 0 20px rgba(242, 198, 121, 0.35);
+}
+
+.btn-gold:active {
+  transform: scale(0.97);
+}
+
+.btn-ghost {
+  background: rgba(255, 255, 255, 0.05);
+  color: var(--text-main);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-md);
+  font-family: var(--font-body);
+  cursor: pointer;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+
+.btn-ghost:hover {
+  background: rgba(242, 198, 121, 0.12);
+  border-color: var(--border-warm);
+}
+
+.input-cozy {
+  width: 100%;
+  padding: 11px 14px;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border-subtle);
+  background: rgba(12, 14, 22, 0.75);
+  color: var(--text-main);
+  font-family: var(--font-body);
+  font-size: 0.95rem;
+  outline: none;
+  transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+
+.input-cozy:focus {
+  border-color: var(--gold);
+  box-shadow: 0 0 0 3px rgba(242, 198, 121, 0.15);
+}
+
+/* เลย์เอาต์ HUD ลอยเหนือกระดาน */
+.hud-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 20;
+  padding: 16px;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+}
+
+.hud-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.hud-interactive {
+  pointer-events: auto;
+}
+
+.badge-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid var(--border-subtle);
+}
