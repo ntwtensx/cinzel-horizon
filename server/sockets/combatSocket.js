@@ -1,5 +1,5 @@
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
-import { getCharacterBlueprint } from '../../shared/characters/index.js';
+import { CHARACTER_LIST, getCharacterBlueprint } from '../../shared/characters/index.js';
 import { computeCharacterStats } from '../../shared/skillsAndStats.js';
 import { MapScene } from '../models/MapScene.js';
 import { CombatSession } from '../models/CombatSession.js';
@@ -24,6 +24,29 @@ async function getOrCreateCombat(roomCode) {
   return combat;
 }
 
+// จับคู่พิมพ์เขียวตัวละครจาก characterId หรือชื่อ (พร้อมซ่อม Token เก่าจาก Phase 2 อัตโนมัติ)
+function resolveBlueprintForToken(token) {
+  if (!token) return null;
+  if (token.characterId) {
+    const byId = getCharacterBlueprint(token.characterId);
+    if (byId) return byId;
+  }
+
+  const byName = CHARACTER_LIST.find(
+    (c) => c.nameTh === token.name || c.name === token.name
+  );
+  if (byName) {
+    token.characterId = byName.id;
+    if (!token.maxEnergy) token.maxEnergy = byName.resource.max;
+    if (token.energy === undefined || token.energy === null) {
+      token.energy = byName.resource.max;
+    }
+    return byName;
+  }
+
+  return null;
+}
+
 // ดึง Modifier จริงของตัวละครฮีโร่จาก CharacterState (หากเป็นมอนสเตอร์ใช้ค่า dexMod พื้นฐาน)
 async function getTokenModifiers(token) {
   const fallback = {
@@ -34,12 +57,11 @@ async function getTokenModifiers(token) {
     WIS: 0,
     CHA: 0,
   };
-  if (!token?.characterId) return fallback;
 
-  const blueprint = getCharacterBlueprint(token.characterId);
+  const blueprint = resolveBlueprintForToken(token);
   if (!blueprint) return fallback;
 
-  const state = await CharacterState.findOne({ characterId: token.characterId }).lean();
+  const state = await CharacterState.findOne({ characterId: blueprint.id }).lean();
   if (!state?.claimed) return fallback;
 
   const computed = computeCharacterStats(blueprint, state.baseStats, state.chosenSkills || []);
@@ -68,7 +90,7 @@ async function syncHeroStates(tokens = []) {
 }
 
 export function registerCombatSocket(io, socket) {
-  // 1. ทอยเต๋าอิสระ & ทอยทักษะ 18 รายการ (โชว์ผลให้ทุกคนในห้องพร้อมเอฟเฟกต์ Nat 20 / Nat 1)
+  // 1. ทอยเต๋าอิสระ & ทอยทักษะ 18 รายการ
   socket.on(
     SOCKET_EVENTS.DICE_ROLL,
     async ({ roomCode, formula = '1d20', label = 'ทอยเต๋า', mode = 'normal', actorName, actorColor, statModifiers = {} }) => {
@@ -105,7 +127,7 @@ export function registerCombatSocket(io, socket) {
     }
   );
 
-  // 2. เริ่มฉากต่อสู้ (GM): ทอย Initiative เรียงคิวทุกตัวละครบนแมพและรีเซ็ตโควต้าต่อไฟต์
+  // 2. เริ่มฉากต่อสู้ (GM): ทอย Initiative เรียงคิวทุกตัวละครบนแมพ
   socket.on(SOCKET_EVENTS.COMBAT_START, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code) return;
@@ -125,10 +147,8 @@ export function registerCombatSocket(io, socket) {
         return;
       }
 
-      // รีเซ็ตสิทธิ์ท่าชนิด per_combat (เช่น Shadow Evasion 3 ครั้งต่อไฟต์)
       for (const token of map.tokens) {
-        if (!token.characterId) continue;
-        const bp = getCharacterBlueprint(token.characterId);
+        const bp = resolveBlueprintForToken(token);
         if (!bp) continue;
         const nextUses = { ...(token.usesRemaining || {}) };
         for (const ab of bp.abilities) {
@@ -203,7 +223,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 4. เลื่อนเทิร์นถัดไป (เจ้าของเทิร์น หรือ GM กดได้)
+  // 4. เลื่อนเทิร์นถัดไป
   socket.on(SOCKET_EVENTS.COMBAT_NEXT_TURN, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code) return;
@@ -230,7 +250,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 5. ร่ายท่าต่อสู้ 4 หมวด (Basic / Skill / Reaction / Burst) หรือท่ามอนสเตอร์ของ GM
+  // 5. ร่ายท่าต่อสู้ 4 หมวด หรือท่ามอนสเตอร์ของ GM
   socket.on(
     SOCKET_EVENTS.COMBAT_CAST,
     async ({ roomCode, casterTokenId, abilityId, targetTokenId, rollMode = 'normal', customAbility }) => {
@@ -250,7 +270,6 @@ export function registerCombatSocket(io, socket) {
           return;
         }
 
-        // ตรวจว่าติดสถานะห้ามออกแอ็กชัน (ต้องมนต์สับสน / มึนงง) หรือไม่
         const actionLock = (casterToken.statuses || []).find((s) => s.lockAction);
         if (actionLock && !socket.data.isGM) {
           socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
@@ -259,10 +278,9 @@ export function registerCombatSocket(io, socket) {
           return;
         }
 
-        // ค้นหาสเปกท่าจากพิมพ์เขียวตัวละคร หรือใช้ท่าคัสตอมของมอนสเตอร์ (GM)
         let ability = customAbility || null;
-        if (!ability && casterToken.characterId) {
-          const bp = getCharacterBlueprint(casterToken.characterId);
+        if (!ability) {
+          const bp = resolveBlueprintForToken(casterToken);
           ability = bp?.abilities?.find((a) => a.id === abilityId) || null;
         }
         if (!ability) {
@@ -285,7 +303,6 @@ export function registerCombatSocket(io, socket) {
           return;
         }
 
-        // บันทึกการใช้ Action / Reaction ในแถบคิวเทิร์น
         if (combat.active) {
           const entry = combat.order.find((o) => o.tokenId === casterToken.id);
           if (entry) {
@@ -311,7 +328,7 @@ export function registerCombatSocket(io, socket) {
     }
   );
 
-  // 6. ทอยสลัดสถานะให้หลุด (เช่น เถาวัลย์พันธนาการ 1D20+STR หรือ อัสนีจองจำ 1D20+CON)
+  // 6. ทอยสลัดสถานะให้หลุด
   socket.on(SOCKET_EVENTS.COMBAT_ESCAPE_ROLL, async ({ roomCode, tokenId, statusId }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !tokenId || !statusId) return;
@@ -363,7 +380,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 7. เครื่องมือ GM ปรับ HP / พลังงาน / เกจ Burst / สถานะบน Token ใดก็ได้
+  // 7. เครื่องมือ GM ปรับค่าบน Token
   socket.on(
     SOCKET_EVENTS.COMBAT_GM_ADJUST,
     async ({ roomCode, tokenId, hpDelta = 0, energyDelta = 0, burstDelta = 0, addStatusId = '', clearStatuses = false }) => {
@@ -380,6 +397,7 @@ export function registerCombatSocket(io, socket) {
         const token = map.tokens.find((t) => t.id === tokenId);
         if (!token) return;
 
+        resolveBlueprintForToken(token);
         const notes = [];
         if (hpDelta < 0) {
           const res = applyDamageToToken(token, Math.abs(hpDelta));
@@ -436,7 +454,7 @@ export function registerCombatSocket(io, socket) {
     }
   );
 
-  // 8. GM กดตั้งแคมป์พักผ่อน (Short Rest: รีเซ็ตพลังงาน + Blink Step | Long Rest: เต็มเลือดด้วย)
+  // 8. GM กดตั้งแคมป์พักผ่อน
   socket.on(SOCKET_EVENTS.COMBAT_REST, async ({ roomCode, restType = 'short' } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !socket.data.isGM) return;
@@ -450,7 +468,8 @@ export function registerCombatSocket(io, socket) {
 
       for (const token of map.tokens) {
         if (token.role !== 'hero') continue;
-        token.energy = token.maxEnergy || 6;
+        const bp = resolveBlueprintForToken(token);
+        token.energy = token.maxEnergy || bp?.resource?.max || 6;
         token.statuses = [];
         token.shield = 0;
         token.shieldCharges = 0;
@@ -458,7 +477,6 @@ export function registerCombatSocket(io, socket) {
           token.hp = token.maxHp;
         }
 
-        const bp = token.characterId ? getCharacterBlueprint(token.characterId) : null;
         if (bp) {
           const resetUses = {};
           for (const ab of bp.abilities) {
@@ -480,7 +498,7 @@ export function registerCombatSocket(io, socket) {
           detail:
             restType === 'long'
               ? 'ฟื้นฟู HP เต็ม 100%, พลังงานเต็ม และรีเซ็ตโควต้าสกิลทั้งหมดของปาร์ตี้'
-              : 'ฟื้นฟูพลังงานเต็ม และรีเซ็ตสกิลพักผ่อนระยะสั้นทั้งหมด (เช่น ย่างก้าวพริบตา)',
+              : 'ฟื้นฟูพลังงานเต็ม และรีเซ็ตสกิลพักผ่อนระยะสั้นทั้งหมด',
         })
       );
 
