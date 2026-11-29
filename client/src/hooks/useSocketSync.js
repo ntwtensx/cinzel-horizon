@@ -3,6 +3,10 @@ import { SOCKET_EVENTS } from '@shared/socketEvents.js';
 import { socket } from '../services/socket.js';
 import { useRoomStore } from '../store/useRoomStore.js';
 import { useMapStore } from '../store/useMapStore.js';
+import { useCombatStore } from '../store/useCombatStore.js';
+
+let spotlightTimer = null;
+let errorTimer = null;
 
 export function useSocketSync() {
   useEffect(() => {
@@ -13,9 +17,12 @@ export function useSocketSync() {
     const onConnect = () => useRoomStore.getState().setConnected(true);
     const onDisconnect = () => useRoomStore.getState().setConnected(false);
 
-    const onRoomState = ({ room, map, players }) => {
+    const onRoomState = ({ room, map, players, combat }) => {
       useRoomStore.getState().setRoomData({ room, players });
       useMapStore.getState().setMap(map);
+      if (combat) {
+        useCombatStore.getState().setCombatState(combat);
+      }
     };
 
     const onPlayersUpdate = (players) => {
@@ -24,6 +31,10 @@ export function useSocketSync() {
 
     const onRoomError = ({ message }) => {
       useRoomStore.getState().setError(message || 'เกิดข้อผิดพลาดในการเชื่อมต่อ');
+      clearTimeout(errorTimer);
+      errorTimer = setTimeout(() => {
+        useRoomStore.getState().setError('');
+      }, 4000);
     };
 
     const onDragPreview = ({ tokenId, x, y }) => {
@@ -36,6 +47,10 @@ export function useSocketSync() {
 
     const onTokenAdd = (token) => {
       useMapStore.getState().addToken(token);
+    };
+
+    const onTokenUpdate = ({ tokens }) => {
+      useMapStore.getState().setTokens(tokens);
     };
 
     const onTokenDelete = ({ tokenId }) => {
@@ -52,6 +67,25 @@ export function useSocketSync() {
       }, 1400);
     };
 
+    const onCombatState = (combat) => {
+      useCombatStore.getState().setCombatState(combat);
+    };
+
+    const onDiceResult = (result) => {
+      useCombatStore.getState().setSpotlightRoll(result);
+      clearTimeout(spotlightTimer);
+      spotlightTimer = setTimeout(() => {
+        useCombatStore.getState().setSpotlightRoll(null);
+      }, 3600);
+    };
+
+    const onCombatVfx = (vfx) => {
+      useMapStore.getState().addVfx(vfx);
+      setTimeout(() => {
+        useMapStore.getState().removeVfx(vfx.id);
+      }, 1600);
+    };
+
     socket.on('connect', onConnect);
     socket.on('disconnect', onDisconnect);
     socket.on(SOCKET_EVENTS.ROOM_STATE, onRoomState);
@@ -60,8 +94,12 @@ export function useSocketSync() {
     socket.on(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, onDragPreview);
     socket.on(SOCKET_EVENTS.TOKEN_MOVE_COMMIT, onMoveCommit);
     socket.on(SOCKET_EVENTS.TOKEN_ADD, onTokenAdd);
+    socket.on(SOCKET_EVENTS.TOKEN_UPDATE, onTokenUpdate);
     socket.on(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
     socket.on(SOCKET_EVENTS.MAP_PING, onMapPing);
+    socket.on(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
+    socket.on(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
+    socket.on(SOCKET_EVENTS.COMBAT_VFX, onCombatVfx);
 
     return () => {
       socket.off('connect', onConnect);
@@ -72,13 +110,16 @@ export function useSocketSync() {
       socket.off(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, onDragPreview);
       socket.off(SOCKET_EVENTS.TOKEN_MOVE_COMMIT, onMoveCommit);
       socket.off(SOCKET_EVENTS.TOKEN_ADD, onTokenAdd);
+      socket.off(SOCKET_EVENTS.TOKEN_UPDATE, onTokenUpdate);
       socket.off(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
       socket.off(SOCKET_EVENTS.MAP_PING, onMapPing);
+      socket.off(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
+      socket.off(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
+      socket.off(SOCKET_EVENTS.COMBAT_VFX, onCombatVfx);
     };
   }, []);
 }
 
-// ฟังก์ชันส่งคำสั่งขึ้น Server แบบสั้นและสะอาด
 export const socketActions = {
   joinRoom(payload) {
     useRoomStore.getState().setIdentity({
@@ -101,5 +142,29 @@ export const socketActions = {
   },
   sendPing(payload) {
     socket.emit(SOCKET_EVENTS.MAP_PING, payload);
+  },
+  rollDice(payload) {
+    socket.emit(SOCKET_EVENTS.DICE_ROLL, payload);
+  },
+  startCombat(roomCode) {
+    socket.emit(SOCKET_EVENTS.COMBAT_START, { roomCode });
+  },
+  endCombat(roomCode) {
+    socket.emit(SOCKET_EVENTS.COMBAT_END, { roomCode });
+  },
+  nextTurn(roomCode) {
+    socket.emit(SOCKET_EVENTS.COMBAT_NEXT_TURN, { roomCode });
+  },
+  castAbility(payload) {
+    socket.emit(SOCKET_EVENTS.COMBAT_CAST, payload);
+  },
+  escapeStatus(payload) {
+    socket.emit(SOCKET_EVENTS.COMBAT_ESCAPE_ROLL, payload);
+  },
+  gmAdjustToken(payload) {
+    socket.emit(SOCKET_EVENTS.COMBAT_GM_ADJUST, payload);
+  },
+  restParty(roomCode, restType) {
+    socket.emit(SOCKET_EVENTS.COMBAT_REST, { roomCode, restType });
   },
 };

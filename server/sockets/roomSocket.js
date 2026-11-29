@@ -2,23 +2,11 @@ import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
 import { Room } from '../models/Room.js';
 import { MapScene } from '../models/MapScene.js';
+import { CombatSession } from '../models/CombatSession.js';
 
-// ตัวละครเริ่มต้นเมื่อเปิดห้องใหม่ เพื่อให้กระดานมีชีวิตพร้อมลองลากทันที
+// ตัวละคร/ศัตรูตั้งต้นเมื่อเปิดห้องใหม่ (สเกล 1 ช่อง = 1 ft)
 function createStarterTokens() {
   return [
-    {
-      id: crypto.randomUUID(),
-      name: 'อัศวินแสงเทียน',
-      role: 'hero',
-      icon: '⚔️',
-      color: '#F2C679',
-      col: 4,
-      row: 5,
-      hp: 28,
-      maxHp: 28,
-      ac: 16,
-      speedFt: 30,
-    },
     {
       id: crypto.randomUUID(),
       name: 'แม่ค้าโคมไฟ',
@@ -30,7 +18,8 @@ function createStarterTokens() {
       hp: 12,
       maxHp: 12,
       ac: 10,
-      speedFt: 30,
+      speedFt: 5,
+      dexMod: 0,
     },
     {
       id: crypto.randomUUID(),
@@ -40,10 +29,11 @@ function createStarterTokens() {
       color: '#FB7185',
       col: 11,
       row: 6,
-      hp: 18,
-      maxHp: 18,
+      hp: 22,
+      maxHp: 22,
       ac: 12,
-      speedFt: 25,
+      speedFt: 5,
+      dexMod: 1,
     },
   ];
 }
@@ -61,7 +51,6 @@ export function registerRoomSocket(io, socket, context) {
         return;
       }
 
-      // 1. ค้นหาหรือสร้างห้อง + กระดานเริ่มต้นอัตโนมัติ
       let room = await Room.findOne({ code }).lean();
       if (!room) {
         room = (await Room.create({ code })).toObject();
@@ -77,7 +66,11 @@ export function registerRoomSocket(io, socket, context) {
         ).toObject();
       }
 
-      // 2. ผูก Socket เข้าห้องและบันทึกชื่อผู้เล่นใน RAM
+      let combat = await CombatSession.findOne({ roomCode: code }).lean();
+      if (!combat) {
+        combat = (await CombatSession.create({ roomCode: code })).toObject();
+      }
+
       socket.join(code);
       socket.data.roomCode = code;
       socket.data.playerName = name;
@@ -94,8 +87,7 @@ export function registerRoomSocket(io, socket, context) {
 
       const players = Array.from(roomPlayers.get(code).values());
 
-      // 3. ส่งสถานะห้องให้คนเพิ่งเข้า และแจ้งรายชื่อผู้เล่นให้ทุกคนในห้อง
-      socket.emit(SOCKET_EVENTS.ROOM_STATE, { room, map, players });
+      socket.emit(SOCKET_EVENTS.ROOM_STATE, { room, map, players, combat });
       io.to(code).emit(SOCKET_EVENTS.ROOM_PLAYERS_UPDATE, players);
     } catch (error) {
       console.error('ROOM_JOIN error:', error);

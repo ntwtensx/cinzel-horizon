@@ -3,8 +3,9 @@ import { create } from 'zustand';
 export const useMapStore = create((set) => ({
   map: null,
   tokens: [],
-  dragPreviews: {}, // { [tokenId]: { x, y } }
-  pings: [],        // [{ id, x, y, color, playerName }]
+  dragPreviews: {},
+  pings: [],
+  vfxList: [],
 
   setMap: (map) =>
     set({
@@ -12,6 +13,8 @@ export const useMapStore = create((set) => ({
       tokens: map?.tokens || [],
       dragPreviews: {},
     }),
+
+  setTokens: (tokens) => set({ tokens: tokens || [] }),
 
   addToken: (token) =>
     set((state) => ({
@@ -50,5 +53,16 @@ export const useMapStore = create((set) => ({
       pings: state.pings.filter((p) => p.id !== pingId),
     })),
 
-  resetMap: () => set({ map: null, tokens: [], dragPreviews: {}, pings: [] }),
+  addVfx: (vfx) =>
+    set((state) => ({
+      vfxList: [...state.vfxList, vfx],
+    })),
+
+  removeVfx: (vfxId) =>
+    set((state) => ({
+      vfxList: state.vfxList.filter((v) => v.id !== vfxId),
+    })),
+
+  resetMap: () =>
+    set({ map: null, tokens: [], dragPreviews: {}, pings: [], vfxList: [] }),
 }));

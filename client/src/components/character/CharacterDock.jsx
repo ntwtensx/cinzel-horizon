@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { BookOpen, UserPlus, X, Swords, Sparkles, Shield } from 'lucide-react';
+import { BookOpen, UserPlus, X, Swords, Sparkles, Shield, Dices } from 'lucide-react';
 import { ABILITY_META, SKILLS_18, STAT_KEYS } from '@shared/skillsAndStats.js';
 import { formatMod } from '@shared/gameRules.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
@@ -16,7 +16,7 @@ const CATEGORY_LABELS = {
 
 export default function CharacterDock({ character }) {
   const [sheetOpen, setSheetOpen] = useState(false);
-  const [tab, setTab] = useState('abilities');
+  const [tab, setTab] = useState('skills');
 
   const room = useRoomStore((s) => s.room);
   const tokens = useMapStore((s) => s.tokens);
@@ -24,15 +24,29 @@ export default function CharacterDock({ character }) {
   if (!character) return null;
 
   const { blueprint, state, computed } = character;
-  const alreadyOnBoard = tokens.some(
-    (t) => t.name === blueprint.nameTh || t.name === blueprint.name
+  const liveToken = tokens.find(
+    (t) => t.characterId === blueprint.id || t.name === blueprint.nameTh
   );
+  const alreadyOnBoard = Boolean(liveToken);
+
+  const curHp = liveToken ? liveToken.hp : state.currentHp ?? computed.maxHp;
+  const curEnergy = liveToken ? liveToken.energy : state.currentEnergy ?? computed.maxEnergy;
+  const curBurst = liveToken ? liveToken.burstGauge ?? 0 : state.burstGauge ?? 0;
 
   const handleDeployToken = () => {
     if (!room?.code || alreadyOnBoard) return;
+
+    const initialUses = {};
+    for (const ab of blueprint.abilities) {
+      if (ab.cost?.type === 'per_combat' || ab.cost?.type === 'short_rest') {
+        initialUses[ab.id] = ab.cost.amount;
+      }
+    }
+
     socketActions.addToken({
       roomCode: room.code,
       token: {
+        characterId: blueprint.id,
         name: blueprint.nameTh,
         role: 'hero',
         icon: blueprint.icon,
@@ -41,9 +55,29 @@ export default function CharacterDock({ character }) {
         maxHp: computed.maxHp,
         ac: computed.ac,
         speedFt: computed.speedFt,
+        dexMod: computed.modifiers.DEX,
+        energy: state.currentEnergy ?? computed.maxEnergy,
+        maxEnergy: computed.maxEnergy,
+        burstGauge: state.burstGauge ?? 0,
+        usesRemaining: initialUses,
         col: 4 + Math.floor(Math.random() * 4),
         row: 4 + Math.floor(Math.random() * 4),
       },
+    });
+  };
+
+  // กดแตะที่ทักษะ 1 ใน 18 ข้อเพื่อทอย Skill Check โชว์ทั้งห้องทันที
+  const handleRollSkill = (skill, mod) => {
+    if (!room?.code) return;
+    const signStr = mod >= 0 ? `+${mod}` : `${mod}`;
+    socketActions.rollDice({
+      roomCode: room.code,
+      formula: `1d20${signStr}`,
+      label: `ทักษะ ${skill.name} (${skill.th})`,
+      mode: 'normal',
+      actorName: blueprint.nameTh,
+      actorColor: blueprint.color,
+      statModifiers: computed.modifiers,
     });
   };
 
@@ -84,7 +118,7 @@ export default function CharacterDock({ character }) {
               {blueprint.nameTh}
             </div>
             <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-              HP {state.currentHp}/{computed.maxHp} · AC {computed.ac} · พลัง {state.currentEnergy}/{computed.maxEnergy}
+              HP {curHp}/{computed.maxHp} · พลัง {curEnergy}/{computed.maxEnergy} · Burst {curBurst}%
             </div>
           </div>
         </div>
@@ -104,10 +138,10 @@ export default function CharacterDock({ character }) {
           <button
             className="btn-ghost hud-icon-btn"
             onClick={() => setSheetOpen(!sheetOpen)}
-            title="เปิดชีตและคลังท่า"
+            title="เปิดชีตทักษะ 18 ข้อ และคลังท่า"
           >
             <BookOpen size={15} color="var(--gold)" />
-            <span>ชีต & ท่า</span>
+            <span>ชีต</span>
           </button>
         </div>
       </div>
@@ -136,7 +170,7 @@ export default function CharacterDock({ character }) {
                     {blueprint.icon} {blueprint.name}
                   </div>
                   <div style={{ fontSize: '0.77rem', color: 'var(--text-muted)' }}>
-                    {blueprint.className} · เผ่า{blueprint.race.nameTh} · เดิน {computed.speedFt} ft · Burst {state.burstGauge}%
+                    {blueprint.className} · AC {computed.ac} · เดิน {computed.speedFt} ft · Burst {curBurst}%
                   </div>
                 </div>
                 <button className="btn-ghost" onClick={() => setSheetOpen(false)} style={{ padding: 7 }}>
@@ -175,18 +209,18 @@ export default function CharacterDock({ character }) {
 
               <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
                 <button
+                  className={tab === 'skills' ? 'btn-gold' : 'btn-ghost'}
+                  onClick={() => setTab('skills')}
+                  style={{ flex: 1, padding: '9px 10px', fontSize: '0.82rem', display: 'flex', justifyContent: 'center', gap: 5, alignItems: 'center' }}
+                >
+                  <Shield size={14} /> ทอย 18 ทักษะ & เผ่า
+                </button>
+                <button
                   className={tab === 'abilities' ? 'btn-gold' : 'btn-ghost'}
                   onClick={() => setTab('abilities')}
                   style={{ flex: 1, padding: '9px 10px', fontSize: '0.82rem', display: 'flex', justifyContent: 'center', gap: 5, alignItems: 'center' }}
                 >
                   <Swords size={14} /> คลังท่า ({blueprint.abilities.length})
-                </button>
-                <button
-                  className={tab === 'skills' ? 'btn-gold' : 'btn-ghost'}
-                  onClick={() => setTab('skills')}
-                  style={{ flex: 1, padding: '9px 10px', fontSize: '0.82rem', display: 'flex', justifyContent: 'center', gap: 5, alignItems: 'center' }}
-                >
-                  <Shield size={14} /> 18 ทักษะ & เผ่า
                 </button>
               </div>
 
@@ -227,6 +261,46 @@ export default function CharacterDock({ character }) {
                 </div>
               ) : (
                 <div style={{ display: 'grid', gap: 10 }}>
+                  <div style={{ fontSize: '0.74rem', color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                    <Dices size={13} /> แตะทักษะใดก็ได้เพื่อทอย Skill Check (1D20) โชว์ทั้งห้องทันที
+                  </div>
+
+                  <div className="sheet-skills-grid">
+                    {SKILLS_18.map((skill) => {
+                      const meta = ABILITY_META[skill.stat];
+                      const bonus = computed.skillBonuses[skill.id];
+                      return (
+                        <button
+                          key={skill.id}
+                          type="button"
+                          onClick={() => handleRollSkill(skill, bonus.mod)}
+                          style={{
+                            display: 'flex',
+                            justifyContent: 'space-between',
+                            alignItems: 'center',
+                            padding: '8px 10px',
+                            borderRadius: 9,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            fontFamily: 'var(--font-body)',
+                            color: 'var(--text-main)',
+                            background: bonus.proficient ? `${meta.color}1E` : 'rgba(12,14,22,0.58)',
+                            border: `1px solid ${bonus.proficient ? `${meta.color}66` : 'var(--border-subtle)'}`,
+                            fontSize: '0.78rem',
+                          }}
+                        >
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            <span style={{ color: meta.color }}>●</span> {skill.name}{' '}
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>{skill.th}</span>
+                          </span>
+                          <strong className="font-display" style={{ color: bonus.proficient ? meta.color : 'var(--text-muted)', marginLeft: 6, flexShrink: 0 }}>
+                            {formatMod(bonus.mod)}
+                          </strong>
+                        </button>
+                      );
+                    })}
+                  </div>
+
                   <div style={{ display: 'grid', gap: 5 }}>
                     {blueprint.race.traits.map((t) => (
                       <div
@@ -235,7 +309,7 @@ export default function CharacterDock({ character }) {
                           padding: '8px 10px',
                           borderRadius: 9,
                           background: 'rgba(242, 198, 121, 0.08)',
-                          fontSize: '0.78rem',
+                          fontSize: '0.76rem',
                           lineHeight: 1.4,
                         }}
                       >
@@ -243,36 +317,6 @@ export default function CharacterDock({ character }) {
                         <strong>{t.name}:</strong> <span style={{ color: 'var(--text-muted)' }}>{t.desc}</span>
                       </div>
                     ))}
-                  </div>
-
-                  <div className="sheet-skills-grid">
-                    {SKILLS_18.map((skill) => {
-                      const meta = ABILITY_META[skill.stat];
-                      const bonus = computed.skillBonuses[skill.id];
-                      return (
-                        <div
-                          key={skill.id}
-                          style={{
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            padding: '7px 10px',
-                            borderRadius: 9,
-                            background: bonus.proficient ? `${meta.color}1A` : 'rgba(12,14,22,0.55)',
-                            border: `1px solid ${bonus.proficient ? `${meta.color}66` : 'transparent'}`,
-                            fontSize: '0.78rem',
-                          }}
-                        >
-                          <span>
-                            <span style={{ color: meta.color }}>●</span> {skill.name}{' '}
-                            <span style={{ color: 'var(--text-muted)', fontSize: '0.72rem' }}>{skill.th}</span>
-                          </span>
-                          <strong className="font-display" style={{ color: bonus.proficient ? meta.color : 'var(--text-muted)', marginLeft: 6 }}>
-                            {formatMod(bonus.mod)}
-                          </strong>
-                        </div>
-                      );
-                    })}
                   </div>
                 </div>
               )}

@@ -5,15 +5,29 @@ export const SOCKET_EVENTS = {
   ROOM_PLAYERS_UPDATE: 'room:players_update',
   ROOM_ERROR: 'room:error',
 
-  // กระดานและตัวละคร (แยกจังหวะลากสด กับ จังหวะปล่อยวางลง DB)
+  // กระดานและตัวละคร
   TOKEN_ADD: 'token:add',
+  TOKEN_UPDATE: 'token:update',
   TOKEN_DRAG_PREVIEW: 'token:drag_preview',
   TOKEN_MOVE_COMMIT: 'token:move_commit',
   TOKEN_DELETE: 'token:delete',
   MAP_PING: 'map:ping',
 
-  // เตรียมไว้สำหรับ Phase 2-4
-  CHAT_SEND: 'chat:send',
+  // ระบบทอยเต๋า & ทอยทักษะ 18 รายการ
   DICE_ROLL: 'dice:roll',
-  COMBAT_ACTION: 'combat:action',
+  DICE_RESULT: 'dice:result',
+
+  // ระบบเทิร์นเบสต่อสู้ & สกิล 4 หมวด
+  COMBAT_STATE: 'combat:state',
+  COMBAT_START: 'combat:start',
+  COMBAT_END: 'combat:end',
+  COMBAT_NEXT_TURN: 'combat:next_turn',
+  COMBAT_CAST: 'combat:cast',
+  COMBAT_ESCAPE_ROLL: 'combat:escape_roll',
+  COMBAT_GM_ADJUST: 'combat:gm_adjust',
+  COMBAT_REST: 'combat:rest',
+  COMBAT_VFX: 'combat:vfx',
+
+  // แชททั่วไป (เผื่อขยายต่อ)
+  CHAT_SEND: 'chat:send',
 };

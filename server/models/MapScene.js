@@ -1,9 +1,29 @@
 import mongoose from 'mongoose';
 import { BOARD_CONFIG } from '../../shared/gameRules.js';
 
+const activeStatusSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    label: { type: String, default: '' },
+    icon: { type: String, default: '✦' },
+    color: { type: String, default: '#A78BFA' },
+    remainingTurns: { type: Number, default: 1 },
+    sourceTokenId: { type: String, default: '' },
+    untilCasterNextTurn: { type: Boolean, default: false },
+    dc: { type: Number, default: 12 },
+    escapeStat: { type: String, default: '' },
+    lockMove: { type: Boolean, default: false },
+    lockAction: { type: Boolean, default: false },
+    breakOnDamage: { type: Boolean, default: false },
+    dotDice: { type: String, default: '' },
+  },
+  { _id: false }
+);
+
 const tokenSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
+    characterId: { type: String, default: '' },
     name: { type: String, required: true, trim: true },
     role: {
       type: String,
@@ -18,6 +38,14 @@ const tokenSchema = new mongoose.Schema(
     maxHp: { type: Number, default: 24 },
     ac: { type: Number, default: 14 },
     speedFt: { type: Number, default: BOARD_CONFIG.DEFAULT_SPEED_FT },
+    dexMod: { type: Number, default: 1 },
+    energy: { type: Number, default: 6 },
+    maxEnergy: { type: Number, default: 6 },
+    burstGauge: { type: Number, default: 0 },
+    shield: { type: Number, default: 0 },
+    shieldCharges: { type: Number, default: 0 }, // 1 = แตกเมื่อรับดาเมจ 1 ครั้ง (เช่น Sylvan Shield)
+    statuses: { type: [activeStatusSchema], default: [] },
+    usesRemaining: { type: mongoose.Schema.Types.Mixed, default: {} },
     ownerName: { type: String, default: '' },
   },
   { _id: false }

@@ -1,0 +1,57 @@
+import mongoose from 'mongoose';
+
+const initiativeEntrySchema = new mongoose.Schema(
+  {
+    tokenId: { type: String, required: true },
+    name: { type: String, required: true },
+    icon: { type: String, default: '⚔️' },
+    color: { type: String, default: '#F2C679' },
+    role: { type: String, default: 'hero' },
+    roll: { type: Number, default: 10 },
+    dexMod: { type: Number, default: 0 },
+    total: { type: Number, default: 10 },
+    actionUsed: { type: Boolean, default: false },
+    reactionUsed: { type: Boolean, default: false },
+  },
+  { _id: false }
+);
+
+const combatLogSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    type: {
+      type: String,
+      enum: ['dice', 'cast', 'turn', 'system', 'escape'],
+      default: 'system',
+    },
+    actorName: { type: String, default: 'ระบบ' },
+    actorColor: { type: String, default: '#F2C679' },
+    title: { type: String, required: true },
+    detail: { type: String, default: '' },
+    total: { type: Number, default: null },
+    isNat20: { type: Boolean, default: false },
+    isNat1: { type: Boolean, default: false },
+    createdAt: { type: Date, default: Date.now },
+  },
+  { _id: false }
+);
+
+const combatSessionSchema = new mongoose.Schema(
+  {
+    roomCode: {
+      type: String,
+      required: true,
+      unique: true,
+      uppercase: true,
+      index: true,
+    },
+    active: { type: Boolean, default: false },
+    round: { type: Number, default: 1 },
+    turnIndex: { type: Number, default: 0 },
+    order: { type: [initiativeEntrySchema], default: [] },
+    logs: { type: [combatLogSchema], default: [] },
+  },
+  { timestamps: true }
+);
+
+export const CombatSession = mongoose.model('CombatSession', combatSessionSchema);

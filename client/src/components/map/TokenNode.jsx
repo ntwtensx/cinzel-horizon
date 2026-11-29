@@ -6,6 +6,7 @@ export default function TokenNode({
   token,
   dragPreview,
   isSelected,
+  isActiveTurn,
   cols,
   rows,
   onSelect,
@@ -22,6 +23,10 @@ export default function TokenNode({
 
   const hpRatio = Math.max(0, Math.min(1, token.hp / Math.max(1, token.maxHp)));
   const hpColor = hpRatio > 0.5 ? '#6EE7B7' : hpRatio > 0.25 ? '#F2C679' : '#FB7185';
+  const statuses = token.statuses || [];
+  const isStealth = statuses.some((s) => s.id === 'stealth');
+  const isLocked = statuses.some((s) => s.lockMove);
+  const statusIcons = statuses.map((s) => s.icon || '✦').slice(0, 4).join('');
 
   const handleDragStart = (e) => {
     e.cancelBubble = true;
@@ -35,7 +40,6 @@ export default function TokenNode({
     const y = e.target.y();
     const now = performance.now();
 
-    // จำกัดความถี่การยิง Socket (ทุก 40ms) ให้ลื่นตาแต่ไม่เปลืองแบนด์วิดท์
     const shouldEmit = now - lastEmitRef.current >= 40;
     if (shouldEmit) lastEmitRef.current = now;
 
@@ -49,7 +53,6 @@ export default function TokenNode({
     const clampedRow = Math.max(0, Math.min(rows - 1, snapped.row));
     const finalPx = gridToCenterPx(clampedCol, clampedRow, tileSize);
 
-    // ดึงตำแหน่ง visual ของ Konva กลับมาตรงกลางช่องเป๊ะทุกครั้ง
     e.target.position(finalPx);
     onDragFinish(token, clampedCol, clampedRow);
   };
@@ -58,6 +61,7 @@ export default function TokenNode({
     <Group
       x={renderX}
       y={renderY}
+      opacity={token.hp <= 0 ? 0.38 : isStealth ? 0.58 : 1}
       draggable
       onClick={(e) => {
         e.cancelBubble = true;
@@ -71,16 +75,42 @@ export default function TokenNode({
       onDragMove={handleDragMove}
       onDragEnd={handleDragEnd}
     >
-      {/* วงแสงออร่าเมื่อถูกเลือก */}
+      {/* วงแสงเทิร์นปัจจุบัน */}
+      {isActiveTurn && (
+        <Circle
+          radius={radius + 9}
+          stroke="#FACC15"
+          strokeWidth={2.5}
+          shadowColor="#FACC15"
+          shadowBlur={18}
+          shadowOpacity={0.95}
+          listening={false}
+        />
+      )}
+
+      {/* วงแสงออร่าเมื่อถูกคลิกเลือกเป็นเป้าหมาย */}
       {isSelected && (
         <Circle
-          radius={radius + 6}
+          radius={radius + 5}
           stroke="#F2C679"
           strokeWidth={2}
           dash={[6, 4]}
           shadowColor="#F2C679"
-          shadowBlur={14}
+          shadowBlur={12}
           shadowOpacity={0.85}
+          listening={false}
+        />
+      )}
+
+      {/* วงเกราะป้องกันเมื่อมีโล่ (เช่น Sylvan Shield / Epic Tale) */}
+      {(token.shield || 0) > 0 && (
+        <Circle
+          radius={radius + 2}
+          stroke="#6EE7B7"
+          strokeWidth={2}
+          shadowColor="#6EE7B7"
+          shadowBlur={10}
+          listening={false}
         />
       )}
 
@@ -88,7 +118,7 @@ export default function TokenNode({
       <Circle
         radius={radius}
         fill="#1D2030"
-        stroke={token.color || '#F2C679'}
+        stroke={isLocked ? '#FACC15' : token.color || '#F2C679'}
         strokeWidth={3}
         shadowColor="#000000"
         shadowBlur={10}
@@ -98,7 +128,7 @@ export default function TokenNode({
 
       {/* ไอคอนตัวละคร */}
       <Text
-        text={token.icon || '✨'}
+        text={token.hp <= 0 ? '💀' : token.icon || '✨'}
         fontSize={22}
         width={radius * 2}
         height={radius * 2}
@@ -109,7 +139,23 @@ export default function TokenNode({
         listening={false}
       />
 
-      {/* หลอดเลือดขนาดกะทัดรัด */}
+      {/* แถบไอคอนสถานะด้านบนหัว */}
+      {(statusIcons || (token.shield || 0) > 0) && (
+        <Text
+          text={`${(token.shield || 0) > 0 ? `🛡️${token.shield} ` : ''}${statusIcons}`}
+          x={-44}
+          y={-radius - 16}
+          width={88}
+          align="center"
+          fontSize={12}
+          fill="#F5EFE6"
+          shadowColor="#000000"
+          shadowBlur={4}
+          listening={false}
+        />
+      )}
+
+      {/* หลอดเลือด */}
       <Rect
         x={-22}
         y={radius + 3}

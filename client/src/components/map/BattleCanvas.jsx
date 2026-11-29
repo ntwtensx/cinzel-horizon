@@ -9,6 +9,7 @@ import {
 } from '@shared/gameRules.js';
 import { useMapStore } from '../../store/useMapStore.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
+import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import TokenNode from './TokenNode.jsx';
 
@@ -64,6 +65,43 @@ function PingRipple({ ping }) {
   );
 }
 
+// ตัวเลขดาเมจ / ฮีล / สถานะลอยขึ้นจากตัวเป้าหมายเมื่อร่ายสกิล
+function VfxFloatText({ x, y, text, color }) {
+  const textRef = useRef(null);
+
+  useEffect(() => {
+    const node = textRef.current;
+    if (!node) return;
+    const tween = new Konva.Tween({
+      node,
+      duration: 1.35,
+      y: y - 54,
+      opacity: 0,
+      easing: Konva.Easings.EaseOut,
+    });
+    tween.play();
+    return () => tween.destroy();
+  }, [y]);
+
+  return (
+    <Text
+      ref={textRef}
+      x={x - 56}
+      y={y - 26}
+      width={112}
+      align="center"
+      text={text}
+      fontSize={17}
+      fontStyle="bold"
+      fontFamily="Cinzel"
+      fill={color || '#F2C679'}
+      shadowColor="#000000"
+      shadowBlur={8}
+      listening={false}
+    />
+  );
+}
+
 export default function BattleCanvas({ stageRef }) {
   const room = useRoomStore((s) => s.room);
   const selectedTokenId = useRoomStore((s) => s.selectedTokenId);
@@ -73,7 +111,13 @@ export default function BattleCanvas({ stageRef }) {
   const tokens = useMapStore((s) => s.tokens);
   const dragPreviews = useMapStore((s) => s.dragPreviews);
   const pings = useMapStore((s) => s.pings);
+  const vfxList = useMapStore((s) => s.vfxList);
   const commitTokenMove = useMapStore((s) => s.commitTokenMove);
+
+  const combatActive = useCombatStore((s) => s.active);
+  const order = useCombatStore((s) => s.order);
+  const turnIndex = useCombatStore((s) => s.turnIndex);
+  const activeTurnTokenId = combatActive ? order[turnIndex]?.tokenId : null;
 
   const [viewport, setViewport] = useState({
     width: window.innerWidth,
@@ -91,7 +135,6 @@ export default function BattleCanvas({ stageRef }) {
   const boardW = cols * tileSize;
   const boardH = rows * tileSize;
 
-  // ปรับขนาดกระดานตามหน้าจอจริง (รวมตอนหมุนจอมือถือหรือแถบ URL หด-ขยาย)
   useEffect(() => {
     const updateSize = () => {
       const vv = window.visualViewport;
@@ -108,7 +151,6 @@ export default function BattleCanvas({ stageRef }) {
     };
   }, []);
 
-  // จัดกึ่งกลางและย่อกล้องให้พอดีจอมือถือเพียงครั้งเดียวตอนเปิดห้อง (ป้องกันกล้องดีดกลับตอนลาก)
   useEffect(() => {
     const stage = stageRef.current;
     if (!stage || initializedRef.current) return;
@@ -152,7 +194,6 @@ export default function BattleCanvas({ stageRef }) {
     }
   };
 
-  // ซูมด้วยล้อเมาส์บนคอมพิวเตอร์
   const handleWheel = (e) => {
     e.evt.preventDefault();
     const stage = stageRef.current;
@@ -176,7 +217,6 @@ export default function BattleCanvas({ stageRef }) {
     });
   };
 
-  // ซูมด้วย 2 นิ้ว (Pinch-to-Zoom) บนมือถือและแท็บเล็ต
   const handleTouchMove = (e) => {
     const touches = e.evt.touches;
     if (!touches || touches.length !== 2) return;
@@ -342,6 +382,7 @@ export default function BattleCanvas({ stageRef }) {
             token={token}
             dragPreview={dragPreviews[token.id]}
             isSelected={selectedTokenId === token.id}
+            isActiveTurn={activeTurnTokenId === token.id}
             cols={cols}
             rows={rows}
             onSelect={selectToken}
@@ -351,7 +392,7 @@ export default function BattleCanvas({ stageRef }) {
         ))}
       </Layer>
 
-      {/* เลเยอร์ 3: เส้นวัดระยะเดิน 1ft และหมุดแสง Ping */}
+      {/* เลเยอร์ 3: ไม้บรรทัดระยะ, หมุดแสง Ping และตัวเลขดาเมจ/ฮีล VFX */}
       <Layer listening={false}>
         {ruler && ruler.distFt > 0 && (
           <Group>
@@ -390,6 +431,23 @@ export default function BattleCanvas({ stageRef }) {
         {pings.map((ping) => (
           <PingRipple key={ping.id} ping={ping} />
         ))}
+
+        {vfxList.map((vfx) =>
+          (vfx.targets || []).map((t, idx) => {
+            const targetToken = tokens.find((tok) => tok.id === t.tokenId);
+            if (!targetToken) return null;
+            const pos = gridToCenterPx(targetToken.col, targetToken.row, tileSize);
+            return (
+              <VfxFloatText
+                key={`${vfx.id}-${t.tokenId}-${idx}`}
+                x={pos.x}
+                y={pos.y - idx * 18}
+                text={t.text}
+                color={t.color}
+              />
+            );
+          })
+        )}
       </Layer>
     </Stage>
   );
