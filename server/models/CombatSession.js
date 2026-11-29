@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { BOARD_CONFIG } from '../../shared/gameRules.js';
 
 const initiativeEntrySchema = new mongoose.Schema(
   {
@@ -14,6 +15,8 @@ const initiativeEntrySchema = new mongoose.Schema(
     total: { type: Number, default: 0 },
     actionUsed: { type: Boolean, default: false },
     reactionUsed: { type: Boolean, default: false },
+    movementLeftFt: { type: Number, default: BOARD_CONFIG.DEFAULT_SPEED_FT },
+    maxMovementFt: { type: Number, default: BOARD_CONFIG.DEFAULT_SPEED_FT },
   },
   { _id: false }
 );

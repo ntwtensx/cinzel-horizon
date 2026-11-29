@@ -1,5 +1,15 @@
 import { useState } from 'react';
-import { Crosshair, Unlock, Flame, Lock, ShieldAlert } from 'lucide-react';
+import {
+  Crosshair,
+  Unlock,
+  Flame,
+  Lock,
+  ShieldAlert,
+  Footprints,
+  Zap,
+  CheckCircle2,
+} from 'lucide-react';
+import { BOARD_CONFIG } from '@shared/gameRules.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
 import { useMapStore } from '../../store/useMapStore.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
@@ -14,6 +24,7 @@ const CAT_STYLE = {
 
 export default function ActionHotbar({ character }) {
   const [rollMode, setRollMode] = useState('normal');
+  const [castCooldown, setCastCooldown] = useState(false);
 
   const room = useRoomStore((s) => s.room);
   const selectedTokenId = useRoomStore((s) => s.selectedTokenId);
@@ -23,7 +34,6 @@ export default function ActionHotbar({ character }) {
   const order = useCombatStore((s) => s.order);
   const turnIndex = useCombatStore((s) => s.turnIndex);
 
-  // หากไม่ใช่ฉากต่อสู้ ซ่อนแถบท่าต่อสู้หายไปเลย
   if (combatPhase !== 'active' || !character || !room?.code) return null;
 
   const { blueprint } = character;
@@ -37,20 +47,46 @@ export default function ActionHotbar({ character }) {
   const myEntry = order.find((o) => o.tokenId === myToken.id);
   const isMyTurn = currentEntry?.tokenId === myToken.id;
 
-  // ต้องกดคลิกเลือกโทเคนบนกระดานก่อนเสมอ (เลือกตัวเอง, เพื่อน หรือศัตรูก็ได้ตามประเภทสกิล)
+  const actionUsed = Boolean(myEntry?.actionUsed);
+  const reactionUsed = Boolean(myEntry?.reactionUsed);
+  const maxMoveFt = Number(
+    myEntry?.maxMovementFt ?? myToken.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT
+  );
+  const moveLeftFt = Number(myEntry?.movementLeftFt ?? maxMoveFt);
+
   const selectedToken = tokens.find((t) => t.id === selectedTokenId) || null;
   const isTargetDead = Boolean(selectedToken && (selectedToken.hp ?? 0) <= 0);
   const escapeStatuses = (myToken.statuses || []).filter((s) => s.escapeStat);
 
+  const triggerCooldown = () => {
+    setCastCooldown(true);
+    setTimeout(() => setCastCooldown(false), 380);
+  };
+
   const handleCast = (ability) => {
+    if (castCooldown) return;
     if (isSelfDead) {
       useRoomStore.getState().setError('ตัวละครของคุณสิ้นชีพแล้ว ไม่สามารถออกแอ็กชันได้');
       return;
     }
 
-    if (!isMyTurn && ability.category !== 'reaction') {
-      useRoomStore.getState().setError('ยังไม่ถึงเทิร์นของคุณ (นอกเทิร์นใช้ได้เฉพาะท่า Reaction)');
-      return;
+    const isReaction = ability.category === 'reaction';
+    if (isReaction) {
+      if (reactionUsed) {
+        useRoomStore.getState().setError('ใช้ Reaction ในรอบนี้ไปแล้ว (รีเซ็ตเมื่อถึงเทิร์นหน้า)');
+        return;
+      }
+    } else {
+      if (!isMyTurn) {
+        useRoomStore.getState().setError('ยังไม่ถึงเทิร์นของคุณ (นอกเทิร์นใช้ได้เฉพาะท่า Reaction)');
+        return;
+      }
+      if (actionUsed) {
+        useRoomStore
+          .getState()
+          .setError('ใช้ Main Action ในเทิร์นนี้ไปแล้ว! กรุณาเดินต่อให้ครบระยะ หรือกด "จบเทิร์น"');
+        return;
+      }
     }
 
     if (!selectedToken) {
@@ -67,6 +103,7 @@ export default function ActionHotbar({ character }) {
       return;
     }
 
+    triggerCooldown();
     socketActions.castAbility({
       roomCode: room.code,
       casterTokenId: myToken.id,
@@ -87,49 +124,107 @@ export default function ActionHotbar({ character }) {
         borderColor: isMyTurn ? `${blueprint.color}88` : 'var(--border-subtle)',
       }}
     >
-      {/* แถบสถานะเทิร์น & เป้าหมายที่คลิกเลือก */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, flexWrap: 'wrap' }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.74rem' }}>
-          {isSelfDead ? (
-            <span style={{ color: '#FDA4AF', fontWeight: 700 }}>💀 ตัวละครของคุณสิ้นชีพแล้ว</span>
-          ) : !isMyTurn ? (
-            <span style={{ color: '#FB923C', display: 'flex', alignItems: 'center', gap: 4 }}>
-              <ShieldAlert size={13} /> รอเทิร์น ({currentEntry?.name}) · ใช้ได้เฉพาะ Reaction
-            </span>
-          ) : isTargetDead ? (
-            <span style={{ color: '#FDA4AF', fontWeight: 600 }}>
-              💀 {selectedToken.name} สิ้นชีพแล้ว (ห้ามใช้สกิลใส่)
-            </span>
-          ) : selectedToken ? (
-            <span style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-              <Crosshair size={13} color="#6EE7B7" />
-              เป้า: <strong style={{ color: selectedToken.color }}>{selectedToken.icon} {selectedToken.name}</strong>
-            </span>
-          ) : (
-            <span style={{ color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 5 }}>
-              <Crosshair size={13} /> คลิกที่ตัวโทเคนบนกระดานก่อนใช้สกิล
-            </span>
+      {/* แถบไฟสถานะ Action Economy (1 Action + 1 Reaction + ระยะเดินคงเหลือ) */}
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          gap: 6,
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+          {isMyTurn && (
+            <>
+              <span
+                className="badge-pill"
+                style={{
+                  padding: '3px 8px',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  color: actionUsed ? 'var(--text-muted)' : '#FACC15',
+                  borderColor: actionUsed ? 'var(--border-subtle)' : 'rgba(250, 204, 21, 0.55)',
+                  background: actionUsed ? 'rgba(255,255,255,0.03)' : 'rgba(250, 204, 21, 0.14)',
+                }}
+              >
+                {actionUsed ? <CheckCircle2 size={11} /> : <Zap size={11} />}
+                Action {actionUsed ? '0/1' : '1/1'}
+              </span>
+
+              <span
+                className="badge-pill"
+                style={{
+                  padding: '3px 8px',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  color: moveLeftFt > 0 ? '#6EE7B7' : 'var(--text-muted)',
+                  borderColor: moveLeftFt > 0 ? 'rgba(110, 231, 183, 0.45)' : 'var(--border-subtle)',
+                  background: moveLeftFt > 0 ? 'rgba(110, 231, 183, 0.12)' : 'rgba(255,255,255,0.03)',
+                }}
+              >
+                <Footprints size={11} /> เดิน {moveLeftFt}/{maxMoveFt} ft
+              </span>
+            </>
           )}
+
+          <span
+            className="badge-pill"
+            style={{
+              padding: '3px 8px',
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              color: reactionUsed ? 'var(--text-muted)' : '#FB923C',
+              borderColor: reactionUsed ? 'var(--border-subtle)' : 'rgba(251, 146, 60, 0.5)',
+              background: reactionUsed ? 'rgba(255,255,255,0.03)' : 'rgba(251, 146, 60, 0.14)',
+            }}
+          >
+            <ShieldAlert size={11} /> Reaction {reactionUsed ? '0/1' : '1/1'}
+          </span>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.73rem' }}>
+          {isSelfDead ? (
+            <span style={{ color: '#FDA4AF', fontWeight: 700 }}>💀 สิ้นชีพ</span>
+          ) : !isMyTurn ? (
+            <span style={{ color: '#FB923C' }}>รอคิว ({currentEntry?.name})</span>
+          ) : actionUsed ? (
+            <span style={{ color: '#FACC15', fontWeight: 600 }}>ใช้ Action แล้ว · กดจบเทิร์นได้เลย</span>
+          ) : isTargetDead ? (
+            <span style={{ color: '#FDA4AF', fontWeight: 600 }}>💀 เป้าหมายตายแล้ว</span>
+          ) : selectedToken ? (
+            <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+              <Crosshair size={12} color="#6EE7B7" />
+              <strong style={{ color: selectedToken.color }}>
+                {selectedToken.icon} {selectedToken.name}
+              </strong>
+            </span>
+          ) : (
+            <span style={{ color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 4 }}>
+              <Crosshair size={12} /> คลิกโทเคนก่อนใช้สกิล
+            </span>
+          )}
+
           {isMyTurn &&
             !isSelfDead &&
+            !actionUsed &&
             escapeStatuses.map((st) => (
               <button
                 key={st.id}
                 type="button"
                 className="btn-gold"
-                onClick={() =>
+                disabled={castCooldown}
+                onClick={() => {
+                  triggerCooldown();
                   socketActions.escapeStatus({
                     roomCode: room.code,
                     tokenId: myToken.id,
                     statusId: st.id,
-                  })
-                }
+                  });
+                }}
                 style={{ padding: '4px 8px', fontSize: '0.72rem', display: 'flex', alignItems: 'center', gap: 4 }}
               >
-                <Unlock size={12} /> สลัด {st.icon} ({st.escapeStat})
+                <Unlock size={12} /> สลัด {st.icon}
               </button>
             ))}
 
@@ -141,7 +236,7 @@ export default function ActionHotbar({ character }) {
             }
             style={{
               padding: '3px 8px',
-              fontSize: '0.72rem',
+              fontSize: '0.71rem',
               fontWeight: 700,
               color:
                 rollMode === 'avs'
@@ -158,7 +253,7 @@ export default function ActionHotbar({ character }) {
             }}
             title="สลับโหมดทอย ปกติ / AVS / DIS"
           >
-            {rollMode === 'normal' ? 'ทอยปกติ' : rollMode.toUpperCase()}
+            {rollMode === 'normal' ? 'ปกติ' : rollMode.toUpperCase()}
           </button>
         </div>
       </div>
@@ -176,6 +271,7 @@ export default function ActionHotbar({ character }) {
         {blueprint.abilities.map((ab) => {
           const style = CAT_STYLE[ab.category] || CAT_STYLE.skill;
           const cost = ab.cost || { type: 'free', amount: 0 };
+          const isReaction = ab.category === 'reaction';
 
           let costLabel = 'ฟรี';
           let insufficient = false;
@@ -192,10 +288,15 @@ export default function ActionHotbar({ character }) {
             insufficient = left <= 0;
           }
 
-          const lockedByTurn = !isMyTurn && ab.category !== 'reaction';
-          const reactionSpent = !isMyTurn && ab.category === 'reaction' && Boolean(myEntry?.reactionUsed);
-          const blockedByDeadTarget = isTargetDead;
-          const disabled = isSelfDead || insufficient || lockedByTurn || reactionSpent || blockedByDeadTarget;
+          const lockedByTurn = !isReaction && !isMyTurn;
+          const spentSlot = isReaction ? reactionUsed : actionUsed;
+          const disabled =
+            castCooldown ||
+            isSelfDead ||
+            insufficient ||
+            lockedByTurn ||
+            spentSlot ||
+            isTargetDead;
           const isBurstReady = cost.type === 'burst' && !disabled;
 
           return (
@@ -211,7 +312,7 @@ export default function ActionHotbar({ character }) {
                 borderRadius: 11,
                 textAlign: 'left',
                 cursor: disabled ? 'not-allowed' : 'pointer',
-                opacity: disabled ? 0.34 : selectedToken ? 1 : 0.78,
+                opacity: disabled ? 0.32 : selectedToken ? 1 : 0.8,
                 background: isBurstReady
                   ? 'linear-gradient(135deg, rgba(250,204,21,0.28), rgba(224,150,82,0.28))'
                   : 'rgba(12, 14, 22, 0.8)',
@@ -224,12 +325,12 @@ export default function ActionHotbar({ character }) {
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, fontSize: '0.68rem' }}>
                 <span style={{ color: ab.vfxColor || style.border, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                  {lockedByTurn && <Lock size={10} />}
+                  {(lockedByTurn || spentSlot) && <Lock size={10} />}
                   {isBurstReady && <Flame size={11} />}
                   {style.tag} {ab.tier}
                 </span>
                 <span className="font-display" style={{ color: 'var(--gold)', fontWeight: 700 }}>
-                  {reactionSpent ? 'ใช้แล้ว' : costLabel}
+                  {spentSlot ? 'ใช้แล้ว' : costLabel}
                 </span>
               </div>
               <div style={{ fontSize: '0.78rem', fontWeight: 600, marginTop: 2, whiteSpace: 'nowrap' }}>

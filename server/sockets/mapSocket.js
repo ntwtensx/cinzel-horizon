@@ -1,8 +1,10 @@
 import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
-import { BOARD_CONFIG } from '../../shared/gameRules.js';
+import { BOARD_CONFIG, getGridDistanceFt } from '../../shared/gameRules.js';
 import { MapScene } from '../models/MapScene.js';
 import { CombatSession } from '../models/CombatSession.js';
+
+const movingTokenLocks = new Set();
 
 function isTokenOwnedBySocket(token, socket) {
   if (socket.data.isGM) return true;
@@ -14,7 +16,7 @@ function isTokenOwnedBySocket(token, socket) {
 }
 
 export function registerMapSocket(io, socket) {
-  // 1. ระหว่างลาก: ตรวจสิทธิ์เบื้องต้นแล้วส่งพิกัดสดผ่าน RAM
+  // 1. ระหว่างลาก: ส่งพิกัดสดผ่าน RAM
   socket.on(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, ({ roomCode, tokenId, x, y, characterId }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !tokenId) return;
@@ -26,15 +28,16 @@ export function registerMapSocket(io, socket) {
     socket.to(code).emit(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, { tokenId, x, y });
   });
 
-  // 2. เมื่อปล่อยเมาส์วาง Token: ตรวจความเป็นเจ้าของ + เทิร์นต่อสู้ + สถานะล็อกขา
+  // 2. เมื่อปล่อยเมาส์วาง Token: ตรวจสิทธิ์ + เทิร์น + สถานะล็อกขา + หักระยะเดินสะสม (Movement Pool)
   socket.on(SOCKET_EVENTS.TOKEN_MOVE_COMMIT, async ({ roomCode, tokenId, col, row }) => {
     const code = roomCode || socket.data.roomCode;
-    if (!code || !tokenId) return;
+    if (!code || !tokenId || movingTokenLocks.has(tokenId)) return;
 
+    movingTokenLocks.add(tokenId);
     try {
       const [map, combat] = await Promise.all([
         MapScene.findOne({ roomCode: code, 'tokens.id': tokenId }, { 'tokens.$': 1 }).lean(),
-        CombatSession.findOne({ roomCode: code }).lean(),
+        CombatSession.findOne({ roomCode: code }),
       ]);
 
       const existing = map?.tokens?.[0];
@@ -49,10 +52,15 @@ export function registerMapSocket(io, socket) {
         });
       };
 
-      // ห้ามผู้เล่นทั่วไปลากโทเคนของคนอื่น มอนสเตอร์ หรือชาวบ้าน
       if (!isTokenOwnedBySocket(existing, socket)) {
         return snapBack('คุณสามารถขยับได้เฉพาะตัวละครของตัวเองเท่านั้น');
       }
+
+      const safeCol = Math.max(0, Math.round(Number(col) || 0));
+      const safeRow = Math.max(0, Math.round(Number(row) || 0));
+      const distFt = getGridDistanceFt(existing.col, existing.row, safeCol, safeRow);
+
+      let updatedCombatState = null;
 
       if (!socket.data.isGM) {
         if ((existing.hp ?? 0) <= 0) {
@@ -63,21 +71,34 @@ export function registerMapSocket(io, socket) {
           return snapBack('กรุณาทอยเต๋า Initiative ให้ครบก่อนเริ่มขยับตัวละคร');
         }
 
-        if (combat?.phase === 'active' || combat?.active) {
-          const activeEntry = combat.order?.[combat.turnIndex];
-          if (!activeEntry || activeEntry.tokenId !== existing.id) {
-            return snapBack('ยังไม่ถึงเทิร์นของคุณ ไม่สามารถเคลื่อนที่ได้');
-          }
-        }
-
         const moveLock = (existing.statuses || []).find((s) => s.lockMove);
         if (moveLock) {
           return snapBack(`⛓️ ${existing.name} ติด "${moveLock.label}" ขยับไม่ได้!`);
         }
-      }
 
-      const safeCol = Math.max(0, Math.round(Number(col) || 0));
-      const safeRow = Math.max(0, Math.round(Number(row) || 0));
+        if (combat?.phase === 'active') {
+          const activeEntry = combat.order?.[combat.turnIndex];
+          if (!activeEntry || activeEntry.tokenId !== existing.id) {
+            return snapBack('ยังไม่ถึงเทิร์นของคุณ ไม่สามารถเคลื่อนที่ได้');
+          }
+
+          if (distFt > 0) {
+            const moveLeft = Number(
+              activeEntry.movementLeftFt ?? existing.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT
+            );
+            if (distFt > moveLeft) {
+              return snapBack(
+                `👣 ระยะเดินไม่พอ! เหลืออีก ${moveLeft} ft ในเทิร์นนี้ (พยายามเดิน ${distFt} ft)`
+              );
+            }
+
+            activeEntry.movementLeftFt = Math.max(0, moveLeft - distFt);
+            combat.markModified('order');
+            await combat.save();
+            updatedCombatState = combat.toObject();
+          }
+        }
+      }
 
       await MapScene.updateOne(
         { roomCode: code, 'tokens.id': tokenId },
@@ -89,8 +110,14 @@ export function registerMapSocket(io, socket) {
         col: safeCol,
         row: safeRow,
       });
+
+      if (updatedCombatState) {
+        io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, updatedCombatState);
+      }
     } catch (error) {
       console.error('TOKEN_MOVE_COMMIT error:', error);
+    } finally {
+      movingTokenLocks.delete(tokenId);
     }
   });
 
@@ -99,7 +126,6 @@ export function registerMapSocket(io, socket) {
     const code = roomCode || socket.data.roomCode;
     if (!code || !token?.name) return;
 
-    // ผู้เล่นทั่วไปเสกได้เฉพาะตัวละครฮีโร่ของตัวเอง
     if (!socket.data.isGM && token.characterId !== socket.data.characterId) {
       socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'คุณสามารถส่งลงกระดานได้เฉพาะตัวละครของตัวเอง' });
       return;

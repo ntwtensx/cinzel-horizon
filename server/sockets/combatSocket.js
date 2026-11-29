@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
+import { BOARD_CONFIG } from '../../shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '../../shared/characters/index.js';
 import { computeCharacterStats } from '../../shared/skillsAndStats.js';
 import { MapScene } from '../models/MapScene.js';
@@ -19,6 +20,7 @@ import {
 } from '../engines/combatEngine.js';
 
 const finalizeTimers = new Map();
+const roomActionLocks = new Set(); // กัน Race Condition เวลากดรัวๆ พร้อมกันในเสี้ยววินาที
 
 async function getOrCreateCombat(roomCode) {
   let combat = await CombatSession.findOne({ roomCode });
@@ -89,7 +91,6 @@ async function syncHeroStates(tokens = []) {
   }
 }
 
-// ปิดเฟสทอย Initiative -> เรียงลำดับจากมากไปน้อย -> เปิดฉากเทิร์นแรก
 async function finalizeInitiativePhase(io, roomCode) {
   const existingTimer = finalizeTimers.get(roomCode);
   if (existingTimer) {
@@ -100,7 +101,6 @@ async function finalizeInitiativePhase(io, roomCode) {
   const combat = await CombatSession.findOne({ roomCode });
   if (!combat || combat.phase !== 'rolling') return;
 
-  // ทอยแทนตัวที่ยังไม่ได้กดทอย (เช่น มอนสเตอร์ หรือผู้เล่นที่ยังไม่กด)
   for (const entry of combat.order) {
     if (!entry.rolled) {
       const r = rollD20({ mod: entry.dexMod });
@@ -108,6 +108,11 @@ async function finalizeInitiativePhase(io, roomCode) {
       entry.roll = r.chosen;
       entry.total = r.total;
     }
+    entry.actionUsed = false;
+    entry.reactionUsed = false;
+    const speed = Number(entry.maxMovementFt || BOARD_CONFIG.DEFAULT_SPEED_FT);
+    entry.maxMovementFt = speed;
+    entry.movementLeftFt = speed;
   }
 
   combat.order = sortInitiativeOrder(combat.order);
@@ -130,7 +135,7 @@ async function finalizeInitiativePhase(io, roomCode) {
             actorName: first.name,
             actorColor: first.color,
             title: `🔥 เริ่มเทิร์นแรก: ${first.icon} ${first.name}`,
-            detail: `รอบที่ 1 · Initiative ${first.total}`,
+            detail: `รอบที่ 1 · ระยะเดิน ${first.movementLeftFt} ft · 1 Action + 1 Reaction`,
           }),
         ]
       : []),
@@ -144,7 +149,7 @@ async function finalizeInitiativePhase(io, roomCode) {
 }
 
 export function registerCombatSocket(io, socket) {
-  // 1. ทอยเต๋าอิสระ & ทอย 18 ทักษะ (พร้อมหมุนลูกเต๋าบนหัวโทเคนถ้ามีตัวอยู่บนแมพ)
+  // 1. ทอยเต๋าอิสระ & ทอย 18 ทักษะ
   socket.on(
     SOCKET_EVENTS.DICE_ROLL,
     async ({ roomCode, formula = '1d20', label = 'ทอยเต๋า', mode = 'normal', actorName, actorColor, statModifiers = {} }) => {
@@ -179,7 +184,6 @@ export function registerCombatSocket(io, socket) {
         io.to(code).emit(SOCKET_EVENTS.DICE_RESULT, { ...result, label, actorName: name, actorColor: color, log });
         io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
 
-        // ส่งอนิเมชั่นลูกเต๋าหมุนบนหัวโทเคนของคนทอยด้วย
         const casterToken = map?.tokens?.find(
           (t) =>
             (socket.data.characterId && t.characterId === socket.data.characterId) ||
@@ -207,7 +211,7 @@ export function registerCombatSocket(io, socket) {
     }
   );
 
-  // 2. GM กด "เริ่มศึก" -> เปิดเฟส Popup ให้ทุกคนกดทอย Initiative กลางจอ
+  // 2. GM กด "เริ่มศึก" -> เปิดเฟส Popup ทอย Initiative
   socket.on(SOCKET_EVENTS.COMBAT_START, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code) return;
@@ -271,7 +275,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 3. ผู้เล่น (หรือ GM) กดทอยเต๋า Initiative ใน Popup
+  // 3. กดทอยเต๋า Initiative ใน Popup
   socket.on(SOCKET_EVENTS.COMBAT_INIT_ROLL, async ({ roomCode, tokenId } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !tokenId) return;
@@ -283,7 +287,6 @@ export function registerCombatSocket(io, socket) {
       const entry = combat.order.find((o) => o.tokenId === tokenId);
       if (!entry || entry.rolled) return;
 
-      // ยืนยันสิทธิ์: ผู้เล่นทอยได้เฉพาะของตัวละครตัวเอง (GM ทอยให้ตัวไหนก็ได้)
       if (!socket.data.isGM && entry.characterId !== socket.data.characterId) {
         return;
       }
@@ -296,7 +299,6 @@ export function registerCombatSocket(io, socket) {
       combat.markModified('order');
       await combat.save();
 
-      // ส่งผลลัพธ์ละเอียดให้ Popup เล่นอนิเมชั่น หมุน -> เลขฐาน -> +โบนัส -> ระเบิดแสง
       io.to(code).emit(SOCKET_EVENTS.COMBAT_INIT_ROLL, {
         tokenId: entry.tokenId,
         name: entry.name,
@@ -309,7 +311,6 @@ export function registerCombatSocket(io, socket) {
       });
       io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
 
-      // หากทุกคน (รวมมอนสเตอร์) ทอยครบแล้ว รอ 2.2 วิให้อนนิเมชั่นระเบิดแสงจบแล้วเปิดเทิร์นแรกอัตโนมัติ
       const allRolled = combat.order.every((o) => o.rolled);
       if (allRolled && !finalizeTimers.has(code)) {
         const timer = setTimeout(() => {
@@ -322,7 +323,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 4. GM กด "ทอยแทนที่เหลือ & เริ่มศึกทันที" (กันเกมค้างกรณีมีมอนสเตอร์หลายตัวหรือเพื่อนยังไม่ได้กด)
+  // 4. GM ทอยแทนที่เหลือ & เริ่มศึกทันที
   socket.on(SOCKET_EVENTS.COMBAT_INIT_FORCE_START, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !socket.data.isGM) return;
@@ -370,11 +371,12 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 6. เลื่อนเทิร์นถัดไป (เฉพาะเจ้าของเทิร์นปัจจุบัน หรือ GM)
+  // 6. เลื่อนเทิร์นถัดไป
   socket.on(SOCKET_EVENTS.COMBAT_NEXT_TURN, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
-    if (!code) return;
+    if (!code || roomActionLocks.has(code)) return;
 
+    roomActionLocks.add(code);
     try {
       const [combat, map] = await Promise.all([
         getOrCreateCombat(code),
@@ -400,15 +402,21 @@ export function registerCombatSocket(io, socket) {
       io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
     } catch (error) {
       console.error('COMBAT_NEXT_TURN error:', error);
+    } finally {
+      roomActionLocks.delete(code);
     }
   });
 
-  // 7. ร่ายท่าต่อสู้ 4 หมวด (บังคับต้องอยู่ในฉากต่อสู้ + ถึงเทิร์นตัวเอง ยกเว้น Reaction)
+  // 7. ร่ายท่าต่อสู้ 4 หมวด: บังคับ 1 Main Action / เทิร์น และ 1 Reaction / รอบ + กันกดรัว
   socket.on(
     SOCKET_EVENTS.COMBAT_CAST,
     async ({ roomCode, casterTokenId, abilityId, targetTokenId, rollMode = 'normal', customAbility }) => {
       const code = roomCode || socket.data.roomCode;
       if (!code || !casterTokenId) return;
+
+      // ป้องกันการสแปมกดซ้อนก่อนคำสั่งก่อนหน้าจะบันทึกเสร็จ
+      if (roomActionLocks.has(code)) return;
+      roomActionLocks.add(code);
 
       try {
         const [map, combat] = await Promise.all([
@@ -432,7 +440,6 @@ export function registerCombatSocket(io, socket) {
 
         const bp = resolveBlueprintForToken(casterToken);
 
-        // ตรวจสอบสิทธิ์ความเป็นเจ้าของ
         if (!socket.data.isGM && casterToken.characterId !== socket.data.characterId) {
           socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'คุณสั่งร่ายสกิลแทนตัวละครอื่นไม่ได้' });
           return;
@@ -460,23 +467,33 @@ export function registerCombatSocket(io, socket) {
           return;
         }
 
-        // บังคับกติกาเทิร์น: หากไม่ถึงเทิร์นตัวเอง ทำอะไรไม่ได้เลย ยกเว้นท่าหมวด Reaction
         const currentEntry = combat.order[combat.turnIndex];
         const isCasterTurn = currentEntry?.tokenId === casterToken.id;
         const casterEntry = combat.order.find((o) => o.tokenId === casterToken.id);
+        const isReactionAbility = ability.category === 'reaction';
 
-        if (!socket.data.isGM && !isCasterTurn) {
-          if (ability.category !== 'reaction') {
-            socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
-              message: 'ยังไม่ถึงเทิร์นของคุณ (นอกเทิร์นใช้ได้เฉพาะท่า Reaction เท่านั้น)',
-            });
-            return;
-          }
-          if (casterEntry?.reactionUsed) {
-            socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
-              message: 'ใช้ท่า Reaction ในรอบนี้ไปแล้ว (รีเซ็ตเมื่อถึงเทิร์นหน้าของคุณ)',
-            });
-            return;
+        // บังคับกติกา DnD 5e Action Economy สำหรับผู้เล่นทั่วไป
+        if (!socket.data.isGM) {
+          if (isReactionAbility) {
+            if (casterEntry?.reactionUsed) {
+              socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+                message: 'ใช้โควต้า Reaction ในรอบนี้ไปแล้ว (รีเซ็ตเมื่อถึงเทิร์นหน้าของคุณ)',
+              });
+              return;
+            }
+          } else {
+            if (!isCasterTurn) {
+              socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+                message: 'ยังไม่ถึงเทิร์นของคุณ (นอกเทิร์นใช้ได้เฉพาะท่า Reaction เท่านั้น)',
+              });
+              return;
+            }
+            if (casterEntry?.actionUsed) {
+              socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+                message: 'ใช้ Main Action ในเทิร์นนี้ไปแล้ว! กรุณาเดินต่อให้ครบระยะ หรือกด "จบเทิร์น"',
+              });
+              return;
+            }
           }
         }
 
@@ -495,8 +512,9 @@ export function registerCombatSocket(io, socket) {
           return;
         }
 
+        // หักโควต้า Action หรือ Reaction หลังร่ายสำเร็จ
         if (casterEntry) {
-          if (ability.category === 'reaction' && !isCasterTurn) {
+          if (isReactionAbility) {
             casterEntry.reactionUsed = true;
           } else {
             casterEntry.actionUsed = true;
@@ -516,15 +534,18 @@ export function registerCombatSocket(io, socket) {
         }
       } catch (error) {
         console.error('COMBAT_CAST error:', error);
+      } finally {
+        roomActionLocks.delete(code);
       }
     }
   );
 
-  // 8. ทอยสลัดสถานะให้หลุด (เฉพาะเทิร์นตัวเองหรือ GM พร้อมหมุนลูกเต๋าบนหัว)
+  // 8. ทอยสลัดสถานะให้หลุด (ใช้ 1 Main Action ตามมาตรฐาน 5e)
   socket.on(SOCKET_EVENTS.COMBAT_ESCAPE_ROLL, async ({ roomCode, tokenId, statusId }) => {
     const code = roomCode || socket.data.roomCode;
-    if (!code || !tokenId || !statusId) return;
+    if (!code || !tokenId || !statusId || roomActionLocks.has(code)) return;
 
+    roomActionLocks.add(code);
     try {
       const [map, combat] = await Promise.all([
         MapScene.findOne({ roomCode: code }),
@@ -536,12 +557,20 @@ export function registerCombatSocket(io, socket) {
       const status = token?.statuses?.find((s) => s.id === statusId);
       if (!token || !status) return;
 
+      const currentEntry = combat.order?.[combat.turnIndex];
+      const casterEntry = combat.order?.find((o) => o.tokenId === token.id);
+
       if (!socket.data.isGM) {
         if (token.characterId !== socket.data.characterId) return;
-        const currentEntry = combat.order?.[combat.turnIndex];
-        if (combat.phase === 'active' && currentEntry?.tokenId !== token.id) {
-          socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ต้องรอถึงเทิร์นของคุณก่อนจึงจะทอยสลัดหลุดได้' });
-          return;
+        if (combat.phase === 'active') {
+          if (currentEntry?.tokenId !== token.id) {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ต้องรอถึงเทิร์นของคุณก่อนจึงจะทอยสลัดหลุดได้' });
+            return;
+          }
+          if (casterEntry?.actionUsed) {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ใช้ Main Action ในเทิร์นนี้ไปแล้ว ไม่สามารถทอยสลัดเพิ่มได้' });
+            return;
+          }
         }
       }
 
@@ -553,6 +582,9 @@ export function registerCombatSocket(io, socket) {
 
       if (escaped) {
         token.statuses = token.statuses.filter((s) => s.id !== statusId);
+      }
+      if (casterEntry && combat.phase === 'active') {
+        casterEntry.actionUsed = true;
       }
 
       const log = createLogEntry({
@@ -570,6 +602,7 @@ export function registerCombatSocket(io, socket) {
 
       appendLogs(combat, log);
       map.markModified('tokens');
+      combat.markModified('order');
       combat.markModified('logs');
       await Promise.all([map.save(), combat.save()]);
 
@@ -598,6 +631,8 @@ export function registerCombatSocket(io, socket) {
       });
     } catch (error) {
       console.error('COMBAT_ESCAPE_ROLL error:', error);
+    } finally {
+      roomActionLocks.delete(code);
     }
   });
 

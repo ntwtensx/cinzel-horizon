@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { getStatusMeta } from '../../shared/statusEffects.js';
-import { getGridDistanceFt } from '../../shared/gameRules.js';
+import { BOARD_CONFIG, getGridDistanceFt } from '../../shared/gameRules.js';
 import { rollD20, rollFormula } from './diceEngine.js';
 
 export function createLogEntry(payload) {
@@ -23,27 +23,31 @@ export function appendLogs(combatDoc, newEntries) {
   combatDoc.logs = [...(combatDoc.logs || []), ...entries].slice(-40);
 }
 
-// เตรียมรายชื่อผู้เข้าศึก (เฉพาะตัวที่ยังมีชีวิต และไม่ใช่ชาวบ้าน NPC) สำหรับเฟส Popup กดทอยเต๋า
+// เตรียมรายชื่อผู้เข้าศึกพร้อมโควต้าระยะเดินเริ่มต้นตาม speedFt ของแต่ละตัวละคร
 export function createPendingInitiativeOrder(tokens = []) {
   return tokens
     .filter((t) => t.role !== 'npc' && (t.hp ?? 0) > 0)
-    .map((token) => ({
-      tokenId: token.id,
-      characterId: token.characterId || '',
-      name: token.name,
-      icon: token.icon || '⚔️',
-      color: token.color || '#F2C679',
-      role: token.role,
-      rolled: false,
-      roll: 0,
-      dexMod: Number(token.dexMod || 0),
-      total: 0,
-      actionUsed: false,
-      reactionUsed: false,
-    }));
+    .map((token) => {
+      const speedFt = Number(token.speedFt || BOARD_CONFIG.DEFAULT_SPEED_FT);
+      return {
+        tokenId: token.id,
+        characterId: token.characterId || '',
+        name: token.name,
+        icon: token.icon || '⚔️',
+        color: token.color || '#F2C679',
+        role: token.role,
+        rolled: false,
+        roll: 0,
+        dexMod: Number(token.dexMod || 0),
+        total: 0,
+        actionUsed: false,
+        reactionUsed: false,
+        movementLeftFt: speedFt,
+        maxMovementFt: speedFt,
+      };
+    });
 }
 
-// เรียงคิว Initiative จากมากไปน้อย (เท่ากันดู DEX Mod ก่อน แล้วให้ฮีโร่ก่อน)
 export function sortInitiativeOrder(order = []) {
   return [...order].sort((a, b) => {
     if (b.total !== a.total) return b.total - a.total;
@@ -52,7 +56,6 @@ export function sortInitiativeOrder(order = []) {
   });
 }
 
-// คำนวณรับดาเมจ: หักโล่ก่อน + ปลุกสถานะตื่นเมื่อโดนตี + สะสมเกจ Burst
 export function applyDamageToToken(token, rawDamage) {
   const incoming = Math.max(0, Math.round(Number(rawDamage) || 0));
   let absorbed = 0;
@@ -122,7 +125,7 @@ export function addStatusToToken(token, statusPayload) {
   ];
 }
 
-// เลื่อนเทิร์นถัดไปพร้อมข้ามตัวที่ตายแล้วอัตโนมัติ
+// เลื่อนเทิร์นถัดไป: ข้ามตัวที่ตาย + รีเซ็ต 1 Action, 1 Reaction และ Movement Pool เต็ม
 export function advanceCombatTurn(combatDoc, tokens) {
   const logs = [];
   if (!combatDoc.order || combatDoc.order.length === 0) {
@@ -161,10 +164,16 @@ export function advanceCombatTurn(combatDoc, tokens) {
 
   combatDoc.turnIndex = nextIndex;
   const activeEntry = combatDoc.order[nextIndex];
+  const activeToken = tokens.find((t) => t.id === activeEntry.tokenId);
+  const fullSpeed = Number(
+    activeToken?.speedFt || activeEntry.maxMovementFt || BOARD_CONFIG.DEFAULT_SPEED_FT
+  );
+
+  // รีเซ็ต Action Economy & Movement Pool ของเจ้าของเทิร์นใหม่
   activeEntry.actionUsed = false;
   activeEntry.reactionUsed = false;
-
-  const activeToken = tokens.find((t) => t.id === activeEntry.tokenId);
+  activeEntry.maxMovementFt = fullSpeed;
+  activeEntry.movementLeftFt = fullSpeed;
 
   // ปลดสถานะชนิด untilCasterNextTurn ของเจ้าของเทิร์นนี้
   for (const t of tokens) {
@@ -174,7 +183,7 @@ export function advanceCombatTurn(combatDoc, tokens) {
     );
   }
 
-  // เช็กดาเมจต้นเทิร์น (เช่น อัสนีจองจำ 1d4) และลดเวลาสถานะ
+  // เช็กดาเมจต้นเทิร์นและลดระยะเวลาสถานะ
   if (activeToken && Array.isArray(activeToken.statuses)) {
     const expired = [];
     for (const st of activeToken.statuses) {
@@ -208,14 +217,13 @@ export function advanceCombatTurn(combatDoc, tokens) {
       actorName: activeEntry.name,
       actorColor: activeEntry.color,
       title: `⚔️ ถึงเทิร์นของ ${activeEntry.icon} ${activeEntry.name}`,
-      detail: `รอบที่ ${combatDoc.round} · Initiative ${activeEntry.total}`,
+      detail: `รอบที่ ${combatDoc.round} · ระยะเดิน ${fullSpeed} ft · 1 Action + 1 Reaction`,
     })
   );
 
   return { activeEntry, logs };
 }
 
-// คำนวณการร่ายสกิล 4 หมวด (กันตีศพปั๊ม Burst + ส่งข้อมูลลูกเต๋าบนหัว + MISS ชัดเจน)
 export function resolveAbilityCast({
   casterToken,
   allTokens,
@@ -227,7 +235,6 @@ export function resolveAbilityCast({
   const targeting = ability.targeting || { shape: 'single', affects: 'enemies' };
   const primaryTarget = allTokens.find((t) => t.id === targetTokenId) || null;
 
-  // 1. ป้องกันการกดใช้สกิลใส่โทเคนที่ตายแล้ว (HP <= 0) เพื่อกันปั๊มเกจ Burst
   if (!primaryTarget) {
     return { error: 'กรุณาคลิกเลือกโทเคนบนกระดานก่อนใช้สกิล' };
   }
@@ -235,7 +242,6 @@ export function resolveAbilityCast({
     return { error: `${primaryTarget.name} สิ้นชีพไปแล้ว ไม่สามารถใช้สกิลใส่ได้` };
   }
 
-  // 2. คัดเลือกเป้าหมายที่มีชีวิตอยู่เท่านั้น (hp > 0)
   const livingTokens = allTokens.filter((t) => (t.hp ?? 0) > 0);
   let targets = [];
 
@@ -288,7 +294,6 @@ export function resolveAbilityCast({
     return { error: 'ไม่มีเป้าหมายที่ยังมีชีวิตอยู่ในรัศมีของสกิลนี้' };
   }
 
-  // 3. ตรวจและหักต้นทุน (หลังจากเช็กเป้าหมายผ่านแล้ว เพื่อไม่เสียพลังงานฟรี)
   const cost = ability.cost || { type: 'free', amount: 0 };
   if (cost.type === 'energy') {
     if ((casterToken.energy ?? 0) < cost.amount) {
@@ -310,7 +315,6 @@ export function resolveAbilityCast({
     casterToken.usesRemaining = usesMap;
   }
 
-  // 4. ตรวจโหมดทอย AVS จากบัฟหรือประจุนำไฟฟ้า
   let effectiveMode = rollMode;
   const casterHasValor = (casterToken.statuses || []).some((s) => s.id === 'valor_avs');
   const primaryHasConductive = primaryTarget?.statuses?.some((s) => s.id === 'conductive');
@@ -335,7 +339,6 @@ export function resolveAbilityCast({
     details.push('ทำงานทันที (Auto)');
   }
 
-  // 5. ประมวลผลใส่แต่ละเป้าหมาย (พร้อมสร้าง VFX MISS เมื่อพลาด)
   let anyHit = false;
   let firstEffectRollTotal = null;
   const vfxTargets = [];
@@ -458,7 +461,6 @@ export function resolveAbilityCast({
     details.push('🌑 เข้าสู่สถานะเร้นเงา');
   }
 
-  // สะสมเกจ Burst เฉพาะตอนที่ร่ายโดนเป้าหมายที่มีชีวิตอยู่จริง (กันปั๊มฟรี)
   if (cost.type !== 'burst' && casterToken.role === 'hero' && anyHit) {
     const gain = (ability.burstGain || 12) + (attackRoll?.isNat20 ? 20 : 0);
     casterToken.burstGauge = Math.min(100, (casterToken.burstGauge || 0) + gain);
@@ -475,7 +477,6 @@ export function resolveAbilityCast({
     isNat1: Boolean(attackRoll?.isNat1),
   });
 
-  // ข้อมูลลูกเต๋าหมุนบนหัวผู้ร่าย (ใช้ทั้งกรณีทอย 1D20 และท่าทอยผลอัตโนมัติ)
   const casterRoll = attackRoll
     ? {
         base: attackRoll.chosen,

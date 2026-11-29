@@ -77,13 +77,12 @@ function PingRipple({ ping }) {
   );
 }
 
-// อนิเมชั่นลูกเต๋าหมุนเรืองแสงบนหัวผู้กระทำ -> ระเบิดแสงออกเป็นตัวเลขคำนวณแล้ว
 function OverheadDiceVfx({ x, y, roll, color }) {
   const rootRef = useRef(null);
   const polyRef = useRef(null);
   const burstRef = useRef(null);
   const [displayText, setDisplayText] = useState(() => String(Math.ceil(Math.random() * 20)));
-  const [phase, setPhase] = useState('spin'); // spin -> burst
+  const [phase, setPhase] = useState('spin');
 
   const accent = roll?.isNat20
     ? '#FACC15'
@@ -106,7 +105,6 @@ function OverheadDiceVfx({ x, y, roll, color }) {
       const t = frame.time;
 
       if (t < 600) {
-        // ช่วงหมุนสุ่มเรืองแสงฟุ้งๆ
         poly.rotation(t * 0.95);
         const pulse = 1 + Math.sin(t * 0.024) * 0.1;
         poly.scale({ x: pulse, y: pulse });
@@ -123,7 +121,6 @@ function OverheadDiceVfx({ x, y, roll, color }) {
         }
 
         const dt = t - 600;
-        // วงแสงระเบิดขยายตัวแล้วจาง
         if (burst && dt < 520) {
           const p = dt / 520;
           burst.radius(14 + p * 46);
@@ -132,7 +129,6 @@ function OverheadDiceVfx({ x, y, roll, color }) {
           burst.opacity(0);
         }
 
-        // ตัวลูกเต๋าเด้งรับแรงระเบิดแล้วค่อยๆ ลอยจางหาย
         if (dt < 220) {
           const s = 1.42 - (dt / 220) * 0.34;
           poly.scale({ x: s, y: s });
@@ -159,7 +155,6 @@ function OverheadDiceVfx({ x, y, roll, color }) {
 
   return (
     <Group ref={rootRef} x={x} y={y} listening={false}>
-      {/* แสงระเบิดตอนเฉลยตัวเลข */}
       <Circle
         ref={burstRef}
         radius={14}
@@ -170,7 +165,6 @@ function OverheadDiceVfx({ x, y, roll, color }) {
         shadowBlur={24}
       />
 
-      {/* ตัวลูกเต๋าหกเหลี่ยม D20 เรืองแสง */}
       <RegularPolygon
         ref={polyRef}
         sides={6}
@@ -183,7 +177,6 @@ function OverheadDiceVfx({ x, y, roll, color }) {
         shadowOpacity={0.95}
       />
 
-      {/* ตัวเลขสุ่ม -> ตัวเลขผลลัพธ์คำนวณแล้ว */}
       <Text
         text={displayText}
         x={-28}
@@ -199,7 +192,6 @@ function OverheadDiceVfx({ x, y, roll, color }) {
         fillAfterStrokeEnabled
       />
 
-      {/* ป้ายสูตรย่อยใต้ลูกเต๋า (เช่น 14+3) */}
       {modLabel && (
         <Text
           text={roll?.isNat20 ? 'NAT 20!' : roll?.isNat1 ? 'NAT 1!' : modLabel}
@@ -220,7 +212,6 @@ function OverheadDiceVfx({ x, y, roll, color }) {
   );
 }
 
-// ข้อความผลลัพธ์บนเป้าหมาย (MISS! / CRIT / ดาเมจตัวหนาขอบดำ) เด้งทันทีหลังลูกเต๋าบนหัวระเบิด
 function VfxFloatText({ x, y, text, color, kind, delayMs = 0 }) {
   const groupRef = useRef(null);
 
@@ -308,7 +299,8 @@ export default function BattleCanvas({ stageRef }) {
   const combatPhase = useCombatStore((s) => s.phase);
   const order = useCombatStore((s) => s.order);
   const turnIndex = useCombatStore((s) => s.turnIndex);
-  const activeTurnTokenId = combatPhase === 'active' ? order[turnIndex]?.tokenId : null;
+  const activeEntry = combatPhase === 'active' ? order[turnIndex] : null;
+  const activeTurnTokenId = activeEntry?.tokenId || null;
 
   const isGM = session?.mode === 'gm';
   const myCharacterId = session?.character?.blueprint?.id || '';
@@ -371,7 +363,15 @@ export default function BattleCanvas({ stageRef }) {
     return lines;
   }, [cols, rows, tileSize, boardW, boardH]);
 
-  // ตรวจสิทธิ์การลากโทเคน: ผู้เล่นลากได้เฉพาะตัวละครตัวเอง และต้องถึงเทิร์นตัวเองในฉากต่อสู้
+  // ระยะเดินคงเหลือจริงของโทเคนในเทิร์นปัจจุบัน
+  const getRemainingMoveFt = (token) => {
+    if (combatPhase === 'active' && activeEntry?.tokenId === token.id) {
+      return Number(activeEntry.movementLeftFt ?? token.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT);
+    }
+    return Number(token.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT);
+  };
+
+  // ล็อกการลาก: ผู้เล่นลากได้เฉพาะตัวละครตัวเอง ในเทิร์นตัวเอง และต้องเหลือระยะเดิน > 0
   const canDragToken = (token) => {
     if (isGM) return true;
     const isMine =
@@ -380,7 +380,10 @@ export default function BattleCanvas({ stageRef }) {
     if (!isMine) return false;
     if ((token.hp ?? 0) <= 0) return false;
     if (combatPhase === 'rolling') return false;
-    if (combatPhase === 'active' && activeTurnTokenId !== token.id) return false;
+    if (combatPhase === 'active') {
+      if (activeTurnTokenId !== token.id) return false;
+      if (getRemainingMoveFt(token) <= 0) return false;
+    }
     if ((token.statuses || []).some((s) => s.lockMove)) return false;
     return true;
   };
@@ -479,6 +482,9 @@ export default function BattleCanvas({ stageRef }) {
     const targetCol = Math.max(0, Math.min(cols - 1, snapped.col));
     const targetRow = Math.max(0, Math.min(rows - 1, snapped.row));
     const distFt = getGridDistanceFt(token.col, token.row, targetCol, targetRow);
+    const maxFt = isGM
+      ? token.speedFt || BOARD_CONFIG.DEFAULT_SPEED_FT
+      : getRemainingMoveFt(token);
 
     setRuler({
       from: gridToCenterPx(token.col, token.row, tileSize),
@@ -486,7 +492,7 @@ export default function BattleCanvas({ stageRef }) {
       targetCol,
       targetRow,
       distFt,
-      maxFt: token.speedFt || BOARD_CONFIG.DEFAULT_SPEED_FT,
+      maxFt,
     });
 
     if (shouldEmit && room?.code) {
@@ -502,6 +508,20 @@ export default function BattleCanvas({ stageRef }) {
 
   const handleDragFinish = (token, col, row) => {
     setRuler(null);
+
+    // ฝั่งหน้าเว็บเช็ก Movement Pool ดักไว้ก่อนเลย เพื่อไม่ต้องรอดีดกลับจาก Server
+    if (!isGM && combatPhase === 'active') {
+      const distFt = getGridDistanceFt(token.col, token.row, col, row);
+      const moveLeft = getRemainingMoveFt(token);
+      if (distFt > moveLeft) {
+        useRoomStore
+          .getState()
+          .setError(`👣 ระยะเดินไม่พอ! เหลืออีก ${moveLeft} ft ในเทิร์นนี้ (พยายามเดิน ${distFt} ft)`);
+        commitTokenMove(token.id, token.col, token.row);
+        return;
+      }
+    }
+
     commitTokenMove(token.id, col, row);
 
     if (room?.code) {
@@ -545,7 +565,6 @@ export default function BattleCanvas({ stageRef }) {
       }}
       style={{ cursor: 'grab' }}
     >
-      {/* เลเยอร์ 1: พื้นกระดานและเส้นกริด */}
       <Layer listening={false}>
         <Rect
           x={0}
@@ -584,7 +603,6 @@ export default function BattleCanvas({ stageRef }) {
         )}
       </Layer>
 
-      {/* เลเยอร์ 2: โทเคนทั้งหมดบนกระดาน */}
       <Layer>
         {tokens.map((token) => (
           <TokenNode
@@ -603,7 +621,6 @@ export default function BattleCanvas({ stageRef }) {
         ))}
       </Layer>
 
-      {/* เลเยอร์ 3: ไม้บรรทัดระยะ, หมุดแสง Ping, ลูกเต๋าหมุนบนหัว และข้อความ MISS/ดาเมจ */}
       <Layer listening={false}>
         {ruler && ruler.distFt > 0 && (
           <Group>
@@ -643,7 +660,6 @@ export default function BattleCanvas({ stageRef }) {
           <PingRipple key={ping.id} ping={ping} />
         ))}
 
-        {/* ลูกเต๋าหมุนเรืองแสงระเบิดเลขบนหัวผู้ร่าย */}
         {vfxList.map((vfx) => {
           if (!vfx.casterId || !vfx.casterRoll) return null;
           const caster = tokens.find((tok) => tok.id === vfx.casterId);
@@ -660,7 +676,6 @@ export default function BattleCanvas({ stageRef }) {
           );
         })}
 
-        {/* ข้อความดาเมจตัวหนา / MISS! / ฮีล ลอยขึ้นที่เป้าหมายหลังลูกเต๋าระเบิด */}
         {vfxList.map((vfx) =>
           (vfx.targets || []).map((t, idx) => {
             const targetToken = tokens.find((tok) => tok.id === t.tokenId);

@@ -18,9 +18,10 @@ export default function InitiativeBar({ isGM, myTokenId }) {
   if (phase !== 'active' || order.length === 0) return null;
 
   const currentEntry = order[turnIndex];
-  const canAdvance = isGM || (myTokenId && currentEntry?.tokenId === myTokenId);
+  const isMyTurn = Boolean(myTokenId && currentEntry?.tokenId === myTokenId);
+  const canAdvance = isGM || isMyTurn;
+  const shouldPulseEndTurn = isMyTurn && Boolean(currentEntry?.actionUsed);
 
-  // เรียงคิวหมุนวนโดยเอาเจ้าของเทิร์นปัจจุบันขึ้นซ้ายสุด แล้วไล่คิวถัดไปทางขวา
   const rotatedQueue = order.map((_, offset) => {
     const idx = (turnIndex + offset) % order.length;
     return {
@@ -42,7 +43,6 @@ export default function InitiativeBar({ isGM, myTokenId }) {
         borderColor: `${currentEntry?.color || '#FACC15'}77`,
       }}
     >
-      {/* ป้ายรอบปัจจุบัน */}
       <div
         className="badge-pill"
         style={{
@@ -57,7 +57,6 @@ export default function InitiativeBar({ isGM, myTokenId }) {
         <span className="font-display">R{round}</span>
       </div>
 
-      {/* คิวเทิร์น: ถึงเทิร์นใครโชว์กรอบ+ชื่อเต็ม คิวถัดไปโชว์เฉพาะไอคอนเรียงไปทางขวา */}
       <div
         style={{
           display: 'flex',
@@ -162,19 +161,35 @@ export default function InitiativeBar({ isGM, myTokenId }) {
         })}
       </div>
 
-      {/* ปุ่มจบเทิร์น & จบศึก */}
       <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
         {canAdvance && (
-          <button
+          <motion.button
             type="button"
             className="btn-gold hud-icon-btn"
             onClick={() => socketActions.nextTurn(room.code)}
             title="จบเทิร์นนี้และส่งต่อคิวถัดไป"
+            animate={
+              shouldPulseEndTurn
+                ? {
+                    scale: [1, 1.07, 1],
+                    boxShadow: [
+                      '0 0 8px rgba(250,204,21,0.4)',
+                      '0 0 24px rgba(250,204,21,0.95)',
+                      '0 0 8px rgba(250,204,21,0.4)',
+                    ],
+                  }
+                : { scale: 1 }
+            }
+            transition={
+              shouldPulseEndTurn
+                ? { duration: 1.25, repeat: Infinity, ease: 'easeInOut' }
+                : undefined
+            }
             style={{ padding: '6px 10px', fontSize: '0.76rem' }}
           >
             <SkipForward size={14} />
             <span>จบเทิร์น</span>
-          </button>
+          </motion.button>
         )}
 
         {isGM && (
