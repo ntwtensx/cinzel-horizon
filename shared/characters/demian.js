@@ -6,7 +6,9 @@ export const demian = {
   className: 'Nocturne Virtuoso',
   classArchetype: 'นักกวี (Bard)',
   icon: '🎻',
-  color: '#F2C679',
+  avatar: '/avatars/demian.png',
+  color: '#ECC35A',
+  palette: ['#7C3B4F', '#ECC35A', '#4F374F'],
   primaryStats: ['CHA', 'DEX'],
 
   race: {
@@ -31,10 +33,9 @@ export const demian = {
     name: 'Aether Note',
     nameTh: 'โน้ตอาร์เคน',
     max: 6,
-    color: '#F2C679',
+    color: '#ECC35A',
   },
 
-  // จัดแต้มแนะนำรวม 27 แต้มพอดี
   quickPreset: { STR: 8, DEX: 14, CON: 13, INT: 11, WIS: 11, CHA: 15 },
 
   skillRules: {
@@ -55,7 +56,7 @@ export const demian = {
       targeting: { shape: 'single', rangeFt: 6, affects: 'enemies' },
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d6+CHA', effectType: 'damage' },
       burstGain: 15,
-      vfxColor: '#F2C679',
+      vfxColor: '#ECC35A',
       desc: 'ดีดสายพิณส่งคลื่นเสียงบาดลึกใส่ศัตรูเป้าหมายเดี่ยวโดยไม่เสียพลังงาน และสะสมเกจ Burst +15%',
     },
     {
@@ -81,7 +82,7 @@ export const demian = {
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: null, effectType: 'buff' },
       duration: { type: 'turns', value: 1 },
       flags: { channeling: true, grantAvs: true },
-      vfxColor: '#FACC15',
+      vfxColor: '#ECC35A',
       desc: 'ร้องเพลงปลุกใจเพื่อนในรัศมี 2 ft ให้โจมตีเป็น AVS นาน 1 เทิร์น (ต้องบรรเลงต่อเนื่อง หากหยุดจะยกเลิก)',
     },
     {
@@ -95,7 +96,7 @@ export const demian = {
       roll: { casterStat: 'CHA', contestedStat: 'CON', effectDice: null, effectType: 'debuff' },
       statusApplied: { id: 'mesmerized', label: 'สับสน (ห้ามตี/ใช้สกิล)', durationTurns: 1, breakOnDamage: true },
       flags: { channeling: true },
-      vfxColor: '#C084FC',
+      vfxColor: '#7C3B4F',
       desc: 'ดวลเต๋า 1D20+CHA สู้ 1D20+CON ศัตรูที่แพ้จะติดสถานะสับสนห้ามโจมตี/ใช้สกิล 1 เทิร์น (โดนตีจะตื่นทันที และต้องบรรเลงต่อเนื่อง)',
     },
     {
@@ -109,7 +110,7 @@ export const demian = {
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d8', effectType: 'shield' },
       duration: { type: 'turns', value: 1 },
       flags: { trigger: 'ANYTIME' },
-      vfxColor: '#FB923C',
+      vfxColor: '#ECC35A',
       desc: 'เล่าตำนานวีรบุรุษแทรกตอนไหนก็ได้ มอบเกราะความทนทานลดดาเมจ 1D8 ให้เพื่อนในรัศมี 2 ft ในเทิร์นนั้น',
     },
     {
@@ -122,7 +123,7 @@ export const demian = {
       targeting: { shape: 'self_aura', radiusFt: 3, affects: 'all' },
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d8+CHA', effectType: 'heal_and_push' },
       flags: { channeling: false, grantAvs: true, pushFt: 1 },
-      vfxColor: '#F2C679',
+      vfxColor: '#ECC35A',
       desc: 'เปิดปัจฉิมบทก้องกระดานในรัศมี 3 ft ฮีลเพื่อน 1D8+CHA พร้อมมอบ AVS และผลักศัตรูถอย 1 ft โดยไม่ต้องบรรเลงต่อเนื่อง',
     },
   ],

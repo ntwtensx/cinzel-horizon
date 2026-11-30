@@ -4,6 +4,7 @@ import { Flame, Lock, Sparkles, KeyRound, Crown, RotateCcw, ArrowLeft } from 'lu
 import { characterApi } from '../../services/api.js';
 import { useAuthStore } from '../../store/useAuthStore.js';
 import CharacterCreationModal from '../character/CharacterCreationModal.jsx';
+import CharacterAvatar from '../character/CharacterAvatar.jsx';
 
 export default function CharacterLogin() {
   const loginAsPlayer = useAuthStore((s) => s.loginAsPlayer);
@@ -187,34 +188,28 @@ export default function CharacterLogin() {
               <div
                 style={{
                   padding: 12,
-                  borderRadius: 13,
-                  background: 'rgba(12, 14, 22, 0.65)',
-                  border: `1px solid ${selectedChar.color}55`,
+                  borderRadius: 14,
+                  background: `linear-gradient(135deg, ${(selectedChar.palette?.[0] || selectedChar.color)}24 0%, rgba(12, 14, 22, 0.82) 70%)`,
+                  border: `1.5px solid ${(selectedChar.palette?.[1] || selectedChar.color)}66`,
                   display: 'flex',
                   alignItems: 'center',
-                  gap: 11,
+                  gap: 12,
                 }}
               >
-                <div
-                  style={{
-                    width: 44,
-                    height: 44,
-                    borderRadius: 12,
-                    flexShrink: 0,
-                    display: 'grid',
-                    placeItems: 'center',
-                    fontSize: '1.45rem',
-                    border: `1.5px solid ${selectedChar.color}`,
-                    background: `${selectedChar.color}16`,
-                  }}
-                >
-                  {selectedChar.icon}
-                </div>
+                <CharacterAvatar
+                  src={selectedChar.avatar}
+                  icon={selectedChar.icon}
+                  alt={selectedChar.nameTh}
+                  palette={selectedChar.palette}
+                  size={54}
+                  glow
+                />
+
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div
                     style={{
                       fontWeight: 700,
-                      fontSize: '0.93rem',
+                      fontSize: '0.96rem',
                       color: selectedChar.color,
                       overflow: 'hidden',
                       textOverflow: 'ellipsis',
@@ -234,7 +229,25 @@ export default function CharacterLogin() {
                   >
                     เผ่า{selectedChar.raceNameTh} · {selectedChar.className}
                   </div>
+                  {selectedChar.palette?.length > 0 && (
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, marginTop: 6 }}>
+                      {selectedChar.palette.map((hex, i) => (
+                        <span
+                          key={`${hex}-${i}`}
+                          title={hex}
+                          style={{
+                            width: 14,
+                            height: 6,
+                            borderRadius: 999,
+                            background: hex,
+                            border: '1px solid rgba(255,255,255,0.28)',
+                          }}
+                        />
+                      ))}
+                    </div>
+                  )}
                 </div>
+
                 <span
                   className="badge-pill"
                   style={{
@@ -374,18 +387,27 @@ export default function CharacterLogin() {
                           justifyContent: 'space-between',
                           alignItems: 'center',
                           gap: 8,
-                          padding: '8px 10px',
+                          padding: '7px 10px',
                           borderRadius: 10,
                           background: 'rgba(12,14,22,0.6)',
                           fontSize: '0.82rem',
                         }}
                       >
-                        <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                          {c.icon} {c.nameTh}{' '}
-                          <span style={{ color: c.claimed ? '#FDA4AF' : '#6EE7B7', fontSize: '0.74rem' }}>
-                            ({c.claimed ? 'ล็อกแล้ว' : 'ว่าง'})
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                          <CharacterAvatar
+                            src={c.avatar}
+                            icon={c.icon}
+                            alt={c.nameTh}
+                            palette={c.palette}
+                            size={28}
+                          />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                            {c.nameTh}{' '}
+                            <span style={{ color: c.claimed ? '#FDA4AF' : '#6EE7B7', fontSize: '0.74rem' }}>
+                              ({c.claimed ? 'ล็อกแล้ว' : 'ว่าง'})
+                            </span>
                           </span>
-                        </span>
+                        </div>
                         {c.claimed && (
                           <button
                             type="button"

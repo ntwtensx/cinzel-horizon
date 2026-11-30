@@ -10,7 +10,6 @@ import { hashPin, isValidPin, verifyGmPasscode, verifyPin } from '../utils/pinAu
 
 const router = express.Router();
 
-// รวมพิมพ์เขียวตัวละครเข้ากับข้อมูลใน DB โดยตัด pinHash ออกเสมอ
 function buildCharacterPayload(blueprint, stateDoc) {
   const claimed = Boolean(stateDoc?.claimed);
 
@@ -46,7 +45,7 @@ function buildCharacterPayload(blueprint, stateDoc) {
   };
 }
 
-// 1. ดึงรายชื่อตัวละครทั้งหมดสำหรับ Dropdown หน้าล็อกอิน
+// 1. ดึงรายชื่อตัวละครทั้งหมดสำหรับ Dropdown หน้าล็อกอิน (พร้อมรูปและพาเลตต์ 3 สี)
 router.get('/', async (_req, res) => {
   try {
     const states = await CharacterState.find({}, { pinHash: 0 }).lean();
@@ -63,7 +62,9 @@ router.get('/', async (_req, res) => {
         classArchetype: char.classArchetype,
         raceNameTh: char.race.nameTh,
         icon: char.icon,
+        avatar: char.avatar || '',
         color: char.color,
+        palette: char.palette || [char.color, char.color, char.color],
         claimed: Boolean(state?.claimed),
         claimedAt: state?.claimedAt || null,
       };
@@ -76,7 +77,7 @@ router.get('/', async (_req, res) => {
   }
 });
 
-// 2. ดึงรายละเอียดตัวละคร 1 ตัว (สำหรับเปิดหน้าสร้างตัวละครเมื่อยังว่าง)
+// 2. ดึงรายละเอียดตัวละคร 1 ตัว
 router.get('/:id', async (req, res) => {
   try {
     const blueprint = getCharacterBlueprint(req.params.id);
@@ -92,7 +93,7 @@ router.get('/:id', async (req, res) => {
   }
 });
 
-// 3. ผู้เล่นคนแรกจองตัวละคร + ยืนยันสเตตัส Point Buy 27 + ทักษะ + ตั้ง PIN 4 หลัก
+// 3. ผู้เล่นคนแรกจองตัวละคร + ยืนยันสเตตัส + ทักษะ + ตั้ง PIN 4 หลัก
 router.post('/:id/claim', async (req, res) => {
   try {
     const blueprint = getCharacterBlueprint(req.params.id);
@@ -131,7 +132,6 @@ router.post('/:id/claim', async (req, res) => {
     const computed = computeCharacterStats(blueprint, baseStats, skillCheck.normalized);
     const cleanAlias = String(playerAlias || blueprint.nameTh).trim().slice(0, 24);
 
-    // Atomic Upsert: ล็อกให้จองได้เฉพาะตอน claimed ยังไม่เป็น true เท่านั้น
     const savedDoc = await CharacterState.findOneAndUpdate(
       { characterId: blueprint.id, claimed: { $ne: true } },
       {
@@ -156,7 +156,6 @@ router.post('/:id/claim', async (req, res) => {
       character: buildCharacterPayload(blueprint, savedDoc),
     });
   } catch (error) {
-    // กรณีถูกจองไปก่อนหน้าแล้ว MongoDB จะดีด Duplicate Key (11000)
     if (error?.code === 11000) {
       return res.status(409).json({ message: 'ตัวละครนี้ถูกผู้เล่นอื่นรับบทไปแล้ว' });
     }
@@ -165,7 +164,7 @@ router.post('/:id/claim', async (req, res) => {
   }
 });
 
-// 4. เข้าสู่ระบบตัวละครที่มีเจ้าของแล้วด้วยรหัส PIN 4 หลัก
+// 4. เข้าสู่ระบบตัวละครที่มีเจ้าของแล้วด้วย PIN 4 หลัก
 router.post('/:id/login', async (req, res) => {
   try {
     const blueprint = getCharacterBlueprint(req.params.id);
@@ -203,7 +202,7 @@ router.post('/gm/verify', (req, res) => {
   res.json({ ok: true, isGM: true });
 });
 
-// 6. แอดมินจัดการรีเซ็ตตัวละคร (เปลี่ยน PIN โดยเก็บสเตตัสเดิม หรือ รีเซ็ตกลับเป็นตัวว่าง)
+// 6. แอดมินจัดการรีเซ็ตตัวละคร
 router.post('/:id/reset', async (req, res) => {
   try {
     const blueprint = getCharacterBlueprint(req.params.id);
@@ -231,7 +230,6 @@ router.post('/:id/reset', async (req, res) => {
       return res.json({ ok: true, message: `เปลี่ยนรหัส PIN ของ ${blueprint.nameTh} เรียบร้อยแล้ว` });
     }
 
-    // โหมด full_reset: ปลดล็อกตัวละครกลับเป็นสถานะว่างพร้อมให้จัดสเตตัสใหม่
     await CharacterState.deleteOne({ characterId: blueprint.id });
     res.json({ ok: true, message: `รีเซ็ต ${blueprint.nameTh} กลับเป็นสถานะว่างเรียบร้อยแล้ว` });
   } catch (error) {

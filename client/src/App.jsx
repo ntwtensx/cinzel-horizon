@@ -22,6 +22,7 @@ import {
   Ban,
 } from 'lucide-react';
 import { BOARD_CONFIG, getGridDistanceFt } from '@shared/gameRules.js';
+import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
 import { useAuthStore } from './store/useAuthStore.js';
 import { useRoomStore } from './store/useRoomStore.js';
 import { useMapStore } from './store/useMapStore.js';
@@ -30,6 +31,7 @@ import { useSocketSync, socketActions } from './hooks/useSocketSync.js';
 import BattleCanvas from './components/map/BattleCanvas.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
+import CharacterAvatar from './components/character/CharacterAvatar.jsx';
 import InitiativeBar from './components/combat/InitiativeBar.jsx';
 import InitiativeRollModal from './components/combat/InitiativeRollModal.jsx';
 import TurnEdgeGlow from './components/combat/TurnEdgeGlow.jsx';
@@ -53,6 +55,29 @@ const MONSTER_STRIKE = {
   vfxColor: '#FB7185',
   desc: 'มอนสเตอร์โจมตีเป้าหมายเดี่ยวระยะ 2 ft ทอย 1D20+STR ดาเมจ 1D8+2',
 };
+
+function resolveTokenVisual(token) {
+  if (!token) return { avatar: '', palette: ['#F2C679', '#FFF3D1', '#3B3F58'], color: '#F2C679' };
+  const bp =
+    (token.characterId && getCharacterBlueprint(token.characterId)) ||
+    CHARACTER_LIST.find((c) => c.nameTh === token.name || c.name === token.name) ||
+    null;
+
+  if (bp) {
+    return { avatar: bp.avatar, palette: bp.palette, color: bp.color };
+  }
+  if (token.role === 'monster') {
+    return { avatar: '', palette: ['#881337', '#FB7185', '#4C0519'], color: '#FB7185' };
+  }
+  if (token.role === 'npc') {
+    return { avatar: '', palette: ['#0F766E', '#A7F3D0', '#134E4A'], color: '#6EE7B7' };
+  }
+  return {
+    avatar: '',
+    palette: [token.color || '#F2C679', '#FFF3D1', '#3B3F58'],
+    color: token.color || '#F2C679',
+  };
+}
 
 export default function App() {
   useSocketSync();
@@ -114,18 +139,25 @@ export default function App() {
   }
 
   const isGM = session.mode === 'gm';
-  const myBlueprint = session.character?.blueprint || null;
+  // ผสานพิมพ์เขียวสดเพื่อให้ได้สี 3 เฉดและรูปใหม่ทันทีแม้เซสชันเดิมค้างใน sessionStorage
+  const cachedBp = session.character?.blueprint || null;
+  const freshBp = cachedBp?.id ? getCharacterBlueprint(cachedBp.id) : null;
+  const myBlueprint = cachedBp ? { ...cachedBp, ...(freshBp || {}) } : null;
+  const liveCharacter = session.character
+    ? { ...session.character, blueprint: myBlueprint }
+    : null;
+
   const myModifiers = session.character?.computed?.modifiers || {};
   const myToken = myBlueprint
     ? tokens.find((t) => t.characterId === myBlueprint.id || t.name === myBlueprint.nameTh)
     : null;
   const selectedToken = tokens.find((t) => t.id === selectedTokenId);
+  const selectedVisual = resolveTokenVisual(selectedToken);
 
   const activeEntry = combatPhase === 'active' ? combatOrder[combatTurnIndex] : null;
   const isMyTurn = Boolean(myToken && activeEntry?.tokenId === myToken.id);
   const livingHeroes = tokens.filter((t) => t.role === 'hero' && (t.hp ?? 0) > 0);
 
-  // วิเคราะห์สถานะการเดิน/โจมตีของโทเคนที่ถูกเลือก (ช่วยให้ GM มองเห็นทันทีว่ามอนสเตอร์ขยับหรือตีได้ไหม)
   const selectedEntry = selectedToken
     ? combatOrder.find((o) => o.tokenId === selectedToken.id)
     : null;
@@ -301,7 +333,6 @@ export default function App() {
                   </button>
                 )}
 
-                {/* ปุ่มสลับโหมดกติกาจริง / จัดฉาก Bypass สำหรับ GM */}
                 {isGM && (
                   <button
                     type="button"
@@ -400,12 +431,12 @@ export default function App() {
         {/* ส่วนล่าง: แถบสกิล + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {session.mode === 'player' && combatPhase === 'active' && (
-            <ActionHotbar character={session.character} />
+            <ActionHotbar character={liveCharacter} />
           )}
 
           <div className="hud-bottom-row">
             {session.mode === 'player' ? (
-              <CharacterDock character={session.character} />
+              <CharacterDock character={liveCharacter} />
             ) : (
               <div
                 className="glass-panel"
@@ -431,15 +462,30 @@ export default function App() {
                   flexDirection: 'column',
                   gap: 8,
                   maxWidth: 'min(480px, 100%)',
+                  borderColor: `${selectedVisual.color}66`,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
-                    <span style={{ fontSize: '1.3rem', flexShrink: 0 }}>
-                      {selectedDead ? '💀' : selectedToken.icon}
-                    </span>
+                    <CharacterAvatar
+                      src={selectedVisual.avatar}
+                      icon={selectedToken.icon}
+                      alt={selectedToken.name}
+                      palette={selectedVisual.palette}
+                      size={38}
+                      dead={selectedDead}
+                    />
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 600, fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <div
+                        style={{
+                          fontWeight: 700,
+                          fontSize: '0.88rem',
+                          color: selectedDead ? 'var(--text-muted)' : selectedVisual.color,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
                         {selectedToken.name}
                       </div>
                       <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
@@ -557,7 +603,7 @@ export default function App() {
                   </div>
                 )}
 
-                {/* แถบสถานะบัฟ/ดีบัฟ (พร้อมแสดงจำนวนเทิร์นคงเหลือ) + ปุ่มควบคุม GM */}
+                {/* แถบสถานะบัฟ/ดีบัฟ + ปุ่มควบคุม GM */}
                 {(selectedToken.statuses?.length > 0 || isGM) && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
                     {(selectedToken.statuses || []).map((st) => (

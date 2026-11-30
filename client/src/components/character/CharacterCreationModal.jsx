@@ -26,6 +26,7 @@ import {
 } from '@shared/skillsAndStats.js';
 import { formatMod } from '@shared/gameRules.js';
 import { characterApi } from '../../services/api.js';
+import CharacterAvatar from './CharacterAvatar.jsx';
 
 export default function CharacterCreationModal({ blueprint, onClose, onCreated }) {
   const [baseStats, setBaseStats] = useState(() => ({ ...blueprint.quickPreset }));
@@ -121,8 +122,22 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
         {/* แถบสรุปติดขอบบนเวลาเลื่อนหน้าจอบนมือถือ */}
         <div className="creation-sticky-bar">
           <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-            <span style={{ fontSize: '1.25rem' }}>{blueprint.icon}</span>
-            <strong style={{ color: blueprint.color, fontSize: '0.92rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            <CharacterAvatar
+              src={blueprint.avatar}
+              icon={blueprint.icon}
+              alt={blueprint.nameTh}
+              palette={blueprint.palette}
+              size={30}
+            />
+            <strong
+              style={{
+                color: blueprint.color,
+                fontSize: '0.92rem',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {blueprint.nameTh}
             </strong>
           </div>
@@ -156,31 +171,41 @@ export default function CharacterCreationModal({ blueprint, onClose, onCreated }
           </div>
         </div>
 
-        {/* ข้อมูลเผ่าพันธุ์ & อาชีพ */}
-        <div style={{ marginBottom: 16 }}>
-          <h2 className="font-display" style={{ color: blueprint.color, fontSize: 'clamp(1.1rem, 4vw, 1.35rem)' }}>
-            {blueprint.name}
-          </h2>
-          <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 2 }}>
-            เผ่าพันธุ์: <strong style={{ color: 'var(--text-main)' }}>{blueprint.race.nameTh}</strong> · อาชีพ:{' '}
-            <strong style={{ color: 'var(--gold)' }}>{blueprint.className}</strong> ({blueprint.title})
-          </div>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
-            {blueprint.race.traits.map((t) => (
-              <span
-                key={t.id}
-                style={{
-                  fontSize: '0.74rem',
-                  padding: '5px 10px',
-                  borderRadius: 10,
-                  background: 'rgba(255,255,255,0.04)',
-                  border: `1px solid ${blueprint.color}44`,
-                  lineHeight: 1.35,
-                }}
-              >
-                ✦ <strong>{t.name}:</strong> <span style={{ color: 'var(--text-muted)' }}>{t.desc}</span>
-              </span>
-            ))}
+        {/* ส่วนหัวรูปตัวละคร & เผ่าพันธุ์ */}
+        <div style={{ display: 'flex', gap: 14, alignItems: 'flex-start', marginBottom: 16 }}>
+          <CharacterAvatar
+            src={blueprint.avatar}
+            icon={blueprint.icon}
+            alt={blueprint.nameTh}
+            palette={blueprint.palette}
+            size={66}
+            glow
+          />
+          <div style={{ flex: 1, minWidth: 0 }}>
+            <h2 className="font-display" style={{ color: blueprint.color, fontSize: 'clamp(1.1rem, 4vw, 1.35rem)' }}>
+              {blueprint.name}
+            </h2>
+            <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)', marginTop: 2 }}>
+              เผ่าพันธุ์: <strong style={{ color: 'var(--text-main)' }}>{blueprint.race.nameTh}</strong> · อาชีพ:{' '}
+              <strong style={{ color: 'var(--gold)' }}>{blueprint.className}</strong> ({blueprint.title})
+            </div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 8 }}>
+              {blueprint.race.traits.map((t) => (
+                <span
+                  key={t.id}
+                  style={{
+                    fontSize: '0.74rem',
+                    padding: '5px 10px',
+                    borderRadius: 10,
+                    background: 'rgba(255,255,255,0.04)',
+                    border: `1px solid ${blueprint.color}44`,
+                    lineHeight: 1.35,
+                  }}
+                >
+                  ✦ <strong>{t.name}:</strong> <span style={{ color: 'var(--text-muted)' }}>{t.desc}</span>
+                </span>
+              ))}
+            </div>
           </div>
         </div>
 

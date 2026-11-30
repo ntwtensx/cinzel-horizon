@@ -6,7 +6,9 @@ export const elrando = {
   className: 'Tempest Conduit',
   classArchetype: 'จอมเวทอัสนี (Sorcerer)',
   icon: '⚡',
-  color: '#38BDF8',
+  avatar: '/avatars/elrando.png',
+  color: '#FFD758',
+  palette: ['#FFD758', '#FFEDB9', '#FCE59A'],
   primaryStats: ['INT', 'CON'],
 
   race: {
@@ -31,10 +33,9 @@ export const elrando = {
     name: 'Tempest Charge',
     nameTh: 'ประจุอัสนี',
     max: 7,
-    color: '#38BDF8',
+    color: '#FFD758',
   },
 
-  // จัดแต้มแนะนำรวม 27 แต้มพอดี
   quickPreset: { STR: 8, DEX: 14, CON: 13, INT: 15, WIS: 10, CHA: 12 },
 
   skillRules: {
@@ -62,7 +63,7 @@ export const elrando = {
       roll: { casterStat: 'INT', contestedStat: null, effectDice: '1d10+INT', effectType: 'damage' },
       statusApplied: { id: 'conductive', label: 'นำไฟฟ้า', durationTurns: 1 },
       burstGain: 12,
-      vfxColor: '#38BDF8',
+      vfxColor: '#FFD758',
       desc: 'ยิงกระสุนแสงสายฟ้าใส่ศัตรูระยะ 6 ft ทำดาเมจ 1D10+INT แปะสถานะนำไฟฟ้า 1 เทิร์น และเก็บเกจ Burst +12%',
     },
     {
@@ -75,7 +76,7 @@ export const elrando = {
       targeting: { shape: 'chain', rangeFt: 6, chainRadiusFt: 2, maxTargets: 3, affects: 'enemies' },
       roll: { casterStat: 'INT', contestedStat: null, effectDice: '1d8+INT', effectType: 'damage' },
       flags: { synergyStatus: 'conductive', synergyAvs: true, synergyExtraTargets: 1 },
-      vfxColor: '#7DD3FC',
+      vfxColor: '#FCE59A',
       desc: 'ยิงสายฟ้าชิ่งได้สูงสุด 3 เป้าหมาย (ห่างกันไม่เกิน 2 ft) ทำดาเมจ 1D8+INT หากเป้าแรกติดนำไฟฟ้าจะได้ AVS และชิ่งเพิ่ม +1 เป้า',
     },
     {
@@ -89,7 +90,7 @@ export const elrando = {
       roll: { casterStat: 'INT', contestedStat: null, escapeStat: 'CON', effectDice: '1d4', effectType: 'debuff' },
       statusApplied: { id: 'shackled', label: 'อัสนีจองจำ (ห้ามเดิน + ช็อต 1D4)', lockMove: true, durationTurns: 2 },
       flags: { applyConductive: true },
-      vfxColor: '#FACC15',
+      vfxColor: '#FFD758',
       desc: 'ตรึงศัตรูด้วยโซ่สายฟ้านาน 2 เทิร์น ขยับไม่ได้และโดนช็อต 1D4 ทุกต้นเทิร์น พร้อมติดนำไฟฟ้า (สลัดหลุดด้วย 1D20+CON)',
     },
     {
@@ -102,7 +103,7 @@ export const elrando = {
       targeting: { shape: 'single', rangeFt: 6, affects: 'enemies' },
       roll: { casterStat: null, contestedStat: null, effectDice: '1d12+INT', effectType: 'damage' },
       flags: { autoHit: true, usableInOwnTurn: true, trigger: 'ON_ENEMY_ACT', detonateStatus: 'conductive', detonateBonusDice: '1d6' },
-      vfxColor: '#60A5FA',
+      vfxColor: '#FFEDB9',
       desc: 'ฟาดฟ้าผ่าลงหัวเป้าหมายทันทีแบบการันตีโดน (1D12+INT) ใช้สวนกลางเทิร์นศัตรูได้ หากติดนำไฟฟ้าอยู่จะระเบิดโบนัสเพิ่ม +1D6',
     },
     {
@@ -116,7 +117,7 @@ export const elrando = {
       roll: { casterStat: 'INT', contestedStat: 'DEX', effectDice: '2d12+INT', effectType: 'damage' },
       duration: { type: 'ground_zone', value: 2 },
       flags: { halfOnSave: true, detonateStatus: 'conductive', detonateBonusDice: '1d8', stunOnConductive: true },
-      vfxColor: '#0EA5E9',
+      vfxColor: '#FFD758',
       desc: 'เรียกพายุฟ้าผ่าถล่มรัศมี 2 ft ทำดาเมจ 2D12+INT (ต้าน DEX ลดครึ่ง) เป้าหมายที่ติดนำไฟฟ้าโดนเพิ่ม +1D8 และมึนงง พร้อมทิ้งพายุค้าง 2 เทิร์น',
     },
   ],

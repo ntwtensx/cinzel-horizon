@@ -6,7 +6,9 @@ export const nadia = {
   className: 'Sylvan Pactweaver',
   classArchetype: 'วาร์ล็อค (Warlock)',
   icon: '🌸',
-  color: '#6EE7B7',
+  avatar: '/avatars/nadia.png',
+  color: '#A4D0C1',
+  palette: ['#979ABA', '#F4DDA7', '#A4D0C1'],
   primaryStats: ['CHA', 'CON'],
 
   race: {
@@ -31,10 +33,9 @@ export const nadia = {
     name: 'Sylvan Pact',
     nameTh: 'พลังพงไพร',
     max: 6,
-    color: '#6EE7B7',
+    color: '#A4D0C1',
   },
 
-  // จัดแต้มแนะนำรวม 27 แต้มพอดี
   quickPreset: { STR: 8, DEX: 13, CON: 14, INT: 10, WIS: 12, CHA: 15 },
 
   skillRules: {
@@ -62,7 +63,7 @@ export const nadia = {
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d6+CHA', effectType: 'damage' },
       flags: { pullFt: 1 },
       burstGain: 15,
-      vfxColor: '#4ADE80',
+      vfxColor: '#A4D0C1',
       desc: 'ฟาดแส้เถาวัลย์หนามใส่ศัตรูในระยะ 3 ft ทำดาเมจ 1D6+CHA และดึงเข้าหาตัว 1 ft พร้อมเก็บเกจ Burst +15%',
     },
     {
@@ -74,7 +75,7 @@ export const nadia = {
       cost: { type: 'energy', amount: 1 },
       targeting: { shape: 'single', rangeFt: 6, affects: 'enemies' },
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d12+CHA', effectType: 'damage' },
-      vfxColor: '#22C55E',
+      vfxColor: '#A4D0C1',
       desc: 'ปลดปล่อยพลังเวทสีเขียวมรกตพุ่งทะลวงเป้าหมาย ทอย 1D20+CHA สร้างความเสียหาย 1D12+CHA',
     },
     {
@@ -88,7 +89,7 @@ export const nadia = {
       roll: { casterStat: 'CHA', contestedStat: null, escapeStat: 'STR', effectDice: null, effectType: 'debuff' },
       statusApplied: { id: 'ensnared', label: 'ถูกเถาวัลย์รัด (ห้ามเดิน)', lockMove: true },
       duration: { type: 'until_caster_next_turn' },
-      vfxColor: '#16A34A',
+      vfxColor: '#979ABA',
       desc: 'เสกรากไม้รัดกลุ่มศัตรูในพื้นที่ 3×3 (รัศมี 1 ft) ล็อกการเดินจนถึงเทิร์นหน้าของผู้ร่าย ศัตรูสลัดหลุดได้ด้วย 1D20+STR',
     },
     {
@@ -102,7 +103,7 @@ export const nadia = {
       roll: { casterStat: null, contestedStat: null, effectDice: '1d8', effectType: 'shield' },
       duration: { type: 'until_caster_next_turn' },
       flags: { autoSuccess: true, usableInOwnTurn: true, trigger: 'ON_ALLY_TARGETED', charges: 1, breakOnHit: true },
-      vfxColor: '#6EE7B7',
+      vfxColor: '#A4D0C1',
       desc: 'สร้างโล่พฤกษารอบตัว 3×3 (1 ft) ไม่ต้องทอยเช็ก ลดดาเมจ 1D8 จนถึงเทิร์นหน้า ใช้ได้ทั้งเทิร์นตัวเองหรือกดแทรก Reaction (รับดาเมจแล้วโล่จะแตก)',
     },
     {
@@ -115,7 +116,7 @@ export const nadia = {
       targeting: { shape: 'self_aura', radiusFt: 2, affects: 'allies' },
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d8', effectType: 'heal' },
       flags: { environmentalVfx: 'bloom' },
-      vfxColor: '#F472B6',
+      vfxColor: '#F4DDA7',
       desc: 'ทำให้พืชพรรณรอบตัว 2 ft ผลิบานสะพรั่ง ทอย 1D20+CHA เพื่อรักษาสิ่งมีชีวิตในรัศมี 1D8 HP',
     },
     {
@@ -129,7 +130,7 @@ export const nadia = {
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d6+CHA', effectType: 'domain' },
       duration: { type: 'ground_zone', value: 3 },
       flags: { zoneEnsnareEnemies: true, zoneHealAllies: '1d6' },
-      vfxColor: '#34D399',
+      vfxColor: '#F4DDA7',
       desc: 'ปลุกอาณาเขตมหาพฤกษาค้างบนกระดาน 3 เทิร์น ศัตรูในวงโดนรากไม้ตรึง ส่วนเพื่อนที่เริ่มเทิร์นในวงฟื้นฟู 1D6 HP',
     },
   ],

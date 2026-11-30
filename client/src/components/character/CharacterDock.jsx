@@ -2,10 +2,12 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { BookOpen, UserPlus, X, Swords, Sparkles, Shield, Dices } from 'lucide-react';
 import { ABILITY_META, SKILLS_18, STAT_KEYS } from '@shared/skillsAndStats.js';
+import { getCharacterBlueprint } from '@shared/characters/index.js';
 import { formatMod } from '@shared/gameRules.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
 import { useMapStore } from '../../store/useMapStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
+import CharacterAvatar from './CharacterAvatar.jsx';
 
 const CATEGORY_LABELS = {
   basic: { label: 'Basic', color: '#A5A8BC' },
@@ -23,7 +25,11 @@ export default function CharacterDock({ character }) {
 
   if (!character) return null;
 
-  const { blueprint, state, computed } = character;
+  // ผสานข้อมูลสดจาก shared/characters เพื่อให้สี 3 เฉดและรูปอัปเดตทันทีแม้เซสชันเดิมยังค้างอยู่
+  const liveBlueprint = getCharacterBlueprint(character.blueprint?.id) || character.blueprint;
+  const blueprint = { ...character.blueprint, ...liveBlueprint };
+  const { state, computed } = character;
+
   const liveToken = tokens.find(
     (t) => t.characterId === blueprint.id || t.name === blueprint.nameTh
   );
@@ -66,7 +72,6 @@ export default function CharacterDock({ character }) {
     });
   };
 
-  // กดแตะที่ทักษะ 1 ใน 18 ข้อเพื่อทอย Skill Check โชว์ทั้งห้องทันที
   const handleRollSkill = (skill, mod) => {
     if (!room?.code) return;
     const signStr = mod >= 0 ? `+${mod}` : `${mod}`;
@@ -85,24 +90,21 @@ export default function CharacterDock({ character }) {
     <>
       <div
         className="glass-panel hud-interactive dock-card"
-        style={{ borderColor: `${blueprint.color}66` }}
+        style={{
+          borderColor: `${blueprint.color}77`,
+          background: `linear-gradient(120deg, ${(blueprint.palette?.[0] || blueprint.color)}22 0%, rgba(24, 27, 40, 0.9) 65%)`,
+        }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
-          <div
-            style={{
-              width: 40,
-              height: 40,
-              borderRadius: 11,
-              flexShrink: 0,
-              display: 'grid',
-              placeItems: 'center',
-              fontSize: '1.35rem',
-              border: `2px solid ${blueprint.color}`,
-              background: `${blueprint.color}18`,
-            }}
-          >
-            {blueprint.icon}
-          </div>
+          <CharacterAvatar
+            src={blueprint.avatar}
+            icon={blueprint.icon}
+            alt={blueprint.nameTh}
+            palette={blueprint.palette}
+            size={44}
+            dead={curHp <= 0}
+            glow={curHp > 0}
+          />
 
           <div style={{ minWidth: 0 }}>
             <div
@@ -163,14 +165,26 @@ export default function CharacterDock({ character }) {
               exit={{ opacity: 0, y: 28 }}
               transition={{ duration: 0.22 }}
               className="glass-panel hud-interactive sheet-drawer"
+              style={{ borderColor: `${blueprint.color}66` }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
-                <div style={{ minWidth: 0 }}>
-                  <div className="font-display" style={{ color: blueprint.color, fontWeight: 700, fontSize: '1rem' }}>
-                    {blueprint.icon} {blueprint.name}
-                  </div>
-                  <div style={{ fontSize: '0.77rem', color: 'var(--text-muted)' }}>
-                    {blueprint.className} · AC {computed.ac} · เดิน {computed.speedFt} ft · Burst {curBurst}%
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                  <CharacterAvatar
+                    src={blueprint.avatar}
+                    icon={blueprint.icon}
+                    alt={blueprint.nameTh}
+                    palette={blueprint.palette}
+                    size={48}
+                    dead={curHp <= 0}
+                    glow
+                  />
+                  <div style={{ minWidth: 0 }}>
+                    <div className="font-display" style={{ color: blueprint.color, fontWeight: 700, fontSize: '1rem' }}>
+                      {blueprint.name}
+                    </div>
+                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
+                      {blueprint.className} · AC {computed.ac} · เดิน {computed.speedFt} ft · Burst {curBurst}%
+                    </div>
                   </div>
                 </div>
                 <button className="btn-ghost" onClick={() => setSheetOpen(false)} style={{ padding: 7 }}>

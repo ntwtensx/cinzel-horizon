@@ -1,9 +1,38 @@
 import { motion } from 'framer-motion';
 import { Swords, SkipForward, FlagOff, ChevronRight } from 'lucide-react';
+import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
 import { useMapStore } from '../../store/useMapStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
+import CharacterAvatar from '../character/CharacterAvatar.jsx';
+
+function resolveVisual(entry) {
+  const bp =
+    (entry?.characterId && getCharacterBlueprint(entry.characterId)) ||
+    CHARACTER_LIST.find((c) => c.nameTh === entry?.name || c.name === entry?.name) ||
+    null;
+
+  if (bp) {
+    return {
+      avatar: bp.avatar,
+      color: bp.color,
+      palette: bp.palette,
+    };
+  }
+  if (entry?.role === 'monster') {
+    return {
+      avatar: '',
+      color: '#FB7185',
+      palette: ['#881337', '#FB7185', '#4C0519'],
+    };
+  }
+  return {
+    avatar: '',
+    color: entry?.color || '#F2C679',
+    palette: [entry?.color || '#F2C679', '#FFF3D1', '#3B3F58'],
+  };
+}
 
 export default function InitiativeBar({ isGM, myTokenId }) {
   const room = useRoomStore((s) => s.room);
@@ -18,6 +47,7 @@ export default function InitiativeBar({ isGM, myTokenId }) {
   if (phase !== 'active' || order.length === 0) return null;
 
   const currentEntry = order[turnIndex];
+  const currentVisual = resolveVisual(currentEntry);
   const isMyTurn = Boolean(myTokenId && currentEntry?.tokenId === myTokenId);
   const canAdvance = isGM || isMyTurn;
   const shouldPulseEndTurn = isMyTurn && Boolean(currentEntry?.actionUsed);
@@ -40,7 +70,7 @@ export default function InitiativeBar({ isGM, myTokenId }) {
         alignItems: 'center',
         gap: 8,
         maxWidth: '100%',
-        borderColor: `${currentEntry?.color || '#FACC15'}77`,
+        borderColor: `${currentVisual.color}88`,
       }}
     >
       <div
@@ -71,6 +101,7 @@ export default function InitiativeBar({ isGM, myTokenId }) {
         {rotatedQueue.map(({ entry, isCurrent, isNextRoundStart }, pos) => {
           const live = tokens.find((t) => t.id === entry.tokenId);
           const isDead = (live?.hp ?? 0) <= 0;
+          const visual = resolveVisual(entry);
 
           return (
             <div key={entry.tokenId} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0 }}>
@@ -105,21 +136,29 @@ export default function InitiativeBar({ isGM, myTokenId }) {
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
-                    gap: 7,
-                    padding: '5px 12px',
-                    borderRadius: 12,
+                    gap: 8,
+                    padding: '4px 11px 4px 5px',
+                    borderRadius: 999,
                     cursor: 'pointer',
                     fontFamily: 'var(--font-body)',
                     fontSize: '0.8rem',
                     fontWeight: 700,
                     color: '#FFFBEB',
-                    background: `linear-gradient(135deg, ${entry.color}42 0%, rgba(18, 20, 30, 0.92) 100%)`,
-                    border: `2px solid ${entry.color || '#FACC15'}`,
-                    boxShadow: `0 0 16px ${entry.color || '#FACC15'}66`,
+                    background: `linear-gradient(135deg, ${visual.palette[0]}66 0%, rgba(18, 20, 30, 0.92) 100%)`,
+                    border: `2px solid ${visual.color}`,
+                    boxShadow: `0 0 18px ${visual.color}66`,
                     opacity: isDead ? 0.45 : 1,
                   }}
                 >
-                  <span style={{ fontSize: '1rem' }}>{isDead ? '💀' : entry.icon}</span>
+                  <CharacterAvatar
+                    src={visual.avatar}
+                    icon={entry.icon}
+                    alt={entry.name}
+                    palette={visual.palette}
+                    size={30}
+                    dead={isDead}
+                    glow={!isDead}
+                  />
                   <span>{entry.name}</span>
                   <span
                     className="font-display"
@@ -128,7 +167,7 @@ export default function InitiativeBar({ isGM, myTokenId }) {
                       padding: '1px 6px',
                       borderRadius: 999,
                       background: 'rgba(0,0,0,0.45)',
-                      color: entry.color || '#FACC15',
+                      color: visual.color,
                     }}
                   >
                     {entry.total}
@@ -141,19 +180,22 @@ export default function InitiativeBar({ isGM, myTokenId }) {
                   onClick={() => selectToken(entry.tokenId)}
                   title={`${entry.name} (Initiative ${entry.total})${isDead ? ' — สิ้นชีพ' : ''}`}
                   style={{
-                    width: 34,
-                    height: 34,
-                    borderRadius: '50%',
-                    display: 'grid',
-                    placeItems: 'center',
+                    padding: 0,
+                    border: 'none',
+                    background: 'transparent',
                     cursor: 'pointer',
-                    fontSize: '0.96rem',
-                    background: 'rgba(12, 14, 22, 0.78)',
-                    border: `1.5px solid ${isDead ? '#475569' : `${entry.color}66`}`,
-                    opacity: isDead ? 0.35 : 0.88,
+                    borderRadius: '50%',
+                    opacity: isDead ? 0.35 : 0.92,
                   }}
                 >
-                  {isDead ? '💀' : entry.icon}
+                  <CharacterAvatar
+                    src={visual.avatar}
+                    icon={entry.icon}
+                    alt={entry.name}
+                    palette={visual.palette}
+                    size={34}
+                    dead={isDead}
+                  />
                 </motion.button>
               )}
             </div>

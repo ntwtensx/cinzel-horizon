@@ -6,7 +6,9 @@ export const maple = {
   className: 'Umbral Veilblade',
   classArchetype: 'นักลอบเร้น (Rogue)',
   icon: '🗡️',
-  color: '#C084FC',
+  avatar: '/avatars/maple.png',
+  color: '#90C4DA',
+  palette: ['#548CA6', '#CFF0FE', '#90C4DA'],
   primaryStats: ['DEX', 'WIS'],
 
   race: {
@@ -31,10 +33,9 @@ export const maple = {
     name: 'Shadow Focus',
     nameTh: 'สมาธิม่านเงา',
     max: 4,
-    color: '#C084FC',
+    color: '#90C4DA',
   },
 
-  // จัดแต้มแนะนำรวม 27 แต้มพอดี
   quickPreset: { STR: 8, DEX: 15, CON: 14, INT: 10, WIS: 13, CHA: 12 },
 
   skillRules: {
@@ -62,7 +63,7 @@ export const maple = {
       roll: { casterStat: 'DEX', contestedStat: null, effectDice: '1d8+DEX', effectType: 'damage' },
       flags: { movement: 'dash_to_target' },
       burstGain: 15,
-      vfxColor: '#C084FC',
+      vfxColor: '#90C4DA',
       desc: 'วิ่งพุ่งเข้าประชิดศัตรูในระยะ 4 ft แล้วฟันด้วยมีด 1D20+DEX สร้างความเสียหาย 1D8+DEX พร้อมเก็บเกจ Burst +15%',
     },
     {
@@ -75,7 +76,7 @@ export const maple = {
       targeting: { shape: 'single', rangeFt: 5, affects: 'enemies' },
       roll: { casterStat: 'DEX', contestedStat: null, effectDice: '1d20+DEX', effectType: 'damage' },
       flags: { stealth: true, allyFollowUp: true, copyAllyRoll: true, perceptionCounterRisk: true },
-      vfxColor: '#9333EA',
+      vfxColor: '#548CA6',
       desc: 'หายตัวแล้วผูกโจมตีประสานตามเพื่อน (อ้างอิงเต๋าเพื่อน ฟันตามทันที 1D20+DEX) หรือบุกเดี่ยวทอย 1D20+DEX แต่หากศัตรูทอยรับรู้จับได้จะโดนสวนกลับ',
     },
     {
@@ -88,7 +89,7 @@ export const maple = {
       targeting: { shape: 'self', rangeFt: 0, affects: 'self' },
       roll: { casterStat: 'DEX', contestedStat: 'ATTACK', effectDice: null, effectType: 'negate' },
       flags: { trigger: 'ON_MELEE_TARGETED', selfDisplaceFt: -1 },
-      vfxColor: '#A855F7',
+      vfxColor: '#90C4DA',
       desc: 'ใช้ได้ 3 ครั้งต่อไฟต์เมื่อโดนตีระยะประชิด ทอย 1D20+DEX ลบล้างค่าโจมตีศัตรูพร้อมกระโดดถอยหลัง 1 ft',
     },
     {
@@ -101,7 +102,7 @@ export const maple = {
       targeting: { shape: 'tile', rangeFt: 4, affects: 'self' },
       roll: { casterStat: null, contestedStat: null, effectDice: null, effectType: 'teleport' },
       flags: { trigger: 'ANYTIME', usableInOwnTurn: true, movement: 'teleport' },
-      vfxColor: '#E879F9',
+      vfxColor: '#CFF0FE',
       desc: 'วาร์ปไปยังช่องที่ต้องการในระยะ 4 ft ทันที ใช้ตอนไหนก็ได้ (รีเซ็ตเมื่อพักผ่อนระยะสั้น)',
     },
     {
@@ -114,7 +115,7 @@ export const maple = {
       targeting: { shape: 'self_aura', radiusFt: 2, affects: 'enemies' },
       roll: { casterStat: 'DEX', contestedStat: null, effectDice: '2d8+DEX', effectType: 'damage' },
       flags: { stealthAfterCast: true },
-      vfxColor: '#D8B4FE',
+      vfxColor: '#CFF0FE',
       desc: 'แยกเงาพุ่งฟันศัตรูทุกตัวในรัศมี 2 ft สร้างความเสียหาย 2D8+DEX แล้วเร้นกายเข้าสู่สถานะหายตัวทันที',
     },
   ],
