@@ -43,10 +43,33 @@ const tokenSchema = new mongoose.Schema(
     maxEnergy: { type: Number, default: 6 },
     burstGauge: { type: Number, default: 0 },
     shield: { type: Number, default: 0 },
-    shieldCharges: { type: Number, default: 0 }, // 1 = แตกเมื่อรับดาเมจ 1 ครั้ง (เช่น Sylvan Shield)
+    shieldCharges: { type: Number, default: 0 },
     statuses: { type: [activeStatusSchema], default: [] },
     usesRemaining: { type: mongoose.Schema.Types.Mixed, default: {} },
     ownerName: { type: String, default: '' },
+  },
+  { _id: false }
+);
+
+// พื้นอาณาเขตค้างบนกระดาน (เช่น มหาพฤกษาพิพากษา 3 เทิร์น / พายุอัสนี 2 เทิร์น)
+const groundZoneSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    abilityId: { type: String, default: '' },
+    name: { type: String, required: true },
+    icon: { type: String, default: '✦' },
+    color: { type: String, default: '#34D399' },
+    col: { type: Number, required: true },
+    row: { type: Number, required: true },
+    radiusFt: { type: Number, default: 2 },
+    casterTokenId: { type: String, default: '' },
+    casterRole: { type: String, default: 'hero' },
+    remainingTurns: { type: Number, default: 2 },
+    ensnareEnemies: { type: Boolean, default: false },
+    healAlliesDice: { type: String, default: '' },
+    damageEnemiesDice: { type: String, default: '' },
+    applyConductive: { type: Boolean, default: false },
+    dc: { type: Number, default: 13 },
   },
   { _id: false }
 );
@@ -63,6 +86,7 @@ const mapSceneSchema = new mongoose.Schema(
     cols: { type: Number, default: BOARD_CONFIG.DEFAULT_COLS },
     rows: { type: Number, default: BOARD_CONFIG.DEFAULT_ROWS },
     tokens: { type: [tokenSchema], default: [] },
+    zones: { type: [groundZoneSchema], default: [] },
   },
   { timestamps: true }
 );

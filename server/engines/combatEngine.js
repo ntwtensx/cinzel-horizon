@@ -1,6 +1,15 @@
 import crypto from 'node:crypto';
 import { getStatusMeta } from '../../shared/statusEffects.js';
-import { BOARD_CONFIG, getGridDistanceFt } from '../../shared/gameRules.js';
+import {
+  BOARD_CONFIG,
+  findDashAdjacentTile,
+  getGridDistanceFt,
+  isInsideBoard,
+  isTileOccupied,
+  isWithinRadiusFt,
+  stepAwayFromTile,
+  stepTowardTile,
+} from '../../shared/gameRules.js';
 import { rollD20, rollFormula } from './diceEngine.js';
 
 export function createLogEntry(payload) {
@@ -100,7 +109,6 @@ export function applyHealToToken(token, amount) {
   return token.hp - before;
 }
 
-// แก้บั๊ก durationTurns vs remainingTurns ให้อ่านตรงกันทุกไฟล์ตัวละคร
 export function addStatusToToken(token, statusPayload) {
   const meta = getStatusMeta(statusPayload.id);
   const turns = statusPayload.durationTurns ?? statusPayload.remainingTurns ?? 1;
@@ -127,15 +135,35 @@ export function addStatusToToken(token, statusPayload) {
   ];
 }
 
-// เลื่อนเทิร์น: ลดอายุสถานะตอนจบเทิร์นเก่า -> DoT ต้นเทิร์นใหม่พร้อม VFX -> ถ้าตายจาก DoT ข้ามคิวทันที
-export function advanceCombatTurn(combatDoc, tokens) {
+// ลดอายุพื้นอาณาเขตที่ผูกกับเจ้าของเทิร์นนี้ (ทำงานแม้เจ้าของเทิร์นจะตายไปแล้ว)
+function tickCasterZones(zones, casterTokenId, logs) {
+  if (!Array.isArray(zones) || zones.length === 0) return;
+  for (let i = zones.length - 1; i >= 0; i--) {
+    const z = zones[i];
+    if (z.casterTokenId !== casterTokenId) continue;
+    z.remainingTurns = (z.remainingTurns ?? 1) - 1;
+    if (z.remainingTurns <= 0) {
+      logs.push(
+        createLogEntry({
+          type: 'system',
+          title: `🌫️ อาณาเขต ${z.icon} ${z.name} สลายไปแล้ว`,
+          detail: 'ครบระยะเวลาของพื้นที่อาณาเขตบนกระดาน',
+        })
+      );
+      zones.splice(i, 1);
+    }
+  }
+}
+
+// เลื่อนเทิร์น: ลดอายุสถานะตอนจบเทิร์นเก่า -> ปลดอาณาเขตหมดอายุ -> เอฟเฟกต์อาณาเขต & DoT ต้นเทิร์นใหม่ + VFX
+export function advanceCombatTurn(combatDoc, tokens, zones = []) {
   const logs = [];
   const vfxEvents = [];
   if (!combatDoc.order || combatDoc.order.length === 0) {
     return { activeEntry: null, logs, vfxEvents };
   }
 
-  // 1. จบเทิร์นของคนก่อนหน้า: ลดระยะเวลาสถานะทั่วไป (หมดอายุเมื่อเหลือ 0)
+  // 1. จบเทิร์นของคนก่อนหน้า: ลดระยะเวลาสถานะทั่วไป
   const finishingEntry = combatDoc.order[combatDoc.turnIndex];
   if (finishingEntry) {
     const finishingToken = tokens.find((t) => t.id === finishingEntry.tokenId);
@@ -164,7 +192,7 @@ export function advanceCombatTurn(combatDoc, tokens) {
     }
   }
 
-  // 2. วนหาผู้เข้าศึกถัดไปที่ยังมีชีวิต (หากโดน DoT ต้นเทิร์นจนตายจะข้ามไปตัวถัดไปอัตโนมัติ)
+  // 2. วนหาผู้เข้าศึกถัดไปที่ยังมีชีวิต
   const totalSlots = combatDoc.order.length;
   let nextIndex = combatDoc.turnIndex;
   let activeEntry = null;
@@ -185,18 +213,102 @@ export function advanceCombatTurn(combatDoc, tokens) {
 
     const candidate = combatDoc.order[nextIndex];
     const candidateToken = tokens.find((t) => t.id === candidate.tokenId);
-    if (!candidateToken || (candidateToken.hp ?? 0) <= 0) continue;
 
-    // ปลดสถานะชนิด untilCasterNextTurn ที่ผูกกับเจ้าของเทิร์นใหม่นี้
+    // ปลดสถานะ untilCasterNextTurn และลดอายุพื้นอาณาเขตที่ผูกกับคิวนี้เสมอ
     for (const t of tokens) {
       if (!Array.isArray(t.statuses)) continue;
       t.statuses = t.statuses.filter(
         (st) => !(st.untilCasterNextTurn && st.sourceTokenId === candidate.tokenId)
       );
     }
+    tickCasterZones(zones, candidate.tokenId, logs);
 
-    // ทำงานของดาเมจต่อเนื่องต้นเทิร์น (DoT) พร้อมสร้าง VFX แสดงบนหัวโทเคน
-    if (Array.isArray(candidateToken.statuses) && candidateToken.statuses.length > 0) {
+    if (!candidateToken || (candidateToken.hp ?? 0) <= 0) continue;
+
+    // 3. ตรวจผลของพื้นอาณาเขตค้างบนแมพเมื่อผู้เข้าศึกเริ่มเทิร์นในวง
+    if (Array.isArray(zones) && zones.length > 0) {
+      for (const z of zones) {
+        if ((candidateToken.hp ?? 0) <= 0) break;
+        if (!isWithinRadiusFt(z.col, z.row, candidateToken.col, candidateToken.row, z.radiusFt)) {
+          continue;
+        }
+
+        const isAlly = candidateToken.role === z.casterRole;
+        if (isAlly && z.healAlliesDice) {
+          const healRoll = rollFormula(z.healAlliesDice);
+          const healed = applyHealToToken(candidateToken, healRoll.total);
+          if (healed > 0) {
+            logs.push(
+              createLogEntry({
+                type: 'cast',
+                actorName: candidateToken.name,
+                actorColor: z.color,
+                title: `${z.icon} อาณาเขต ${z.name} ฟื้นฟู +${healed} HP`,
+                detail: `ทอย ${healRoll.breakdown} (HP ${candidateToken.hp}/${candidateToken.maxHp})`,
+                total: healed,
+              })
+            );
+            vfxEvents.push({
+              id: crypto.randomUUID(),
+              casterId: candidateToken.id,
+              color: z.color,
+              casterRoll: { base: healRoll.total, mod: 0, total: healRoll.total, auto: true },
+              targets: [{ tokenId: candidateToken.id, text: `${z.icon} +${healed} HP`, color: '#6EE7B7', kind: 'heal' }],
+            });
+          }
+        } else if (!isAlly && candidateToken.role !== 'npc') {
+          if (z.damageEnemiesDice) {
+            const zDmg = rollFormula(z.damageEnemiesDice);
+            const dmgRes = applyDamageToToken(candidateToken, zDmg.total);
+            logs.push(
+              createLogEntry({
+                type: 'cast',
+                actorName: candidateToken.name,
+                actorColor: z.color,
+                title: `${z.icon} อาณาเขต ${z.name} ทำงาน -${dmgRes.finalDamage} HP`,
+                detail: `ทอย ${zDmg.breakdown} (เหลือ HP ${candidateToken.hp}/${candidateToken.maxHp})`,
+                total: dmgRes.finalDamage,
+              })
+            );
+            vfxEvents.push({
+              id: crypto.randomUUID(),
+              casterId: candidateToken.id,
+              color: z.color,
+              casterRoll: { base: zDmg.total, mod: 0, total: zDmg.total, auto: true },
+              targets: [{ tokenId: candidateToken.id, text: `${z.icon} -${dmgRes.finalDamage}`, color: '#FB7185', kind: 'damage' }],
+            });
+          }
+          if ((candidateToken.hp ?? 0) > 0 && z.ensnareEnemies) {
+            addStatusToToken(candidateToken, {
+              id: 'ensnared',
+              durationTurns: 1,
+              sourceTokenId: z.casterTokenId,
+              dc: z.dc || 14,
+              escapeStat: 'STR',
+            });
+            logs.push(
+              createLogEntry({
+                type: 'cast',
+                actorName: candidateToken.name,
+                actorColor: z.color,
+                title: `🌿 รากไม้อาณาเขตตรึง ${candidateToken.name}`,
+                detail: 'ห้ามเดิน 1 เทิร์น (สลัดหลุดด้วย 1D20+STR)',
+              })
+            );
+          }
+          if ((candidateToken.hp ?? 0) > 0 && z.applyConductive) {
+            addStatusToToken(candidateToken, {
+              id: 'conductive',
+              durationTurns: 1,
+              sourceTokenId: z.casterTokenId,
+            });
+          }
+        }
+      }
+    }
+
+    // 4. ดาเมจต่อเนื่องต้นเทิร์น (DoT) พร้อม VFX
+    if ((candidateToken.hp ?? 0) > 0 && Array.isArray(candidateToken.statuses)) {
       for (const st of candidateToken.statuses) {
         if (!st.dotDice || (candidateToken.hp ?? 0) <= 0) continue;
         const dot = rollFormula(st.dotDice);
@@ -217,41 +329,25 @@ export function advanceCombatTurn(combatDoc, tokens) {
           id: crypto.randomUUID(),
           casterId: candidateToken.id,
           color: st.color || '#FACC15',
-          casterRoll: {
-            base: dot.total,
-            mod: 0,
-            total: dot.total,
-            isNat20: false,
-            isNat1: false,
-            auto: true,
-          },
-          targets: [
-            {
-              tokenId: candidateToken.id,
-              text: `${st.icon} -${dmgRes.finalDamage}`,
-              color: '#FB7185',
-              kind: 'damage',
-            },
-          ],
+          casterRoll: { base: dot.total, mod: 0, total: dot.total, auto: true },
+          targets: [{ tokenId: candidateToken.id, text: `${st.icon} -${dmgRes.finalDamage}`, color: '#FB7185', kind: 'damage' }],
         });
       }
     }
 
-    // หากโดน DoT ช็อตจนตายคาที่ ให้ประกาศแล้วข้ามคิวไปตัวถัดไปทันที
     if ((candidateToken.hp ?? 0) <= 0) {
       logs.push(
         createLogEntry({
           type: 'system',
           actorName: candidateToken.name,
           actorColor: '#FB7185',
-          title: `💀 ${candidateToken.name} สิ้นชีพจากดาเมจต่อเนื่อง!`,
+          title: `💀 ${candidateToken.name} สิ้นชีพต้นเทิร์น!`,
           detail: 'ระบบข้ามเทิร์นไปยังผู้เข้าศึกคนถัดไปโดยอัตโนมัติ',
         })
       );
       continue;
     }
 
-    // รีเซ็ต Action Economy & Movement Pool ของเจ้าของเทิร์นใหม่ที่ยังมีชีวิต
     const fullSpeed = Number(
       candidateToken.speedFt || candidate.maxMovementFt || BOARD_CONFIG.DEFAULT_SPEED_FT
     );
@@ -278,99 +374,151 @@ export function advanceCombatTurn(combatDoc, tokens) {
   return { activeEntry, logs, vfxEvents };
 }
 
-// คำนวณการร่ายสกิล 4 หมวด: เช็กระยะ rangeFt + Mod จริงของเป้าหมาย + halfOnSave + domain
+// คำนวณการร่ายสกิล 4 หมวด: รองรับ targetTile (วาร์ป/AoE), พุ่งประชิด, ดึง/ผลัก 1 ft และสร้างพื้นอาณาเขต
 export function resolveAbilityCast({
   casterToken,
   allTokens,
   targetTokenId,
+  targetTile = null,
   ability,
   statModifiers = {},
   targetModifiersMap = {},
   rollMode = 'normal',
   ignoreRange = false,
+  cols = BOARD_CONFIG.DEFAULT_COLS,
+  rows = BOARD_CONFIG.DEFAULT_ROWS,
+  zones = [],
 }) {
   const targeting = ability.targeting || { shape: 'single', affects: 'enemies' };
   const primaryTarget = allTokens.find((t) => t.id === targetTokenId) || null;
-
-  if (!primaryTarget) {
-    return { error: 'กรุณาคลิกเลือกโทเคนบนกระดานก่อนใช้สกิล' };
-  }
-  if ((primaryTarget.hp ?? 0) <= 0) {
-    return { error: `${primaryTarget.name} สิ้นชีพไปแล้ว ไม่สามารถใช้สกิลใส่ได้` };
-  }
-
-  // 1. ตรวจสอบระยะทางของสกิล (rangeFt) สำหรับท่าระบุเป้าหมาย/วง AoE/สายฟ้าชิ่ง
-  const needsRangeCheck = ['single', 'circle', 'chain'].includes(targeting.shape);
-  if (!ignoreRange && needsRangeCheck && targeting.rangeFt > 0 && primaryTarget.id !== casterToken.id) {
-    const distFt = getGridDistanceFt(
-      casterToken.col,
-      casterToken.row,
-      primaryTarget.col,
-      primaryTarget.row
-    );
-    if (distFt > targeting.rangeFt) {
-      return {
-        error: `เป้าหมายอยู่ไกลเกินระยะสกิล! (ห่าง ${distFt} ft / ระยะสูงสุด ${targeting.rangeFt} ft)`,
-      };
-    }
-  }
-
-  // 2. คัดกรองเป้าหมายที่ยังมีชีวิตอยู่
   const livingTokens = allTokens.filter((t) => (t.hp ?? 0) > 0);
-  let targets = [];
+  const details = [];
+  const vfxTargets = [];
 
-  if (targeting.shape === 'self' || targeting.shape === 'tile') {
+  // ตรวจสอบช่องเป้าหมายและเงื่อนไขตามรูปทรงสกิล
+  let centerCol = casterToken.col;
+  let centerRow = casterToken.row;
+  let targets = [];
+  let pendingDashPos = null;
+
+  if (targeting.shape === 'tile') {
+    const destCol = Number(targetTile?.col);
+    const destRow = Number(targetTile?.row);
+    if (!isInsideBoard(destCol, destRow, cols, rows)) {
+      return { error: 'กรุณาคลิกเลือกช่องพื้นบนกระดานที่ต้องการวาร์ปไป' };
+    }
+    const distFt = getGridDistanceFt(casterToken.col, casterToken.row, destCol, destRow);
+    if (distFt === 0) {
+      return { error: 'กรุณาเลือกช่องอื่นที่ไม่ใช่ช่องที่ยืนอยู่' };
+    }
+    if (!ignoreRange && targeting.rangeFt > 0 && distFt > targeting.rangeFt) {
+      return { error: `ไกลเกินระยะวาร์ป! (ห่าง ${distFt} ft / ระยะสูงสุด ${targeting.rangeFt} ft)` };
+    }
+    if (isTileOccupied(allTokens, destCol, destRow, casterToken.id)) {
+      return { error: 'ช่องนั้นมีตัวละครอื่นยืนอยู่ ไม่สามารถวาร์ปทับได้' };
+    }
+    centerCol = destCol;
+    centerRow = destRow;
+    targets = [casterToken];
+  } else if (targeting.shape === 'self') {
     targets = [casterToken];
   } else if (targeting.shape === 'self_aura') {
     const r = targeting.radiusFt ?? 1;
     targets = livingTokens.filter((t) => {
-      const dist = getGridDistanceFt(casterToken.col, casterToken.row, t.col, t.row);
-      if (dist > r) return false;
+      if (!isWithinRadiusFt(casterToken.col, casterToken.row, t.col, t.row, r)) return false;
       if (targeting.affects === 'allies') return t.role === casterToken.role;
       if (targeting.affects === 'enemies') return t.role !== casterToken.role && t.role !== 'npc';
       return t.role !== 'npc';
     });
   } else if (targeting.shape === 'circle') {
+    if (targetTile && isInsideBoard(Number(targetTile.col), Number(targetTile.row), cols, rows)) {
+      centerCol = Number(targetTile.col);
+      centerRow = Number(targetTile.row);
+    } else if (primaryTarget && (primaryTarget.hp ?? 0) > 0) {
+      centerCol = primaryTarget.col;
+      centerRow = primaryTarget.row;
+    } else {
+      return { error: 'กรุณาคลิกเลือกช่องพื้นหรือเป้าหมายบนกระดานเพื่อวางพื้นที่ AoE' };
+    }
+
+    const distFt = getGridDistanceFt(casterToken.col, casterToken.row, centerCol, centerRow);
+    if (!ignoreRange && targeting.rangeFt > 0 && distFt > targeting.rangeFt) {
+      return { error: `จุดวาง AoE อยู่ไกลเกินระยะ! (ห่าง ${distFt} ft / ระยะสูงสุด ${targeting.rangeFt} ft)` };
+    }
+
     const r = targeting.radiusFt ?? 1;
     targets = livingTokens.filter((t) => {
-      const dist = getGridDistanceFt(primaryTarget.col, primaryTarget.row, t.col, t.row);
-      if (dist > r) return false;
+      if (!isWithinRadiusFt(centerCol, centerRow, t.col, t.row, r)) return false;
       if (targeting.affects === 'enemies') return t.role !== casterToken.role && t.role !== 'npc';
       if (targeting.affects === 'allies') return t.role === casterToken.role;
       return t.role !== 'npc';
     });
-  } else if (targeting.shape === 'chain') {
-    if (primaryTarget.role === casterToken.role) {
-      return { error: 'กรุณาเลือกเป้าหมายฝั่งศัตรูสำหรับท่าโจมตีนี้' };
-    }
-    const hasConductive = (primaryTarget.statuses || []).some((s) => s.id === 'conductive');
-    const maxTargets =
-      (targeting.maxTargets || 3) + (hasConductive ? ability.flags?.synergyExtraTargets || 0 : 0);
-    const chainR = targeting.chainRadiusFt ?? 2;
-    const nearby = livingTokens
-      .filter(
-        (t) =>
-          t.id !== primaryTarget.id &&
-          t.role !== casterToken.role &&
-          t.role !== 'npc' &&
-          getGridDistanceFt(primaryTarget.col, primaryTarget.row, t.col, t.row) <= chainR
-      )
-      .slice(0, maxTargets - 1);
-    targets = [primaryTarget, ...nearby];
   } else {
+    // single หรือ chain: ต้องคลิกโทเคนที่มีชีวิตและอยู่ในระยะ
+    if (!primaryTarget) {
+      return { error: 'กรุณาคลิกเลือกโทเคนบนกระดานก่อนใช้สกิล' };
+    }
+    if ((primaryTarget.hp ?? 0) <= 0) {
+      return { error: `${primaryTarget.name} สิ้นชีพไปแล้ว ไม่สามารถใช้สกิลใส่ได้` };
+    }
     if (targeting.affects === 'enemies' && primaryTarget.role === casterToken.role) {
       return { error: 'ท่านี้ใช้โจมตีศัตรูเท่านั้น กรุณาคลิกเลือกศัตรู' };
     }
-    targets = [primaryTarget];
+
+    const distFt = getGridDistanceFt(casterToken.col, casterToken.row, primaryTarget.col, primaryTarget.row);
+    if (!ignoreRange && targeting.rangeFt > 0 && primaryTarget.id !== casterToken.id && distFt > targeting.rangeFt) {
+      return { error: `เป้าหมายอยู่ไกลเกินระยะสกิล! (ห่าง ${distFt} ft / ระยะสูงสุด ${targeting.rangeFt} ft)` };
+    }
+
+    // เตรียมจุดพุ่งประชิดสำหรับ Razor Dash ก่อนหักต้นทุน
+    if (ability.flags?.movement === 'dash_to_target') {
+      const dashPos = findDashAdjacentTile(
+        casterToken.col,
+        casterToken.row,
+        primaryTarget.col,
+        primaryTarget.row,
+        cols,
+        rows,
+        allTokens,
+        casterToken.id
+      );
+      if (!dashPos) {
+        return { error: 'ไม่มีช่องว่างรอบเป้าหมายสำหรับพุ่งประชิด' };
+      }
+      pendingDashPos = dashPos;
+    }
+
+    centerCol = primaryTarget.col;
+    centerRow = primaryTarget.row;
+
+    if (targeting.shape === 'chain') {
+      const hasConductive = (primaryTarget.statuses || []).some((s) => s.id === 'conductive');
+      const maxTargets =
+        (targeting.maxTargets || 3) + (hasConductive ? ability.flags?.synergyExtraTargets || 0 : 0);
+      const chainR = targeting.chainRadiusFt ?? 2;
+      const nearby = livingTokens
+        .filter(
+          (t) =>
+            t.id !== primaryTarget.id &&
+            t.role !== casterToken.role &&
+            t.role !== 'npc' &&
+            getGridDistanceFt(primaryTarget.col, primaryTarget.row, t.col, t.row) <= chainR
+        )
+        .slice(0, maxTargets - 1);
+      targets = [primaryTarget, ...nearby];
+    } else {
+      targets = [primaryTarget];
+    }
   }
 
-  if (targets.length === 0) {
+  const spawnsGroundZone = ability.duration?.type === 'ground_zone';
+  if (targets.length === 0 && !spawnsGroundZone) {
     return {
       error: `ไม่มีเป้าหมายที่ยังมีชีวิตอยู่ในรัศมี ${targeting.radiusFt ?? 1} ft ของสกิลนี้`,
     };
   }
 
-  // 3. หักต้นทุน (หลังจากตรวจระยะและเป้าหมายผ่านแล้ว)
+  // หักต้นทุน (หลังตรวจสอบทุกเงื่อนไขผ่านหมดแล้ว)
   const cost = ability.cost || { type: 'free', amount: 0 };
   if (cost.type === 'energy') {
     if ((casterToken.energy ?? 0) < cost.amount) {
@@ -392,7 +540,24 @@ export function resolveAbilityCast({
     casterToken.usesRemaining = usesMap;
   }
 
-  // 4. ตรวจโหมดทอย AVS
+  // จัดการขยับตำแหน่งของผู้ร่ายก่อน/ทันที (Blink Step / Razor Dash)
+  if (targeting.shape === 'tile' && ability.flags?.movement === 'teleport') {
+    casterToken.col = centerCol;
+    casterToken.row = centerRow;
+    details.push(`✨ วาร์ปไปยังช่อง (${centerCol}, ${centerRow})`);
+    vfxTargets.push({
+      tokenId: casterToken.id,
+      text: '✨ BLINK!',
+      color: ability.vfxColor || '#CFF0FE',
+      kind: 'status',
+    });
+  } else if (pendingDashPos?.moved) {
+    casterToken.col = pendingDashPos.col;
+    casterToken.row = pendingDashPos.row;
+    details.push(`💨 พุ่งประชิดสู่ (${pendingDashPos.col}, ${pendingDashPos.row})`);
+  }
+
+  // ตรวจโหมดทอย AVS
   let effectiveMode = rollMode;
   const casterHasValor = (casterToken.statuses || []).some((s) => s.id === 'valor_avs');
   const primaryHasConductive = primaryTarget?.statuses?.some((s) => s.id === 'conductive');
@@ -410,21 +575,68 @@ export function resolveAbilityCast({
     attackRoll = rollD20({ mod, mode: effectiveMode });
   }
 
-  const details = [];
   if (attackRoll) {
     details.push(`ทอย ${attackRoll.breakdown}${effectiveMode === 'avs' ? ' (AVS)' : ''}`);
   } else if (ability.flags?.autoHit || ability.flags?.autoSuccess) {
     details.push('ทำงานทันที (Auto)');
   }
 
-  // 5. ประมวลผลใส่แต่ละเป้าหมาย
+  // ท่า Shadow Evasion (selfDisplaceFt < 0): กระโดดถอยหลัง 1 ft ออกจากศัตรูที่ใกล้ที่สุดหรือเป้าหมายที่เลือก
+  if (rollSpec.effectType === 'negate' && (ability.flags?.selfDisplaceFt || 0) < 0) {
+    const steps = Math.abs(ability.flags.selfDisplaceFt);
+    const threat =
+      (primaryTarget && primaryTarget.role !== casterToken.role ? primaryTarget : null) ||
+      livingTokens
+        .filter((t) => t.role !== casterToken.role && t.role !== 'npc')
+        .sort(
+          (a, b) =>
+            getGridDistanceFt(casterToken.col, casterToken.row, a.col, a.row) -
+            getGridDistanceFt(casterToken.col, casterToken.row, b.col, b.row)
+        )[0] ||
+      null;
+
+    if (threat) {
+      const back = stepAwayFromTile(
+        threat.col,
+        threat.row,
+        casterToken.col,
+        casterToken.row,
+        steps,
+        cols,
+        rows,
+        allTokens,
+        casterToken.id
+      );
+      if (back.moved) {
+        casterToken.col = back.col;
+        casterToken.row = back.row;
+        details.push(`💨 ถอยหลบ ${steps} ft สู่ (${back.col}, ${back.row})`);
+      }
+    }
+    vfxTargets.push({
+      tokenId: casterToken.id,
+      text: `EVADE ${attackRoll?.total ?? ''}!`,
+      color: ability.vfxColor || '#90C4DA',
+      kind: 'shield',
+    });
+  }
+
+  // ประมวลผลลัพธ์ใส่แต่ละเป้าหมาย
   let anyHit = false;
   let firstEffectRollTotal = null;
-  const vfxTargets = [];
 
   for (const target of targets) {
+    if (targeting.shape === 'tile' || rollSpec.effectType === 'negate') continue;
+
     const isEnemy = target.role !== casterToken.role;
-    const targetMods = targetModifiersMap[target.id] || { STR: 1, DEX: Number(target.dexMod || 0), CON: 1, INT: 0, WIS: 0, CHA: 0 };
+    const targetMods = targetModifiersMap[target.id] || {
+      STR: 1,
+      DEX: Number(target.dexMod || 0),
+      CON: 1,
+      INT: 0,
+      WIS: 0,
+      CHA: 0,
+    };
     let hit = true;
     let isHalfDamage = false;
 
@@ -435,7 +647,6 @@ export function resolveAbilityCast({
         const targetSaved = defRoll.total > attackRoll.total;
 
         if (ability.flags?.halfOnSave) {
-          // ต้านผ่านรับดาเมจครึ่งหนึ่ง แทนที่จะ MISS
           isHalfDamage = targetSaved;
           details.push(
             `${target.name} ต้าน ${rollSpec.contestedStat} ${defRoll.breakdown} → ${targetSaved ? 'ลดครึ่ง!' : 'โดนเต็ม!'}`
@@ -505,16 +716,36 @@ export function resolveAbilityCast({
         color: isHalfDamage ? '#FCA5A5' : attackRoll?.isNat20 ? '#FACC15' : '#FB7185',
         kind: attackRoll?.isNat20 && !isHalfDamage ? 'crit' : 'damage',
       });
+
+      // ดึงเป้าหมายเข้าหาตัว (Thorn Whip: pullFt = 1)
+      if ((ability.flags?.pullFt || 0) > 0 && (target.hp ?? 0) > 0) {
+        const pulled = stepTowardTile(
+          target.col,
+          target.row,
+          casterToken.col,
+          casterToken.row,
+          ability.flags.pullFt,
+          cols,
+          rows,
+          allTokens,
+          target.id
+        );
+        if (pulled.moved) {
+          target.col = pulled.col;
+          target.row = pulled.row;
+          details.push(`🌿 ดึง ${target.name} เข้ามา ${ability.flags.pullFt} ft`);
+          vfxTargets.push({ tokenId: target.id, text: 'PULL!', color: '#A4D0C1', kind: 'status' });
+        }
+      }
     } else if (effType === 'domain') {
-      // ท่า Burst อาณาเขตมหาพฤกษาของนาเดีย: ศัตรูโดนรากไม้ตรึง+ดาเมจ เพื่อนในวงฟื้น HP
       if (isEnemy) {
         const dmgRoll = rollFormula(rollSpec.effectDice || '1d6+CHA', statModifiers);
         if (firstEffectRollTotal === null) firstEffectRollTotal = dmgRoll.total;
         const dmgRes = applyDamageToToken(target, dmgRoll.total);
-        if (ability.flags?.zoneEnsnareEnemies) {
+        if (ability.flags?.zoneEnsnareEnemies && (target.hp ?? 0) > 0) {
           addStatusToToken(target, {
             id: 'ensnared',
-            durationTurns: 2,
+            durationTurns: 1,
             sourceTokenId: casterToken.id,
             dc: attackRoll?.total || 14,
             escapeStat: 'STR',
@@ -540,32 +771,49 @@ export function resolveAbilityCast({
           kind: 'heal',
         });
       }
-    } else if ((effType === 'heal' || effType === 'heal_and_push') && rollSpec.effectDice && !isEnemy) {
+    } else if (effType === 'heal_and_push') {
+      if (!isEnemy && rollSpec.effectDice) {
+        const healRoll = rollFormula(rollSpec.effectDice, statModifiers);
+        if (firstEffectRollTotal === null) firstEffectRollTotal = healRoll.total;
+        const healed = applyHealToToken(target, healRoll.total);
+        details.push(`${target.name} +${healed} HP`);
+        vfxTargets.push({ tokenId: target.id, text: `+${healed} HP`, color: '#6EE7B7', kind: 'heal' });
+      } else if (isEnemy && (ability.flags?.pushFt || 0) > 0) {
+        // Grand Finale: ผลักศัตรูรอบตัวถอยออกไป 1 ft
+        const pushed = stepAwayFromTile(
+          casterToken.col,
+          casterToken.row,
+          target.col,
+          target.row,
+          ability.flags.pushFt,
+          cols,
+          rows,
+          allTokens,
+          target.id
+        );
+        if (pushed.moved) {
+          target.col = pushed.col;
+          target.row = pushed.row;
+          details.push(`💨 ผลัก ${target.name} ถอย ${ability.flags.pushFt} ft`);
+          vfxTargets.push({ tokenId: target.id, text: 'PUSH!', color: '#ECC35A', kind: 'status' });
+        }
+      }
+    } else if (effType === 'heal' && rollSpec.effectDice && !isEnemy) {
       const healRoll = rollFormula(rollSpec.effectDice, statModifiers);
       if (firstEffectRollTotal === null) firstEffectRollTotal = healRoll.total;
       const healed = applyHealToToken(target, healRoll.total);
       details.push(`${target.name} +${healed} HP`);
-      vfxTargets.push({
-        tokenId: target.id,
-        text: `+${healed} HP`,
-        color: '#6EE7B7',
-        kind: 'heal',
-      });
+      vfxTargets.push({ tokenId: target.id, text: `+${healed} HP`, color: '#6EE7B7', kind: 'heal' });
     } else if (effType === 'shield' && rollSpec.effectDice && !isEnemy) {
       const shRoll = rollFormula(rollSpec.effectDice, statModifiers);
       if (firstEffectRollTotal === null) firstEffectRollTotal = shRoll.total;
       target.shield = Math.max(target.shield || 0, shRoll.total);
       target.shieldCharges = ability.flags?.charges || 0;
       details.push(`${target.name} ได้โล่ ${shRoll.total}`);
-      vfxTargets.push({
-        tokenId: target.id,
-        text: `🛡️ +${shRoll.total}`,
-        color: '#6EE7B7',
-        kind: 'shield',
-      });
+      vfxTargets.push({ tokenId: target.id, text: `🛡️ +${shRoll.total}`, color: '#6EE7B7', kind: 'shield' });
     }
 
-    if (ability.statusApplied && (isEnemy || ability.targeting?.affects !== 'enemies')) {
+    if (ability.statusApplied && (isEnemy || ability.targeting?.affects !== 'enemies') && (target.hp ?? 0) > 0) {
       addStatusToToken(target, {
         ...ability.statusApplied,
         sourceTokenId: casterToken.id,
@@ -584,14 +832,54 @@ export function resolveAbilityCast({
     if (ability.flags?.grantAvs && !isEnemy) {
       addStatusToToken(target, { id: 'valor_avs', durationTurns: 1, sourceTokenId: casterToken.id });
     }
-    if (ability.flags?.applyConductive && isEnemy) {
+    if (ability.flags?.applyConductive && isEnemy && (target.hp ?? 0) > 0) {
       addStatusToToken(target, { id: 'conductive', durationTurns: 2, sourceTokenId: casterToken.id });
     }
   }
 
+  // สร้างพื้นอาณาเขตค้างบนกระดาน (Wrath of the Ancient Tree / Cataclysmic Horizon)
+  if (spawnsGroundZone && Array.isArray(zones)) {
+    const isAncientTree = ability.id === 'wrath_of_the_ancient_tree' || rollSpec.effectType === 'domain';
+    const nextZone = {
+      id: crypto.randomUUID(),
+      abilityId: ability.id,
+      name: ability.nameTh,
+      icon: isAncientTree ? '🌳' : '🌩️',
+      color: ability.vfxColor || (isAncientTree ? '#A4D0C1' : '#FFD758'),
+      col: centerCol,
+      row: centerRow,
+      radiusFt: targeting.radiusFt ?? 2,
+      casterTokenId: casterToken.id,
+      casterRole: casterToken.role,
+      remainingTurns: ability.duration?.value || 2,
+      ensnareEnemies: Boolean(ability.flags?.zoneEnsnareEnemies),
+      healAlliesDice: ability.flags?.zoneHealAllies || '',
+      damageEnemiesDice: isAncientTree ? '' : '1d6',
+      applyConductive: !isAncientTree,
+      dc: attackRoll?.total || 14,
+    };
+
+    for (let i = zones.length - 1; i >= 0; i--) {
+      if (zones[i].casterTokenId === casterToken.id && zones[i].abilityId === ability.id) {
+        zones.splice(i, 1);
+      }
+    }
+    zones.push(nextZone);
+    details.push(
+      `${nextZone.icon} วางอาณาเขต ${nextZone.name} (${nextZone.remainingTurns} เทิร์น)`
+    );
+  }
+
+  // จัดการสถานะบรรเลงต่อเนื่อง (Channeling) และเร้นเงา (Stealth)
   if (ability.flags?.channeling) {
     addStatusToToken(casterToken, { id: 'channeling', durationTurns: 1, sourceTokenId: casterToken.id });
+  } else if (ability.category !== 'reaction') {
+    const hadChannel = (casterToken.statuses || []).some((s) => s.id === 'channeling');
+    if (hadChannel) {
+      casterToken.statuses = casterToken.statuses.filter((s) => s.id !== 'channeling');
+    }
   }
+
   if (ability.flags?.stealth || ability.flags?.stealthAfterCast) {
     addStatusToToken(casterToken, { id: 'stealth', durationTurns: 1, sourceTokenId: casterToken.id });
     details.push('🌑 เข้าสู่สถานะเร้นเงา');

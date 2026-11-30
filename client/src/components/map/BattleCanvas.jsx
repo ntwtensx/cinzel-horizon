@@ -16,6 +16,9 @@ import {
   BOARD_CONFIG,
   getGridDistanceFt,
   gridToCenterPx,
+  isInsideBoard,
+  isTileOccupied,
+  isWithinRadiusFt,
   snapToGrid,
 } from '@shared/gameRules.js';
 import { useAuthStore } from '../../store/useAuthStore.js';
@@ -33,6 +36,21 @@ function getTouchCenter(t1, t2) {
   return {
     x: (t1.clientX + t2.clientX) / 2,
     y: (t1.clientY + t2.clientY) / 2,
+  };
+}
+
+// คำนวณกรอบสี่เหลี่ยมครอบรัศมีแบบ Chebyshev (เช่น radiusFt = 1 -> 3x3, radiusFt = 2 -> 5x5)
+function getAreaBoxPx(centerCol, centerRow, radiusFt, cols, rows, tileSize, pad = 3) {
+  const minCol = Math.max(0, centerCol - radiusFt);
+  const maxCol = Math.min(cols - 1, centerCol + radiusFt);
+  const minRow = Math.max(0, centerRow - radiusFt);
+  const maxRow = Math.min(rows - 1, centerRow + radiusFt);
+
+  return {
+    x: minCol * tileSize + pad,
+    y: minRow * tileSize + pad,
+    width: (maxCol - minCol + 1) * tileSize - pad * 2,
+    height: (maxRow - minRow + 1) * tileSize - pad * 2,
   };
 }
 
@@ -292,6 +310,7 @@ export default function BattleCanvas({ stageRef }) {
 
   const map = useMapStore((s) => s.map);
   const tokens = useMapStore((s) => s.tokens);
+  const zones = useMapStore((s) => s.zones);
   const dragPreviews = useMapStore((s) => s.dragPreviews);
   const pings = useMapStore((s) => s.pings);
   const vfxList = useMapStore((s) => s.vfxList);
@@ -301,6 +320,11 @@ export default function BattleCanvas({ stageRef }) {
   const combatPhase = useCombatStore((s) => s.phase);
   const order = useCombatStore((s) => s.order);
   const turnIndex = useCombatStore((s) => s.turnIndex);
+  const targetingAbility = useCombatStore((s) => s.targetingAbility);
+  const hoverTile = useCombatStore((s) => s.hoverTile);
+  const setHoverTile = useCombatStore((s) => s.setHoverTile);
+  const clearTargeting = useCombatStore((s) => s.clearTargeting);
+
   const activeEntry = combatPhase === 'active' ? order[turnIndex] : null;
   const activeTurnTokenId = activeEntry?.tokenId || null;
 
@@ -317,6 +341,7 @@ export default function BattleCanvas({ stageRef }) {
   const initializedRef = useRef(false);
   const lastDistRef = useRef(0);
   const lastCenterRef = useRef(null);
+  const pointerDownRef = useRef(null);
 
   const tileSize = BOARD_CONFIG.TILE_SIZE;
   const cols = map?.cols || BOARD_CONFIG.DEFAULT_COLS;
@@ -365,6 +390,122 @@ export default function BattleCanvas({ stageRef }) {
     return lines;
   }, [cols, rows, tileSize, boardW, boardH]);
 
+  // คำนวณข้อมูลกรอบเล็งสกิลและไฮไลต์พื้นที่ AoE / ช่องวาร์ป Blink Step
+  const targetingVisual = useMemo(() => {
+    if (combatPhase !== 'active' || !targetingAbility) return null;
+    const caster = tokens.find((t) => t.id === targetingAbility.casterTokenId);
+    if (!caster) return null;
+
+    const ab = targetingAbility.ability;
+    const spec = ab.targeting || { shape: 'single', affects: 'enemies' };
+    const shape = spec.shape || 'single';
+    const rangeFt = spec.rangeFt ?? 0;
+    const radiusFt = spec.radiusFt ?? 1;
+    const accent = ab.vfxColor || caster.color || '#F2C679';
+
+    const selectedToken = tokens.find((t) => t.id === selectedTokenId) || null;
+    const livingTokens = tokens.filter((t) => (t.hp ?? 0) > 0);
+
+    // ช่องว่างที่วาร์ปลงได้สำหรับ Blink Step (shape === 'tile')
+    const validTiles = [];
+    if (shape === 'tile' && rangeFt > 0) {
+      const minC = Math.max(0, caster.col - rangeFt);
+      const maxC = Math.min(cols - 1, caster.col + rangeFt);
+      const minR = Math.max(0, caster.row - rangeFt);
+      const maxR = Math.min(rows - 1, caster.row + rangeFt);
+      for (let c = minC; c <= maxC; c++) {
+        for (let r = minR; r <= maxR; r++) {
+          if (c === caster.col && r === caster.row) continue;
+          if (!isTileOccupied(tokens, c, r, caster.id)) {
+            validTiles.push({ col: c, row: r });
+          }
+        }
+      }
+    }
+
+    // จุดศูนย์กลางของวง AoE สำหรับ circle (ยึดช่องที่ชี้เมาส์ หรือโทเคนที่เลือกอยู่)
+    let aoeCenter = null;
+    let aoeInRange = true;
+    if (shape === 'self_aura') {
+      aoeCenter = { col: caster.col, row: caster.row };
+    } else if (shape === 'circle') {
+      if (hoverTile && isInsideBoard(hoverTile.col, hoverTile.row, cols, rows)) {
+        aoeCenter = hoverTile;
+      } else if (selectedToken && (selectedToken.hp ?? 0) > 0) {
+        aoeCenter = { col: selectedToken.col, row: selectedToken.row };
+      }
+      if (aoeCenter && rangeFt > 0) {
+        aoeInRange = getGridDistanceFt(caster.col, caster.row, aoeCenter.col, aoeCenter.row) <= rangeFt;
+      }
+    }
+
+    // คัดโทเคนที่อยู่ในเป้าหมาย/รัศมีเพื่อวงไฮไลต์ชัดเจน
+    let highlightedTokens = [];
+    let chainOrigin = null;
+
+    if (shape === 'self_aura' && aoeCenter) {
+      highlightedTokens = livingTokens.filter((t) => {
+        if (!isWithinRadiusFt(aoeCenter.col, aoeCenter.row, t.col, t.row, radiusFt)) return false;
+        if (spec.affects === 'allies') return t.role === caster.role;
+        if (spec.affects === 'enemies') return t.role !== caster.role && t.role !== 'npc';
+        return t.role !== 'npc';
+      });
+    } else if (shape === 'circle' && aoeCenter && aoeInRange) {
+      highlightedTokens = livingTokens.filter((t) => {
+        if (!isWithinRadiusFt(aoeCenter.col, aoeCenter.row, t.col, t.row, radiusFt)) return false;
+        if (spec.affects === 'enemies') return t.role !== caster.role && t.role !== 'npc';
+        if (spec.affects === 'allies') return t.role === caster.role;
+        return t.role !== 'npc';
+      });
+    } else if (shape === 'single' || shape === 'chain') {
+      highlightedTokens = livingTokens.filter((t) => {
+        if (spec.affects === 'enemies' && (t.role === caster.role || t.role === 'npc')) return false;
+        if (spec.affects === 'allies' && t.role !== caster.role) return false;
+        if (rangeFt > 0 && getGridDistanceFt(caster.col, caster.row, t.col, t.row) > rangeFt) return false;
+        return true;
+      });
+
+      if (shape === 'chain') {
+        const hoveredEnemy = hoverTile
+          ? highlightedTokens.find((t) => t.col === hoverTile.col && t.row === hoverTile.row)
+          : null;
+        chainOrigin =
+          hoveredEnemy ||
+          highlightedTokens.find((t) => t.id === selectedTokenId) ||
+          null;
+      }
+    } else if (shape === 'self') {
+      highlightedTokens = [caster];
+    }
+
+    return {
+      caster,
+      ability: ab,
+      shape,
+      rangeFt,
+      radiusFt,
+      chainRadiusFt: spec.chainRadiusFt ?? 2,
+      accent,
+      validTiles,
+      aoeCenter,
+      aoeInRange,
+      highlightedTokens,
+      chainOrigin,
+    };
+  }, [combatPhase, targetingAbility, tokens, hoverTile, selectedTokenId, cols, rows]);
+
+  const getPointerTile = () => {
+    const stage = stageRef.current;
+    if (!stage) return null;
+    const pointer = stage.getPointerPosition();
+    if (!pointer) return null;
+    const transform = stage.getAbsoluteTransform().copy().invert();
+    const pos = transform.point(pointer);
+    if (pos.x < 0 || pos.x >= boardW || pos.y < 0 || pos.y >= boardH) return null;
+    const snapped = snapToGrid(pos.x, pos.y, tileSize);
+    return { col: snapped.col, row: snapped.row };
+  };
+
   const getRemainingMoveFt = (token) => {
     if (combatPhase === 'active' && activeEntry?.tokenId === token.id) {
       return Number(activeEntry.movementLeftFt ?? token.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT);
@@ -372,8 +513,10 @@ export default function BattleCanvas({ stageRef }) {
     return Number(token.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT);
   };
 
-  // บังคับกติกาเดินทั้งผู้เล่น และ GM ในฉากต่อสู้ (เว้นเปิดปุ่ม gmBypass)
   const canDragToken = (token) => {
+    // ระหว่างกำลังเล็งสกิล ปิดการลากโทเคนชั่วคราวเพื่อให้แตะเลือกเป้าได้แม่นยำ
+    if (targetingAbility) return false;
+
     const inCombatPhase = combatPhase === 'active' || combatPhase === 'rolling';
 
     if (isGM) {
@@ -400,6 +543,182 @@ export default function BattleCanvas({ stageRef }) {
     }
     if ((token.statuses || []).some((s) => s.lockMove)) return false;
     return true;
+  };
+
+  // จัดการคลิก/แตะบนโทเคน: ถ้ากำลังเล็งสกิลอยู่ให้ยิงสกิลใส่โทเคนหรือจุดนั้นทันที
+  const handleTokenSelect = (tokenId) => {
+    selectToken(tokenId);
+
+    if (!targetingAbility || !room?.code) return;
+    const caster = tokens.find((t) => t.id === targetingAbility.casterTokenId);
+    const clicked = tokens.find((t) => t.id === tokenId);
+    if (!caster || !clicked) return;
+
+    const ab = targetingAbility.ability;
+    const spec = ab.targeting || { shape: 'single', affects: 'enemies' };
+    const shape = spec.shape || 'single';
+    const rangeFt = spec.rangeFt ?? 0;
+
+    if (shape === 'tile') {
+      useRoomStore.getState().setError('ช่องนั้นมีตัวละครอื่นยืนอยู่ กรุณาแตะช่องพื้นว่างสีสว่างเพื่อวาร์ป');
+      return;
+    }
+
+    if (shape === 'circle') {
+      const dist = getGridDistanceFt(caster.col, caster.row, clicked.col, clicked.row);
+      if (rangeFt > 0 && dist > rangeFt) {
+        useRoomStore.getState().setError(`ไกลเกินระยะวาง AoE! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
+        return;
+      }
+      socketActions.castAbility({
+        roomCode: room.code,
+        casterTokenId: caster.id,
+        abilityId: ab.id,
+        targetTokenId: clicked.id,
+        targetTile: { col: clicked.col, row: clicked.row },
+        rollMode: targetingAbility.rollMode,
+      });
+      clearTargeting();
+      return;
+    }
+
+    if (shape === 'self_aura' || shape === 'self') {
+      socketActions.castAbility({
+        roomCode: room.code,
+        casterTokenId: caster.id,
+        abilityId: ab.id,
+        targetTokenId: clicked.id,
+        rollMode: targetingAbility.rollMode,
+      });
+      clearTargeting();
+      return;
+    }
+
+    // single หรือ chain
+    if ((clicked.hp ?? 0) <= 0) {
+      useRoomStore.getState().setError(`${clicked.name} สิ้นชีพไปแล้ว ห้ามใช้สกิลใส่`);
+      return;
+    }
+    if (spec.affects === 'enemies' && clicked.role === caster.role) {
+      useRoomStore.getState().setError('ท่านี้ใช้โจมตีศัตรูเท่านั้น กรุณาแตะเลือกศัตรู');
+      return;
+    }
+    const dist = getGridDistanceFt(caster.col, caster.row, clicked.col, clicked.row);
+    if (rangeFt > 0 && clicked.id !== caster.id && dist > rangeFt) {
+      useRoomStore.getState().setError(`เป้าหมายไกลเกินระยะ! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
+      return;
+    }
+
+    socketActions.castAbility({
+      roomCode: room.code,
+      casterTokenId: caster.id,
+      abilityId: ab.id,
+      targetTokenId: clicked.id,
+      rollMode: targetingAbility.rollMode,
+    });
+    clearTargeting();
+  };
+
+  // จัดการคลิก/แตะบนพื้นกระดาน: วาร์ป Blink Step, วางวง AoE ลงพื้น หรือยกเลิกเลือกโทเคน
+  const handleStageClickOrTap = (e) => {
+    if (e.target !== e.target.getStage()) return;
+
+    // ป้องกันการลั่นสกิลตอนผู้เล่นกำลังใช้นิ้วลากเลื่อนแผนที่
+    const pointer = stageRef.current?.getPointerPosition();
+    if (pointer && pointerDownRef.current) {
+      const moved = Math.hypot(
+        pointer.x - pointerDownRef.current.x,
+        pointer.y - pointerDownRef.current.y
+      );
+      if (moved > 8) return;
+    }
+
+    if (!targetingAbility || !room?.code) {
+      selectToken(null);
+      return;
+    }
+
+    const tile = getPointerTile();
+    if (!tile) {
+      clearTargeting();
+      return;
+    }
+
+    const caster = tokens.find((t) => t.id === targetingAbility.casterTokenId);
+    if (!caster) {
+      clearTargeting();
+      return;
+    }
+
+    const ab = targetingAbility.ability;
+    const spec = ab.targeting || { shape: 'single', affects: 'enemies' };
+    const shape = spec.shape || 'single';
+    const rangeFt = spec.rangeFt ?? 0;
+    const dist = getGridDistanceFt(caster.col, caster.row, tile.col, tile.row);
+
+    if (shape === 'tile') {
+      if (dist === 0) {
+        useRoomStore.getState().setError('กรุณาแตะช่องพื้นอื่นที่ไม่ใช่ช่องที่ยืนอยู่');
+        return;
+      }
+      if (rangeFt > 0 && dist > rangeFt) {
+        useRoomStore.getState().setError(`ไกลเกินระยะวาร์ป! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
+        return;
+      }
+      if (isTileOccupied(tokens, tile.col, tile.row, caster.id)) {
+        useRoomStore.getState().setError('ช่องนั้นมีตัวละครอื่นยืนอยู่ ไม่สามารถวาร์ปทับได้');
+        return;
+      }
+      socketActions.castAbility({
+        roomCode: room.code,
+        casterTokenId: caster.id,
+        abilityId: ab.id,
+        targetTokenId: caster.id,
+        targetTile: tile,
+        rollMode: targetingAbility.rollMode,
+      });
+      clearTargeting();
+      return;
+    }
+
+    if (shape === 'circle') {
+      if (rangeFt > 0 && dist > rangeFt) {
+        useRoomStore.getState().setError(`จุดวาง AoE ไกลเกินระยะ! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
+        return;
+      }
+      socketActions.castAbility({
+        roomCode: room.code,
+        casterTokenId: caster.id,
+        abilityId: ab.id,
+        targetTokenId: caster.id,
+        targetTile: tile,
+        rollMode: targetingAbility.rollMode,
+      });
+      clearTargeting();
+      return;
+    }
+
+    if (shape === 'self_aura' || shape === 'self') {
+      const r = shape === 'self' ? 0 : spec.radiusFt ?? 1;
+      if (dist <= r) {
+        socketActions.castAbility({
+          roomCode: room.code,
+          casterTokenId: caster.id,
+          abilityId: ab.id,
+          targetTokenId: caster.id,
+          rollMode: targetingAbility.rollMode,
+        });
+      }
+      clearTargeting();
+      return;
+    }
+
+    // single / chain แตะพื้นว่าง
+    if (rangeFt > 0 && dist > rangeFt) {
+      clearTargeting();
+    } else {
+      useRoomStore.getState().setError('กรุณาแตะที่ตัวศัตรูในกรอบระยะเพื่อร่ายสกิล');
+    }
   };
 
   const emitPingAtPointer = () => {
@@ -441,6 +760,12 @@ export default function BattleCanvas({ stageRef }) {
       x: pointer.x - mousePointTo.x * newScale,
       y: pointer.y - mousePointTo.y * newScale,
     });
+  };
+
+  const handleMouseMove = () => {
+    if (!targetingAbility) return;
+    const tile = getPointerTile();
+    setHoverTile(tile);
   };
 
   const handleTouchMove = (e) => {
@@ -567,27 +892,37 @@ export default function BattleCanvas({ stageRef }) {
       height={viewport.height}
       draggable
       onWheel={handleWheel}
+      onMouseMove={handleMouseMove}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
+      onMouseDown={() => {
+        const p = stageRef.current?.getPointerPosition();
+        pointerDownRef.current = p ? { x: p.x, y: p.y } : null;
+      }}
+      onTouchStart={(e) => {
+        if (e.evt.touches?.length === 1) {
+          const p = stageRef.current?.getPointerPosition();
+          pointerDownRef.current = p ? { x: p.x, y: p.y } : null;
+        }
+      }}
+      onClick={handleStageClickOrTap}
+      onTap={handleStageClickOrTap}
       onContextMenu={(e) => {
         e.evt.preventDefault();
-        emitPingAtPointer();
-      }}
-      onDblTap={(e) => {
-        if (e.target === e.target.getStage()) {
+        if (targetingAbility) {
+          clearTargeting();
+        } else {
           emitPingAtPointer();
         }
       }}
-      onMouseDown={(e) => {
-        if (e.target === e.target.getStage()) selectToken(null);
-      }}
-      onTouchStart={(e) => {
-        if (e.evt.touches?.length === 1 && e.target === e.target.getStage()) {
-          selectToken(null);
+      onDblTap={(e) => {
+        if (!targetingAbility && e.target === e.target.getStage()) {
+          emitPingAtPointer();
         }
       }}
-      style={{ cursor: 'grab' }}
+      style={{ cursor: targetingAbility ? 'crosshair' : 'grab' }}
     >
+      {/* เลเยอร์ 1: พื้นกระดาน, เส้นกริด, พื้นอาณาเขตค้างบนแมพ และกรอบเล็งระยะ/AoE */}
       <Layer listening={false}>
         <Rect
           x={0}
@@ -612,6 +947,196 @@ export default function BattleCanvas({ stageRef }) {
           />
         ))}
 
+        {/* พื้นอาณาเขตค้างบนกระดาน (Wrath of the Ancient Tree / Cataclysmic Horizon) */}
+        {zones.map((zone) => {
+          const box = getAreaBoxPx(zone.col, zone.row, zone.radiusFt ?? 2, cols, rows, tileSize, 4);
+          const center = gridToCenterPx(zone.col, zone.row, tileSize);
+          const color = zone.color || '#A4D0C1';
+          return (
+            <Group key={zone.id}>
+              <Rect
+                x={box.x}
+                y={box.y}
+                width={box.width}
+                height={box.height}
+                cornerRadius={12}
+                fill={`${color}22`}
+                stroke={color}
+                strokeWidth={2.2}
+                dash={[10, 6]}
+                shadowColor={color}
+                shadowBlur={18}
+                shadowOpacity={0.55}
+              />
+              <Circle
+                x={center.x}
+                y={center.y}
+                radius={tileSize * 0.45}
+                fill={`${color}26`}
+                stroke={`${color}88`}
+                strokeWidth={1.2}
+              />
+              <Text
+                x={box.x + 8}
+                y={box.y + 6}
+                text={`${zone.icon || '✦'} ${zone.name} (${zone.remainingTurns}T)`}
+                fontSize={11.5}
+                fontStyle="bold"
+                fontFamily="Noto Sans Thai"
+                fill="#FFFBEB"
+                stroke="#0A0C12"
+                strokeWidth={3}
+                fillAfterStrokeEnabled
+              />
+            </Group>
+          );
+        })}
+
+        {/* กรอบไฮไลต์ระยะสกิล, ช่องวาร์ป Blink Step และพื้นที่ AoE 3x3 / 5x5 */}
+        {targetingVisual && (
+          <Group>
+            {/* 1. กรอบระยะร่ายสูงสุด (rangeFt) สำหรับ single / chain / circle */}
+            {['single', 'chain', 'circle'].includes(targetingVisual.shape) &&
+              targetingVisual.rangeFt > 0 && (() => {
+                const rangeBox = getAreaBoxPx(
+                  targetingVisual.caster.col,
+                  targetingVisual.caster.row,
+                  targetingVisual.rangeFt,
+                  cols,
+                  rows,
+                  tileSize,
+                  2
+                );
+                return (
+                  <Rect
+                    x={rangeBox.x}
+                    y={rangeBox.y}
+                    width={rangeBox.width}
+                    height={rangeBox.height}
+                    cornerRadius={10}
+                    fill={`${targetingVisual.accent}12`}
+                    stroke={`${targetingVisual.accent}88`}
+                    strokeWidth={1.8}
+                    dash={[8, 5]}
+                  />
+                );
+              })()}
+
+            {/* 2. ช่องว่างที่วาร์ปลงได้สำหรับ Blink Step */}
+            {targetingVisual.shape === 'tile' &&
+              targetingVisual.validTiles.map((t) => {
+                const isHovered = hoverTile?.col === t.col && hoverTile?.row === t.row;
+                return (
+                  <Rect
+                    key={`warp-${t.col}-${t.row}`}
+                    x={t.col * tileSize + 3}
+                    y={t.row * tileSize + 3}
+                    width={tileSize - 6}
+                    height={tileSize - 6}
+                    cornerRadius={8}
+                    fill={isHovered ? `${targetingVisual.accent}52` : `${targetingVisual.accent}22`}
+                    stroke={isHovered ? '#FFFBEB' : `${targetingVisual.accent}99`}
+                    strokeWidth={isHovered ? 2.2 : 1.2}
+                  />
+                );
+              })}
+
+            {/* 3. พื้นที่ AoE (self_aura รอบตัว หรือ circle ที่ชี้เมาส์/เลือกเป้า) */}
+            {(targetingVisual.shape === 'self_aura' || targetingVisual.shape === 'circle') &&
+              targetingVisual.aoeCenter && (() => {
+                const aoeBox = getAreaBoxPx(
+                  targetingVisual.aoeCenter.col,
+                  targetingVisual.aoeCenter.row,
+                  targetingVisual.radiusFt,
+                  cols,
+                  rows,
+                  tileSize,
+                  3
+                );
+                const aoeColor = targetingVisual.aoeInRange ? targetingVisual.accent : '#FB7185';
+                const gridDim = targetingVisual.radiusFt * 2 + 1;
+                return (
+                  <Group>
+                    <Rect
+                      x={aoeBox.x}
+                      y={aoeBox.y}
+                      width={aoeBox.width}
+                      height={aoeBox.height}
+                      cornerRadius={10}
+                      fill={`${aoeColor}30`}
+                      stroke={aoeColor}
+                      strokeWidth={2.5}
+                      shadowColor={aoeColor}
+                      shadowBlur={16}
+                      shadowOpacity={0.75}
+                    />
+                    <Text
+                      x={aoeBox.x + 8}
+                      y={aoeBox.y + 6}
+                      text={
+                        targetingVisual.aoeInRange
+                          ? `พื้นที่ ${gridDim}×${gridDim} (รัศมี ${targetingVisual.radiusFt} ft)`
+                          : 'ไกลเกินระยะร่าย!'
+                      }
+                      fontSize={11}
+                      fontStyle="bold"
+                      fontFamily="Noto Sans Thai"
+                      fill="#FFFBEB"
+                      stroke="#0A0C12"
+                      strokeWidth={3}
+                      fillAfterStrokeEnabled
+                    />
+                  </Group>
+                );
+              })()}
+
+            {/* 4. รัศมีสายฟ้าชิ่ง (Forked Lightning) รอบศัตรูที่ชี้/เลือก */}
+            {targetingVisual.shape === 'chain' &&
+              targetingVisual.chainOrigin && (() => {
+                const chainBox = getAreaBoxPx(
+                  targetingVisual.chainOrigin.col,
+                  targetingVisual.chainOrigin.row,
+                  targetingVisual.chainRadiusFt,
+                  cols,
+                  rows,
+                  tileSize,
+                  4
+                );
+                return (
+                  <Rect
+                    x={chainBox.x}
+                    y={chainBox.y}
+                    width={chainBox.width}
+                    height={chainBox.height}
+                    cornerRadius={10}
+                    fill="rgba(255, 215, 88, 0.16)"
+                    stroke="#FFD758"
+                    strokeWidth={2}
+                    dash={[5, 4]}
+                  />
+                );
+              })()}
+
+            {/* 5. วงแสงไฮไลต์โทเคนที่จะโดนผลของสกิล */}
+            {targetingVisual.highlightedTokens.map((t) => {
+              const p = gridToCenterPx(t.col, t.row, tileSize);
+              return (
+                <Circle
+                  key={`hl-${t.id}`}
+                  x={p.x}
+                  y={p.y}
+                  radius={tileSize * 0.49}
+                  stroke={targetingVisual.accent}
+                  strokeWidth={2.5}
+                  dash={[6, 4]}
+                  shadowColor={targetingVisual.accent}
+                  shadowBlur={16}
+                />
+              );
+            })}
+          </Group>
+        )}
+
         {ruler && (
           <Rect
             x={ruler.targetCol * tileSize + 2}
@@ -626,6 +1151,7 @@ export default function BattleCanvas({ stageRef }) {
         )}
       </Layer>
 
+      {/* เลเยอร์ 2: โทเคนทั้งหมดบนกระดาน */}
       <Layer>
         {tokens.map((token) => (
           <TokenNode
@@ -638,13 +1164,14 @@ export default function BattleCanvas({ stageRef }) {
             canDrag={canDragToken(token)}
             cols={cols}
             rows={rows}
-            onSelect={selectToken}
+            onSelect={handleTokenSelect}
             onDragStep={handleDragStep}
             onDragFinish={handleDragFinish}
           />
         ))}
       </Layer>
 
+      {/* เลเยอร์ 3: ไม้บรรทัดระยะ, หมุดแสง Ping, ลูกเต๋าหมุนบนหัว และตัวเลขดาเมจ/MISS */}
       <Layer listening={false}>
         {ruler && ruler.distFt > 0 && (
           <Group>

@@ -3,24 +3,29 @@ import { create } from 'zustand';
 export const useMapStore = create((set) => ({
   map: null,
   tokens: [],
+  zones: [],
   dragPreviews: {},
   pings: [],
   vfxList: [],
-  positionSyncNonce: 0, // เพิ่มค่าทุกครั้งที่ยืนยัน/ดีดกลับตำแหน่ง เพื่อให้ Konva ซิงค์พิกัดใหม่เสมอ
+  positionSyncNonce: 0,
 
   setMap: (map) =>
     set((state) => ({
       map,
       tokens: map?.tokens || [],
+      zones: map?.zones || [],
       dragPreviews: {},
       positionSyncNonce: state.positionSyncNonce + 1,
     })),
 
-  setTokens: (tokens) =>
+  setTokens: (tokens, zones) =>
     set((state) => ({
       tokens: tokens || [],
+      zones: zones !== undefined ? zones || [] : state.zones,
       positionSyncNonce: state.positionSyncNonce + 1,
     })),
+
+  setZones: (zones) => set({ zones: zones || [] }),
 
   addToken: (token) =>
     set((state) => ({
@@ -74,6 +79,7 @@ export const useMapStore = create((set) => ({
     set({
       map: null,
       tokens: [],
+      zones: [],
       dragPreviews: {},
       pings: [],
       vfxList: [],

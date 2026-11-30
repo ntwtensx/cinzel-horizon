@@ -51,7 +51,6 @@ function resolveBlueprintForToken(token) {
   return null;
 }
 
-// ดึง Modifier จริงของทุกโทเคนบนกระดานใน 1 คำสั่ง DB เพื่อใช้ทั้งทอยโจมตีและทอยต้าน
 async function buildModifiersMapForTokens(tokens = []) {
   const heroIds = [...new Set(tokens.map((t) => resolveBlueprintForToken(t)?.id).filter(Boolean))];
   const states = heroIds.length
@@ -254,7 +253,9 @@ export function registerCombatSocket(io, socket) {
         return;
       }
 
+      map.zones = [];
       map.markModified('tokens');
+      map.markModified('zones');
       await map.save();
 
       const combat = await getOrCreateCombat(code);
@@ -277,7 +278,7 @@ export function registerCombatSocket(io, socket) {
       combat.markModified('logs');
       await combat.save();
 
-      io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens });
+      io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones });
       io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
     } catch (error) {
       console.error('COMBAT_START error:', error);
@@ -344,7 +345,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 5. จบฉากต่อสู้ (GM)
+  // 5. จบฉากต่อสู้ (GM) พร้อมล้างพื้นอาณาเขตทั้งหมด
   socket.on(SOCKET_EVENTS.COMBAT_END, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !socket.data.isGM) return;
@@ -356,7 +357,11 @@ export function registerCombatSocket(io, socket) {
         finalizeTimers.delete(code);
       }
 
-      const combat = await getOrCreateCombat(code);
+      const [combat, map] = await Promise.all([
+        getOrCreateCombat(code),
+        MapScene.findOne({ roomCode: code }),
+      ]);
+
       combat.phase = 'idle';
       combat.active = false;
       combat.order = [];
@@ -367,12 +372,20 @@ export function registerCombatSocket(io, socket) {
         createLogEntry({
           type: 'system',
           title: '🕊️ จบฉากการต่อสู้แล้ว',
-          detail: 'กลับสู่โหมดสำรวจอิสระ (ซ่อนแถบท่าต่อสู้แล้ว)',
+          detail: 'กลับสู่โหมดสำรวจอิสระและล้างพื้นอาณาเขตบนกระดานแล้ว',
         })
       );
       combat.markModified('order');
       combat.markModified('logs');
-      await combat.save();
+
+      if (map) {
+        map.zones = [];
+        map.markModified('zones');
+        await Promise.all([combat.save(), map.save()]);
+        io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: [] });
+      } else {
+        await combat.save();
+      }
 
       io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
     } catch (error) {
@@ -380,7 +393,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 6. เลื่อนเทิร์นถัดไป (พร้อมยิง VFX ของ DoT ต้นเทิร์นขึ้นบนหัวโทเคน)
+  // 6. เลื่อนเทิร์นถัดไป (พร้อมประมวลผลพื้นอาณาเขต + DoT + VFX)
   socket.on(SOCKET_EVENTS.COMBAT_NEXT_TURN, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || roomActionLocks.has(code)) return;
@@ -399,15 +412,17 @@ export function registerCombatSocket(io, socket) {
         return;
       }
 
-      const { logs, vfxEvents } = advanceCombatTurn(combat, map.tokens);
+      if (!Array.isArray(map.zones)) map.zones = [];
+      const { logs, vfxEvents } = advanceCombatTurn(combat, map.tokens, map.zones);
       appendLogs(combat, logs);
 
       map.markModified('tokens');
+      map.markModified('zones');
       combat.markModified('order');
       combat.markModified('logs');
       await Promise.all([map.save(), combat.save(), syncHeroStates(map.tokens)]);
 
-      io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens });
+      io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones });
       io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
       for (const vfx of vfxEvents || []) {
         io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, vfx);
@@ -419,7 +434,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 7. ร่ายท่าต่อสู้ 4 หมวด: บังคับกติกาทั้งผู้เล่นและมอนสเตอร์ฝั่ง GM (เว้นเปิดโหมด gmBypass)
+  // 7. ร่ายท่าต่อสู้ 4 หมวด (รองรับ targetTile สำหรับ Blink Step & AoE)
   socket.on(
     SOCKET_EVENTS.COMBAT_CAST,
     async ({
@@ -427,6 +442,7 @@ export function registerCombatSocket(io, socket) {
       casterTokenId,
       abilityId,
       targetTokenId,
+      targetTile = null,
       rollMode = 'normal',
       customAbility,
       gmBypass = false,
@@ -485,7 +501,6 @@ export function registerCombatSocket(io, socket) {
         const casterEntry = combat.order.find((o) => o.tokenId === casterToken.id);
         const isReactionAbility = ability.category === 'reaction';
 
-        // บังคับกติกา 5e ทั้งผู้เล่นและมอนสเตอร์ฝั่ง GM (GM ข้ามได้เมื่อเปิดปุ่ม Bypass)
         if (!bypass) {
           const actionLock = (casterToken.statuses || []).find((s) => s.lockAction);
           if (actionLock) {
@@ -524,16 +539,21 @@ export function registerCombatSocket(io, socket) {
 
         const modifiersMap = await buildModifiersMapForTokens(map.tokens);
         const statModifiers = modifiersMap[casterToken.id] || {};
+        if (!Array.isArray(map.zones)) map.zones = [];
 
         const result = resolveAbilityCast({
           casterToken,
           allTokens: map.tokens,
           targetTokenId,
+          targetTile,
           ability,
           statModifiers,
           targetModifiersMap: modifiersMap,
           rollMode,
           ignoreRange: bypass,
+          cols: map.cols || BOARD_CONFIG.DEFAULT_COLS,
+          rows: map.rows || BOARD_CONFIG.DEFAULT_ROWS,
+          zones: map.zones,
         });
 
         if (result.error) {
@@ -551,11 +571,12 @@ export function registerCombatSocket(io, socket) {
 
         appendLogs(combat, result.log);
         map.markModified('tokens');
+        map.markModified('zones');
         combat.markModified('order');
         combat.markModified('logs');
         await Promise.all([map.save(), combat.save(), syncHeroStates(map.tokens)]);
 
-        io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens });
+        io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones });
         io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
         if (result.vfx) {
           io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, result.vfx);
@@ -568,7 +589,7 @@ export function registerCombatSocket(io, socket) {
     }
   );
 
-  // 8. ทอยสลัดสถานะให้หลุด (ใช้ 1 Main Action ทั้งผู้เล่นและมอนสเตอร์ เว้น GM เปิด Bypass)
+  // 8. ทอยสลัดสถานะให้หลุด
   socket.on(
     SOCKET_EVENTS.COMBAT_ESCAPE_ROLL,
     async ({ roomCode, tokenId, statusId, gmBypass = false }) => {
@@ -644,7 +665,7 @@ export function registerCombatSocket(io, socket) {
         combat.markModified('logs');
         await Promise.all([map.save(), combat.save()]);
 
-        io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens });
+        io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones || [] });
         io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
         io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, {
           id: crypto.randomUUID(),
@@ -741,7 +762,7 @@ export function registerCombatSocket(io, socket) {
         combat.markModified('logs');
         await Promise.all([map.save(), combat.save(), syncHeroStates(map.tokens)]);
 
-        io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens });
+        io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones || [] });
         io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
       } catch (error) {
         console.error('COMBAT_GM_ADJUST error:', error);
@@ -801,7 +822,7 @@ export function registerCombatSocket(io, socket) {
       combat.markModified('logs');
       await Promise.all([map.save(), combat.save(), syncHeroStates(map.tokens)]);
 
-      io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens });
+      io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones || [] });
       io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
     } catch (error) {
       console.error('COMBAT_REST error:', error);

@@ -49,8 +49,8 @@ export function useSocketSync() {
       useMapStore.getState().addToken(token);
     };
 
-    const onTokenUpdate = ({ tokens }) => {
-      useMapStore.getState().setTokens(tokens);
+    const onTokenUpdate = ({ tokens, zones }) => {
+      useMapStore.getState().setTokens(tokens, zones);
     };
 
     const onTokenDelete = ({ tokenId }) => {
