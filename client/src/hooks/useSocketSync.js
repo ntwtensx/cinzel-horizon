@@ -88,12 +88,10 @@ export function useSocketSync() {
       if (nextKey && nextKey !== lastActiveTurnKey) {
         lastActiveTurnKey = nextKey;
 
-        // ปิดป๊อปอัป Reaction เก่าเมื่อเปลี่ยนไปถึงเทิร์นฝั่งฮีโร่
         if (activeEntry?.role === 'hero') {
           useCombatStore.getState().clearReactionPrompt();
         }
 
-        // เล่นเสียงกระดิ่งเตือนเฉพาะเมื่อวนมาถึงเทิร์นของตัวละครผู้เล่นคนนี้
         const session = useAuthStore.getState().session;
         const myCharId = session?.character?.blueprint?.id;
         if (session?.mode === 'player' && myCharId && activeEntry?.characterId === myCharId) {
@@ -133,25 +131,24 @@ export function useSocketSync() {
     const onCombatVfx = (vfx) => {
       useMapStore.getState().addVfx(vfx);
 
-      // ซิงค์เสียง SFX ให้ตรงจังหวะลูกเต๋าหมุน 520ms -> ปล่อยลำแสง/ปะทะ
       const hasRollSpin = Boolean(vfx?.casterRoll && !vfx.casterRoll.auto);
       if (hasRollSpin) {
         playSfx('dice');
       }
 
-      const impactDelay = hasRollSpin ? 520 : 0;
+      const impactDelay = hasRollSpin ? 180 : 0;
       if (vfx?.sfx && vfx.sfx !== 'dice') {
         setTimeout(() => playSfx(vfx.sfx), impactDelay);
       }
       if (vfx?.casterRoll?.isNat20) {
-        setTimeout(() => playSfx('nat20'), impactDelay + 90);
+        setTimeout(() => playSfx('nat20'), 540);
       } else if (vfx?.casterRoll?.isNat1) {
-        setTimeout(() => playSfx('nat1'), impactDelay + 90);
+        setTimeout(() => playSfx('nat1'), 540);
       }
 
       setTimeout(() => {
         useMapStore.getState().removeVfx(vfx.id);
-      }, 2400);
+      }, 2800);
     };
 
     const onReactionPrompt = (prompt) => {

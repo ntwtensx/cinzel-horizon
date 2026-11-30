@@ -27,6 +27,7 @@ import { useRoomStore } from '../../store/useRoomStore.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import TokenNode from './TokenNode.jsx';
+import SkillVfxLayer, { AnimatedGroundZones } from './SkillVfxLayer.jsx';
 
 function getTouchDistance(t1, t2) {
   return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
@@ -51,344 +52,6 @@ function getAreaBoxPx(centerCol, centerRow, radiusFt, cols, rows, tileSize, pad 
     width: (maxCol - minCol + 1) * tileSize - pad * 2,
     height: (maxRow - minRow + 1) * tileSize - pad * 2,
   };
-}
-
-// สร้างเส้นสายฟ้าซิกแซกจากจุด A ไป B
-function buildJaggedPoints(p1, p2, segments = 6, jitter = 14) {
-  const pts = [p1.x, p1.y];
-  const dx = p2.x - p1.x;
-  const dy = p2.y - p1.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const nx = -dy / len;
-  const ny = dx / len;
-
-  for (let i = 1; i < segments; i++) {
-    const t = i / segments;
-    const offset = (Math.random() - 0.5) * 2 * jitter;
-    pts.push(p1.x + dx * t + nx * offset, p1.y + dy * t + ny * offset);
-  }
-  pts.push(p2.x, p2.y);
-  return pts;
-}
-
-// สร้างเส้นโค้งแส้หนามสำหรับ Thorn Whip
-function buildWhipArcPoints(p1, p2) {
-  const mx = (p1.x + p2.x) / 2;
-  const my = (p1.y + p2.y) / 2;
-  const dx = p2.x - p1.x;
-  const dy = p2.y - p1.y;
-  const len = Math.hypot(dx, dy) || 1;
-  const bend = Math.min(46, len * 0.28);
-  const cx = mx + (-dy / len) * bend;
-  const cy = my + (dx / len) * bend;
-  return [p1.x, p1.y, cx, cy, p2.x, p2.y];
-}
-
-// เอนจินวาดลำแสงสกิล, สายฟ้าชิ่ง, แส้หนาม, คมมีด, คลื่นออร่า/Burst และรอยวาร์ปบนกระดาน
-function SkillBeamVfx({ vfx, tileSize }) {
-  const rootRef = useRef(null);
-  const ring1Ref = useRef(null);
-  const ring2Ref = useRef(null);
-  const orbRef = useRef(null);
-
-  const style = vfx?.style || 'none';
-  const color = vfx?.color || '#F2C679';
-  const delayMs = vfx?.casterRoll && !vfx.casterRoll.auto ? 500 : 0;
-
-  const geometry = useMemo(() => {
-    const origin = vfx.origin ? gridToCenterPx(vfx.origin.col, vfx.origin.row, tileSize) : null;
-    const dest = vfx.dest ? gridToCenterPx(vfx.dest.col, vfx.dest.row, tileSize) : origin;
-    const center = vfx.center ? gridToCenterPx(vfx.center.col, vfx.center.row, tileSize) : dest || origin;
-    const pathPts = (vfx.path || []).map((p) => gridToCenterPx(p.col, p.row, tileSize));
-
-    const lightningLines = [];
-    if (style === 'chain' && origin && pathPts.length > 0) {
-      let prev = origin;
-      for (const pt of pathPts) {
-        lightningLines.push(buildJaggedPoints(prev, pt, 6, 15));
-        prev = pt;
-      }
-    } else if (style === 'lightning' && origin) {
-      const destinations = pathPts.length > 0 ? pathPts : center ? [center] : [];
-      for (const pt of destinations) {
-        lightningLines.push(buildJaggedPoints(origin, pt, 7, 16));
-      }
-    } else if (style === 'storm_burst' && center) {
-      const boltTargets = pathPts.length > 0 ? pathPts : [center];
-      for (const pt of boltTargets) {
-        lightningLines.push(buildJaggedPoints({ x: pt.x + (Math.random() - 0.5) * 28, y: pt.y - 165 }, pt, 7, 16));
-      }
-    }
-
-    const whipPoints =
-      style === 'whip' && origin && (pathPts[0] || center)
-        ? buildWhipArcPoints(origin, pathPts[0] || center)
-        : null;
-
-    const beamEnd = pathPts[0] || center || origin;
-
-    return { origin, dest, center, pathPts, lightningLines, whipPoints, beamEnd };
-  }, [vfx, tileSize, style]);
-
-  useEffect(() => {
-    const root = rootRef.current;
-    if (!root || style === 'none') return;
-
-    root.opacity(0);
-    let anim = null;
-
-    const timer = setTimeout(() => {
-      if (!rootRef.current) return;
-      const layer = root.getLayer();
-      const totalMs = style === 'burst' || style === 'storm_burst' ? 920 : 680;
-      const targetRadius = Math.max(tileSize * 0.72, ((vfx.radiusFt ?? 1) + 0.45) * tileSize);
-
-      anim = new Konva.Animation((frame) => {
-        if (!frame) return;
-        const p = Math.min(1, frame.time / totalMs);
-
-        // เฟดเข้า-ออกนุ่มนวล (สายฟ้ากะพริบเล็กน้อย)
-        const flicker =
-          style === 'lightning' || style === 'chain' || style === 'storm_burst'
-            ? p < 0.45
-              ? 0.72 + Math.random() * 0.28
-              : 1 - (p - 0.45) / 0.55
-            : p < 0.2
-              ? p / 0.2
-              : 1 - (p - 0.2) / 0.8;
-        root.opacity(Math.max(0, Math.min(1, flicker)));
-
-        if (ring1Ref.current) {
-          ring1Ref.current.radius(12 + p * targetRadius);
-        }
-        if (ring2Ref.current) {
-          ring2Ref.current.radius(6 + Math.max(0, p - 0.14) * targetRadius * 1.12);
-        }
-        if (orbRef.current && geometry.origin && geometry.beamEnd) {
-          const travel = Math.min(1, p * 2.1);
-          orbRef.current.position({
-            x: geometry.origin.x + (geometry.beamEnd.x - geometry.origin.x) * travel,
-            y: geometry.origin.y + (geometry.beamEnd.y - geometry.origin.y) * travel,
-          });
-          orbRef.current.opacity(travel < 1 ? 1 : 0);
-        }
-
-        if (p >= 1) {
-          root.opacity(0);
-          anim.stop();
-        }
-      }, layer);
-
-      anim.start();
-    }, delayMs);
-
-    return () => {
-      clearTimeout(timer);
-      anim?.stop();
-    };
-  }, [style, delayMs, tileSize, vfx.radiusFt, geometry.origin, geometry.beamEnd]);
-
-  if (style === 'none') return null;
-
-  return (
-    <Group ref={rootRef} listening={false}>
-      {/* สายฟ้า / สายฟ้าชิ่ง / ฟ้าผ่าจากฟ้า */}
-      {geometry.lightningLines.map((pts, i) => (
-        <Group key={`bolt-${i}`}>
-          <Line
-            points={pts}
-            stroke={color}
-            strokeWidth={7}
-            lineCap="round"
-            lineJoin="round"
-            opacity={0.7}
-            shadowColor={color}
-            shadowBlur={22}
-          />
-          <Line
-            points={pts}
-            stroke="#FFFFFF"
-            strokeWidth={2.5}
-            lineCap="round"
-            lineJoin="round"
-          />
-        </Group>
-      ))}
-
-      {/* แส้หนามพฤกษา (Thorn Whip) */}
-      {geometry.whipPoints && (
-        <Group>
-          <Line
-            points={geometry.whipPoints}
-            tension={0.55}
-            stroke={color}
-            strokeWidth={6}
-            lineCap="round"
-            shadowColor={color}
-            shadowBlur={16}
-          />
-          <Line
-            points={geometry.whipPoints}
-            tension={0.55}
-            stroke="#ECFDF5"
-            strokeWidth={2}
-            dash={[8, 6]}
-            lineCap="round"
-          />
-        </Group>
-      )}
-
-      {/* ลำแสงเวทมนตร์เป้าหมายเดี่ยว (Vicious Chord / Nature's Wrath) */}
-      {style === 'beam' && geometry.origin && geometry.beamEnd && (
-        <Group>
-          <Line
-            points={[geometry.origin.x, geometry.origin.y, geometry.beamEnd.x, geometry.beamEnd.y]}
-            stroke={color}
-            strokeWidth={6}
-            lineCap="round"
-            opacity={0.75}
-            shadowColor={color}
-            shadowBlur={18}
-          />
-          <Line
-            points={[geometry.origin.x, geometry.origin.y, geometry.beamEnd.x, geometry.beamEnd.y]}
-            stroke="#FFFBEB"
-            strokeWidth={2}
-            lineCap="round"
-          />
-          <Circle
-            ref={orbRef}
-            x={geometry.origin.x}
-            y={geometry.origin.y}
-            radius={9}
-            fill="#FFFBEB"
-            stroke={color}
-            strokeWidth={3}
-            shadowColor={color}
-            shadowBlur={20}
-          />
-        </Group>
-      )}
-
-      {/* คมมีดฟัน X-Slash + เส้นพุ่งประชิด (Razor Dash / Vanish Strike / Monster Strike) */}
-      {style === 'slash' && (
-        <Group>
-          {geometry.origin &&
-            geometry.dest &&
-            (geometry.origin.x !== geometry.dest.x || geometry.origin.y !== geometry.dest.y) && (
-              <Line
-                points={[geometry.origin.x, geometry.origin.y, geometry.dest.x, geometry.dest.y]}
-                stroke={color}
-                strokeWidth={10}
-                opacity={0.45}
-                lineCap="round"
-                dash={[12, 8]}
-                shadowColor={color}
-                shadowBlur={18}
-              />
-            )}
-          {(geometry.pathPts.length > 0 ? geometry.pathPts : geometry.center ? [geometry.center] : []).map(
-            (pt, idx) => (
-              <Group key={`slash-${idx}`} x={pt.x} y={pt.y}>
-                <Line
-                  points={[-24, -22, 24, 22]}
-                  stroke={color}
-                  strokeWidth={6}
-                  lineCap="round"
-                  shadowColor={color}
-                  shadowBlur={16}
-                />
-                <Line points={[-22, -20, 22, 20]} stroke="#FFFFFF" strokeWidth={2.2} lineCap="round" />
-                <Line
-                  points={[24, -22, -24, 22]}
-                  stroke={color}
-                  strokeWidth={6}
-                  lineCap="round"
-                  shadowColor={color}
-                  shadowBlur={16}
-                />
-                <Line points={[22, -20, -22, 20]} stroke="#FFFFFF" strokeWidth={2.2} lineCap="round" />
-              </Group>
-            )
-          )}
-        </Group>
-      )}
-
-      {/* รอยวาร์ป Blink Step / ถอยหลบ Shadow Evasion */}
-      {style === 'teleport' && geometry.origin && geometry.dest && (
-        <Group>
-          <Line
-            points={[geometry.origin.x, geometry.origin.y, geometry.dest.x, geometry.dest.y]}
-            stroke={color}
-            strokeWidth={4}
-            dash={[8, 8]}
-            lineCap="round"
-            shadowColor={color}
-            shadowBlur={16}
-          />
-          <Circle
-            x={geometry.origin.x}
-            y={geometry.origin.y}
-            radius={26}
-            stroke={color}
-            strokeWidth={3}
-            dash={[6, 5]}
-          />
-          <Circle
-            ref={ring1Ref}
-            x={geometry.dest.x}
-            y={geometry.dest.y}
-            radius={14}
-            stroke="#FFFBEB"
-            strokeWidth={3.5}
-            shadowColor={color}
-            shadowBlur={24}
-          />
-        </Group>
-      )}
-
-      {/* คลื่นออร่า / ท่าไม้ตาย Burst 100% */}
-      {(style === 'aura' || style === 'burst' || style === 'storm_burst') && geometry.center && (
-        <Group x={geometry.center.x} y={geometry.center.y}>
-          <Circle
-            ref={ring1Ref}
-            radius={16}
-            fill={`${color}1E`}
-            stroke={color}
-            strokeWidth={style === 'aura' ? 3 : 5}
-            shadowColor={color}
-            shadowBlur={24}
-          />
-          {(style === 'burst' || style === 'storm_burst') && (
-            <Circle
-              ref={ring2Ref}
-              radius={10}
-              stroke="#FFFBEB"
-              strokeWidth={2.5}
-              dash={[10, 6]}
-              shadowColor={color}
-              shadowBlur={20}
-            />
-          )}
-        </Group>
-      )}
-
-      {/* วงกระแทกจุดปะทะของลำแสงเดี่ยว/สายฟ้าชิ่ง */}
-      {(style === 'lightning' || style === 'chain' || style === 'beam' || style === 'whip') &&
-        geometry.pathPts.map((pt, idx) => (
-          <Circle
-            key={`imp-${idx}`}
-            x={pt.x}
-            y={pt.y}
-            radius={24}
-            stroke={color}
-            strokeWidth={3}
-            shadowColor={color}
-            shadowBlur={18}
-          />
-        ))}
-    </Group>
-  );
 }
 
 function PingRipple({ ping }) {
@@ -1249,7 +912,7 @@ export default function BattleCanvas({ stageRef }) {
       }}
       style={{ cursor: targetingAbility ? 'crosshair' : 'grab' }}
     >
-      {/* เลเยอร์ 1: พื้นกระดาน, เส้นกริด, พื้นอาณาเขตค้างบนแมพ และกรอบเล็งระยะ/AoE */}
+      {/* เลเยอร์ 1: พื้นกระดาน, เส้นกริด, พื้นอาณาเขตมีแอนิเมชัน และกรอบเล็งระยะ/AoE */}
       <Layer listening={false}>
         <Rect
           x={0}
@@ -1274,49 +937,7 @@ export default function BattleCanvas({ stageRef }) {
           />
         ))}
 
-        {zones.map((zone) => {
-          const box = getAreaBoxPx(zone.col, zone.row, zone.radiusFt ?? 2, cols, rows, tileSize, 4);
-          const center = gridToCenterPx(zone.col, zone.row, tileSize);
-          const color = zone.color || '#A4D0C1';
-          return (
-            <Group key={zone.id}>
-              <Rect
-                x={box.x}
-                y={box.y}
-                width={box.width}
-                height={box.height}
-                cornerRadius={12}
-                fill={`${color}22`}
-                stroke={color}
-                strokeWidth={2.2}
-                dash={[10, 6]}
-                shadowColor={color}
-                shadowBlur={18}
-                shadowOpacity={0.55}
-              />
-              <Circle
-                x={center.x}
-                y={center.y}
-                radius={tileSize * 0.45}
-                fill={`${color}26`}
-                stroke={`${color}88`}
-                strokeWidth={1.2}
-              />
-              <Text
-                x={box.x + 8}
-                y={box.y + 6}
-                text={`${zone.icon || '✦'} ${zone.name} (${zone.remainingTurns}T)`}
-                fontSize={11.5}
-                fontStyle="bold"
-                fontFamily="Noto Sans Thai"
-                fill="#FFFBEB"
-                stroke="#0A0C12"
-                strokeWidth={3}
-                fillAfterStrokeEnabled
-              />
-            </Group>
-          );
-        })}
+        <AnimatedGroundZones zones={zones} cols={cols} rows={rows} tileSize={tileSize} />
 
         {targetingVisual && (
           <Group>
@@ -1491,7 +1112,7 @@ export default function BattleCanvas({ stageRef }) {
         ))}
       </Layer>
 
-      {/* เลเยอร์ 3: ไม้บรรทัด, หมุดแสง, ลำแสงสกิล VFX, ลูกเต๋าหมุนบนหัว และข้อความดาเมจ/MISS */}
+      {/* เลเยอร์ 3: ไม้บรรทัด, หมุดแสง, เอฟเฟกต์สายฟ้า/ดอกไม้/โน้ตดนตรี/คมมีด, ลูกเต๋า และดาเมจ */}
       <Layer listening={false}>
         {ruler && ruler.distFt > 0 && (
           <Group>
@@ -1531,10 +1152,7 @@ export default function BattleCanvas({ stageRef }) {
           <PingRipple key={ping.id} ping={ping} />
         ))}
 
-        {/* ลำแสงสกิล สายฟ้าชิ่ง แส้หนาม คมมีด คลื่นออร่า/Burst และรอยวาร์ป */}
-        {vfxList.map((vfx) => (
-          <SkillBeamVfx key={`beam-${vfx.id}`} vfx={vfx} tileSize={tileSize} />
-        ))}
+        <SkillVfxLayer vfxList={vfxList} tokens={tokens} tileSize={tileSize} />
 
         {vfxList.map((vfx) => {
           if (!vfx.casterId || !vfx.casterRoll) return null;
@@ -1565,7 +1183,7 @@ export default function BattleCanvas({ stageRef }) {
                 text={t.text}
                 color={t.color}
                 kind={t.kind}
-                delayMs={vfx.casterRoll && !vfx.casterRoll.auto ? 580 : 0}
+                delayMs={vfx.casterRoll && !vfx.casterRoll.auto ? 460 : 0}
               />
             );
           })
