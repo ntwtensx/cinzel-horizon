@@ -17,7 +17,7 @@ export const SOCKET_EVENTS = {
   DICE_ROLL: 'dice:roll',
   DICE_RESULT: 'dice:result',
 
-  // ระบบเทิร์นเบสต่อสู้, Initiative Rework & สกิล 4 หมวด
+  // ระบบเทิร์นเบสต่อสู้, Initiative Rework, สกิล 4 หมวด & ป๊อปอัป Reaction
   COMBAT_STATE: 'combat:state',
   COMBAT_START: 'combat:start',
   COMBAT_INIT_ROLL: 'combat:init_roll',
@@ -29,6 +29,7 @@ export const SOCKET_EVENTS = {
   COMBAT_GM_ADJUST: 'combat:gm_adjust',
   COMBAT_REST: 'combat:rest',
   COMBAT_VFX: 'combat:vfx',
+  COMBAT_REACTION_PROMPT: 'combat:reaction_prompt',
 
   CHAT_SEND: 'chat:send',
 };

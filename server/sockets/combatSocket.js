@@ -1,6 +1,6 @@
 import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
-import { BOARD_CONFIG } from '../../shared/gameRules.js';
+import { BOARD_CONFIG, getGridDistanceFt } from '../../shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '../../shared/characters/index.js';
 import { computeCharacterStats } from '../../shared/skillsAndStats.js';
 import { MapScene } from '../models/MapScene.js';
@@ -49,6 +49,96 @@ function resolveBlueprintForToken(token) {
     return byName;
   }
   return null;
+}
+
+// ตรวจหาฮีโร่ที่มีสิทธิ์และทรัพยากรพร้อมกดสวนกลับ Reaction แล้วส่งป๊อปอัปแจ้งเตือน
+function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, targetToken = null }) {
+  if (!combat || combat.phase !== 'active' || !actorToken || actorToken.role !== 'monster') {
+    return;
+  }
+
+  const candidates = [];
+
+  for (const token of map?.tokens || []) {
+    if (token.role !== 'hero' || (token.hp ?? 0) <= 0) continue;
+    if ((token.statuses || []).some((s) => s.lockAction)) continue;
+
+    const entry = combat.order?.find((o) => o.tokenId === token.id);
+    if (!entry || entry.reactionUsed) continue;
+
+    const bp = resolveBlueprintForToken(token);
+    if (!bp) continue;
+
+    const readyReactions = [];
+    for (const ab of bp.abilities || []) {
+      if (ab.category !== 'reaction') continue;
+
+      // ตรวจต้นทุนพลังงานหรือโควต้าคงเหลือ
+      const cost = ab.cost || { type: 'free', amount: 0 };
+      if (cost.type === 'energy' && (token.energy ?? 0) < cost.amount) continue;
+      if (cost.type === 'per_combat' || cost.type === 'short_rest') {
+        const left = token.usesRemaining?.[ab.id] ?? cost.amount;
+        if (left <= 0) continue;
+      }
+
+      // เช็กเงื่อนไขจังหวะกระตุ้นและระยะของแต่ละท่า
+      const trig = ab.flags?.trigger || 'ANYTIME';
+      if (trigger === 'ON_ENEMY_TURN' && trig === 'ON_MELEE_TARGETED') continue;
+      if (
+        trigger === 'ON_ENEMY_ATTACK' &&
+        trig === 'ON_MELEE_TARGETED' &&
+        targetToken &&
+        targetToken.id !== token.id
+      ) {
+        continue;
+      }
+
+      const shape = ab.targeting?.shape || 'single';
+      const rangeFt = ab.targeting?.rangeFt ?? 0;
+      if (shape === 'single' && rangeFt > 0) {
+        const dist = getGridDistanceFt(token.col, token.row, actorToken.col, actorToken.row);
+        if (dist > rangeFt) continue;
+      }
+
+      readyReactions.push({
+        id: ab.id,
+        nameTh: ab.nameTh,
+        tier: ab.tier,
+        shape,
+        vfxColor: ab.vfxColor || bp.color,
+        cost,
+        desc: ab.desc,
+      });
+    }
+
+    if (readyReactions.length > 0) {
+      candidates.push({
+        characterId: bp.id,
+        tokenId: token.id,
+        name: token.name,
+        abilities: readyReactions,
+      });
+    }
+  }
+
+  if (candidates.length === 0) return;
+
+  io.to(roomCode).emit(SOCKET_EVENTS.COMBAT_REACTION_PROMPT, {
+    id: crypto.randomUUID(),
+    trigger,
+    actorTokenId: actorToken.id,
+    actorName: actorToken.name,
+    actorIcon: actorToken.icon || '🐉',
+    actorColor: actorToken.color || '#FB7185',
+    targetTokenId: targetToken?.id || '',
+    targetName: targetToken?.name || '',
+    headline:
+      trigger === 'ON_ENEMY_ATTACK'
+        ? `${actorToken.icon} ${actorToken.name} กำลังจู่โจม${targetToken ? ` ${targetToken.name}` : ''}!`
+        : `${actorToken.icon} เข้าสู่เทิร์นของ ${actorToken.name} — จังหวะชิงลงมือ Reaction!`,
+    candidates,
+    durationMs: 9500,
+  });
 }
 
 async function buildModifiersMapForTokens(tokens = []) {
@@ -106,7 +196,10 @@ async function finalizeInitiativePhase(io, roomCode) {
     finalizeTimers.delete(roomCode);
   }
 
-  const combat = await CombatSession.findOne({ roomCode });
+  const [combat, map] = await Promise.all([
+    CombatSession.findOne({ roomCode }),
+    MapScene.findOne({ roomCode }).lean(),
+  ]);
   if (!combat || combat.phase !== 'rolling') return;
 
   for (const entry of combat.order) {
@@ -154,6 +247,15 @@ async function finalizeInitiativePhase(io, roomCode) {
   await combat.save();
 
   io.to(roomCode).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+
+  // หากมอนสเตอร์ได้เปิดเทิร์นแรก แจ้งเตือน Reaction ทันที
+  if (first?.role === 'monster' && map) {
+    const firstToken = map.tokens.find((t) => t.id === first.tokenId);
+    emitReactionPrompts(io, roomCode, combat, map, {
+      trigger: 'ON_ENEMY_TURN',
+      actorToken: firstToken,
+    });
+  }
 }
 
 export function registerCombatSocket(io, socket) {
@@ -202,6 +304,8 @@ export function registerCombatSocket(io, socket) {
             id: crypto.randomUUID(),
             casterId: casterToken.id,
             color,
+            style: 'none',
+            sfx: result.isNat20 ? 'nat20' : result.isNat1 ? 'nat1' : 'dice',
             casterRoll: {
               base: result.chosen ?? result.total,
               mod: result.mod ?? 0,
@@ -345,7 +449,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 5. จบฉากต่อสู้ (GM) พร้อมล้างพื้นอาณาเขตทั้งหมด
+  // 5. จบฉากต่อสู้ (GM)
   socket.on(SOCKET_EVENTS.COMBAT_END, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !socket.data.isGM) return;
@@ -393,7 +497,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 6. เลื่อนเทิร์นถัดไป (พร้อมประมวลผลพื้นอาณาเขต + DoT + VFX)
+  // 6. เลื่อนเทิร์นถัดไป + แจ้งเตือน Reaction เมื่อเข้าเทิร์นศัตรู
   socket.on(SOCKET_EVENTS.COMBAT_NEXT_TURN, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || roomActionLocks.has(code)) return;
@@ -413,7 +517,7 @@ export function registerCombatSocket(io, socket) {
       }
 
       if (!Array.isArray(map.zones)) map.zones = [];
-      const { logs, vfxEvents } = advanceCombatTurn(combat, map.tokens, map.zones);
+      const { activeEntry, logs, vfxEvents } = advanceCombatTurn(combat, map.tokens, map.zones);
       appendLogs(combat, logs);
 
       map.markModified('tokens');
@@ -427,6 +531,14 @@ export function registerCombatSocket(io, socket) {
       for (const vfx of vfxEvents || []) {
         io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, vfx);
       }
+
+      if (activeEntry?.role === 'monster') {
+        const actorToken = map.tokens.find((t) => t.id === activeEntry.tokenId);
+        emitReactionPrompts(io, code, combat, map, {
+          trigger: 'ON_ENEMY_TURN',
+          actorToken,
+        });
+      }
     } catch (error) {
       console.error('COMBAT_NEXT_TURN error:', error);
     } finally {
@@ -434,7 +546,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 7. ร่ายท่าต่อสู้ 4 หมวด (รองรับ targetTile สำหรับ Blink Step & AoE)
+  // 7. ร่ายท่าต่อสู้ 4 หมวด + ยิงป๊อปอัป Reaction เมื่อมอนสเตอร์สั่งโจมตี
   socket.on(
     SOCKET_EVENTS.COMBAT_CAST,
     async ({
@@ -581,6 +693,16 @@ export function registerCombatSocket(io, socket) {
         if (result.vfx) {
           io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, result.vfx);
         }
+
+        // เมื่อมอนสเตอร์ออกแอ็กชันโจมตี ส่งป๊อปอัปสวนกลับ Reaction ให้ฮีโร่ที่ยังพร้อม
+        if (casterToken.role === 'monster') {
+          const targetToken = map.tokens.find((t) => t.id === targetTokenId) || null;
+          emitReactionPrompts(io, code, combat, map, {
+            trigger: 'ON_ENEMY_ATTACK',
+            actorToken: casterToken,
+            targetToken,
+          });
+        }
       } catch (error) {
         console.error('COMBAT_CAST error:', error);
       } finally {
@@ -671,6 +793,10 @@ export function registerCombatSocket(io, socket) {
           id: crypto.randomUUID(),
           casterId: token.id,
           color: escaped ? '#6EE7B7' : '#FB7185',
+          style: 'aura',
+          sfx: escaped ? 'shield' : 'miss',
+          center: { col: token.col, row: token.row },
+          radiusFt: 0,
           casterRoll: {
             base: rolled.chosen,
             mod: rolled.mod,

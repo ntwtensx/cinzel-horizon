@@ -1,12 +1,16 @@
 import { useEffect } from 'react';
 import { SOCKET_EVENTS } from '@shared/socketEvents.js';
 import { socket } from '../services/socket.js';
+import { useAuthStore } from '../store/useAuthStore.js';
 import { useRoomStore } from '../store/useRoomStore.js';
 import { useMapStore } from '../store/useMapStore.js';
 import { useCombatStore } from '../store/useCombatStore.js';
+import { playSfx } from '../utils/sfxEngine.js';
 
 let spotlightTimer = null;
 let errorTimer = null;
+let reactionTimer = null;
+let lastActiveTurnKey = '';
 
 export function useSocketSync() {
   useEffect(() => {
@@ -22,6 +26,9 @@ export function useSocketSync() {
       useMapStore.getState().setMap(map);
       if (combat) {
         useCombatStore.getState().setCombatState(combat);
+        const cur = combat.order?.[combat.turnIndex];
+        lastActiveTurnKey =
+          combat.phase === 'active' && cur ? `${combat.round}:${cur.tokenId}` : '';
       }
     };
 
@@ -69,9 +76,39 @@ export function useSocketSync() {
 
     const onCombatState = (combat) => {
       useCombatStore.getState().setCombatState(combat);
+
+      if (combat?.phase !== 'active') {
+        lastActiveTurnKey = '';
+        return;
+      }
+
+      const activeEntry = combat.order?.[combat.turnIndex];
+      const nextKey = activeEntry ? `${combat.round}:${activeEntry.tokenId}` : '';
+
+      if (nextKey && nextKey !== lastActiveTurnKey) {
+        lastActiveTurnKey = nextKey;
+
+        // ปิดป๊อปอัป Reaction เก่าเมื่อเปลี่ยนไปถึงเทิร์นฝั่งฮีโร่
+        if (activeEntry?.role === 'hero') {
+          useCombatStore.getState().clearReactionPrompt();
+        }
+
+        // เล่นเสียงกระดิ่งเตือนเฉพาะเมื่อวนมาถึงเทิร์นของตัวละครผู้เล่นคนนี้
+        const session = useAuthStore.getState().session;
+        const myCharId = session?.character?.blueprint?.id;
+        if (session?.mode === 'player' && myCharId && activeEntry?.characterId === myCharId) {
+          playSfx('turn');
+        }
+      }
     };
 
     const onInitRollEvent = (payload) => {
+      playSfx('dice');
+      if (payload?.isNat20) {
+        setTimeout(() => playSfx('nat20'), 700);
+      } else if (payload?.isNat1) {
+        setTimeout(() => playSfx('nat1'), 700);
+      }
       useCombatStore.getState().setInitRollEvent({
         ...payload,
         receivedAt: Date.now(),
@@ -79,6 +116,13 @@ export function useSocketSync() {
     };
 
     const onDiceResult = (result) => {
+      playSfx('dice');
+      if (result?.isNat20) {
+        setTimeout(() => playSfx('nat20'), 280);
+      } else if (result?.isNat1) {
+        setTimeout(() => playSfx('nat1'), 280);
+      }
+
       useCombatStore.getState().setSpotlightRoll(result);
       clearTimeout(spotlightTimer);
       spotlightTimer = setTimeout(() => {
@@ -88,9 +132,50 @@ export function useSocketSync() {
 
     const onCombatVfx = (vfx) => {
       useMapStore.getState().addVfx(vfx);
+
+      // ซิงค์เสียง SFX ให้ตรงจังหวะลูกเต๋าหมุน 520ms -> ปล่อยลำแสง/ปะทะ
+      const hasRollSpin = Boolean(vfx?.casterRoll && !vfx.casterRoll.auto);
+      if (hasRollSpin) {
+        playSfx('dice');
+      }
+
+      const impactDelay = hasRollSpin ? 520 : 0;
+      if (vfx?.sfx && vfx.sfx !== 'dice') {
+        setTimeout(() => playSfx(vfx.sfx), impactDelay);
+      }
+      if (vfx?.casterRoll?.isNat20) {
+        setTimeout(() => playSfx('nat20'), impactDelay + 90);
+      } else if (vfx?.casterRoll?.isNat1) {
+        setTimeout(() => playSfx('nat1'), impactDelay + 90);
+      }
+
       setTimeout(() => {
         useMapStore.getState().removeVfx(vfx.id);
       }, 2400);
+    };
+
+    const onReactionPrompt = (prompt) => {
+      if (!prompt) return;
+      useCombatStore.getState().setReactionPrompt(prompt);
+
+      const session = useAuthStore.getState().session;
+      const myCharId = session?.character?.blueprint?.id;
+      const isCandidate =
+        session?.mode === 'player' &&
+        Boolean(myCharId) &&
+        (prompt.candidates || []).some((c) => c.characterId === myCharId);
+
+      if (isCandidate) {
+        playSfx('reaction');
+      }
+
+      clearTimeout(reactionTimer);
+      reactionTimer = setTimeout(() => {
+        const current = useCombatStore.getState().reactionPrompt;
+        if (current?.id === prompt.id) {
+          useCombatStore.getState().clearReactionPrompt();
+        }
+      }, prompt.durationMs || 9500);
     };
 
     socket.on('connect', onConnect);
@@ -108,6 +193,7 @@ export function useSocketSync() {
     socket.on(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
     socket.on(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
     socket.on(SOCKET_EVENTS.COMBAT_VFX, onCombatVfx);
+    socket.on(SOCKET_EVENTS.COMBAT_REACTION_PROMPT, onReactionPrompt);
 
     return () => {
       socket.off('connect', onConnect);
@@ -125,6 +211,7 @@ export function useSocketSync() {
       socket.off(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
       socket.off(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
       socket.off(SOCKET_EVENTS.COMBAT_VFX, onCombatVfx);
+      socket.off(SOCKET_EVENTS.COMBAT_REACTION_PROMPT, onReactionPrompt);
     };
   }, []);
 }

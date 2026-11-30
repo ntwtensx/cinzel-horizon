@@ -20,6 +20,8 @@ import {
   Footprints,
   Zap,
   Ban,
+  Volume2,
+  VolumeX,
 } from 'lucide-react';
 import { BOARD_CONFIG, getGridDistanceFt } from '@shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
@@ -28,12 +30,14 @@ import { useRoomStore } from './store/useRoomStore.js';
 import { useMapStore } from './store/useMapStore.js';
 import { useCombatStore } from './store/useCombatStore.js';
 import { useSocketSync, socketActions } from './hooks/useSocketSync.js';
+import { getSfxMuted, setSfxMuted, unlockAudio } from './utils/sfxEngine.js';
 import BattleCanvas from './components/map/BattleCanvas.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
 import CharacterAvatar from './components/character/CharacterAvatar.jsx';
 import InitiativeBar from './components/combat/InitiativeBar.jsx';
 import InitiativeRollModal from './components/combat/InitiativeRollModal.jsx';
+import ReactionPromptModal from './components/combat/ReactionPromptModal.jsx';
 import TurnEdgeGlow from './components/combat/TurnEdgeGlow.jsx';
 import DiceTray from './components/combat/DiceTray.jsx';
 import ActionHotbar from './components/combat/ActionHotbar.jsx';
@@ -85,6 +89,7 @@ export default function App() {
   const stageRef = useRef(null);
   const [copied, setCopied] = useState(false);
   const [playersOpen, setPlayersOpen] = useState(false);
+  const [muted, setMuted] = useState(() => getSfxMuted());
 
   const session = useAuthStore((s) => s.session);
   const logout = useAuthStore((s) => s.logout);
@@ -105,6 +110,17 @@ export default function App() {
   const combatRound = useCombatStore((s) => s.round);
   const combatOrder = useCombatStore((s) => s.order);
   const combatTurnIndex = useCombatStore((s) => s.turnIndex);
+
+  // ปลดล็อกระบบเสียง Web Audio API บนมือถือและเบราว์เซอร์เมื่อผู้ใช้แตะครั้งแรก
+  useEffect(() => {
+    const handleFirstInteract = () => unlockAudio();
+    window.addEventListener('pointerdown', handleFirstInteract, { once: true });
+    window.addEventListener('keydown', handleFirstInteract, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', handleFirstInteract);
+      window.removeEventListener('keydown', handleFirstInteract);
+    };
+  }, []);
 
   useEffect(() => {
     if (!session || !isConnected) return;
@@ -139,7 +155,6 @@ export default function App() {
   }
 
   const isGM = session.mode === 'gm';
-  // ผสานพิมพ์เขียวสดเพื่อให้ได้สี 3 เฉดและรูปใหม่ทันทีแม้เซสชันเดิมค้างใน sessionStorage
   const cachedBp = session.character?.blueprint || null;
   const freshBp = cachedBp?.id ? getCharacterBlueprint(cachedBp.id) : null;
   const myBlueprint = cachedBp ? { ...cachedBp, ...(freshBp || {}) } : null;
@@ -178,6 +193,12 @@ export default function App() {
     combatPhase === 'active' &&
     !selectedDead &&
     (gmBypass || (isSelectedTurn && !selectedActionUsed && !selectedActionLock));
+
+  const handleToggleMute = () => {
+    unlockAudio();
+    const next = setSfxMuted(!muted);
+    setMuted(next);
+  };
 
   const handleCopyCode = () => {
     navigator.clipboard?.writeText(room.code);
@@ -254,6 +275,14 @@ export default function App() {
           color={myBlueprint?.color || '#F2C679'}
           characterName={myBlueprint?.nameTh || ''}
           round={combatRound}
+        />
+      )}
+
+      {/* ป๊อปอัปสวนกลับ Reaction 1 คลิกสำหรับฝั่งผู้เล่น */}
+      {!isGM && (
+        <ReactionPromptModal
+          myCharacterId={myBlueprint?.id || ''}
+          myTokenId={myToken?.id || ''}
         />
       )}
 
@@ -388,6 +417,15 @@ export default function App() {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+                <button
+                  type="button"
+                  className="btn-ghost hud-icon-btn"
+                  onClick={handleToggleMute}
+                  title={muted ? 'เปิดเสียง SFX' : 'ปิดเสียง SFX'}
+                  style={{ color: muted ? 'var(--text-muted)' : 'var(--gold)' }}
+                >
+                  {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
+                </button>
                 <button className="btn-ghost hud-icon-btn" onClick={() => handleZoomBy(0.85)} title="ซูมออก">
                   <ZoomOut size={15} />
                 </button>
@@ -522,7 +560,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* แถบสถานะความพร้อมเดิน/โจมตีชัดเจนสำหรับ GM ระหว่างต่อสู้ */}
                 {isGM && combatPhase === 'active' && selectedToken.role !== 'npc' && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
                     {selectedDead ? (
@@ -603,7 +640,6 @@ export default function App() {
                   </div>
                 )}
 
-                {/* แถบสถานะบัฟ/ดีบัฟ + ปุ่มควบคุม GM */}
                 {(selectedToken.statuses?.length > 0 || isGM) && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
                     {(selectedToken.statuses || []).map((st) => (

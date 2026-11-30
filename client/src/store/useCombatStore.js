@@ -11,6 +11,7 @@ export const useCombatStore = create((set) => ({
   initRollEvent: null,
   targetingAbility: null, // { ability, casterTokenId, rollMode }
   hoverTile: null,        // { col, row }
+  reactionPrompt: null,   // { id, trigger, actorTokenId, headline, candidates, durationMs, receivedAt }
 
   setCombatState: (combat) => {
     if (!combat) return;
@@ -25,11 +26,19 @@ export const useCombatStore = create((set) => ({
       initRollEvent: derivedPhase === 'rolling' ? state.initRollEvent : null,
       targetingAbility: derivedPhase === 'active' ? state.targetingAbility : null,
       hoverTile: derivedPhase === 'active' ? state.hoverTile : null,
+      reactionPrompt: derivedPhase === 'active' ? state.reactionPrompt : null,
     }));
   },
 
   setSpotlightRoll: (roll) => set({ spotlightRoll: roll }),
   setInitRollEvent: (payload) => set({ initRollEvent: payload }),
+
+  setReactionPrompt: (prompt) =>
+    set({
+      reactionPrompt: prompt ? { ...prompt, receivedAt: Date.now() } : null,
+    }),
+
+  clearReactionPrompt: () => set({ reactionPrompt: null }),
 
   setTargetingAbility: (payload) =>
     set({
@@ -66,5 +75,6 @@ export const useCombatStore = create((set) => ({
       initRollEvent: null,
       targetingAbility: null,
       hoverTile: null,
+      reactionPrompt: null,
     }),
 }));
