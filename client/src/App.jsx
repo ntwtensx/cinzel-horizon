@@ -15,8 +15,13 @@ import {
   Swords,
   Tent,
   Unlock,
+  ShieldCheck,
+  ShieldOff,
+  Footprints,
+  Zap,
+  Ban,
 } from 'lucide-react';
-import { BOARD_CONFIG } from '@shared/gameRules.js';
+import { BOARD_CONFIG, getGridDistanceFt } from '@shared/gameRules.js';
 import { useAuthStore } from './store/useAuthStore.js';
 import { useRoomStore } from './store/useRoomStore.js';
 import { useMapStore } from './store/useMapStore.js';
@@ -46,7 +51,7 @@ const MONSTER_STRIKE = {
   targeting: { shape: 'single', rangeFt: 2, affects: 'enemies' },
   roll: { casterStat: 'STR', contestedStat: null, effectDice: '1d8+2', effectType: 'damage' },
   vfxColor: '#FB7185',
-  desc: 'มอนสเตอร์โจมตีเป้าหมายเดี่ยว 1D20+STR ดาเมจ 1D8+2',
+  desc: 'มอนสเตอร์โจมตีเป้าหมายเดี่ยวระยะ 2 ft ทอย 1D20+STR ดาเมจ 1D8+2',
 };
 
 export default function App() {
@@ -63,6 +68,8 @@ export default function App() {
   const room = useRoomStore((s) => s.room);
   const roomError = useRoomStore((s) => s.error);
   const players = useRoomStore((s) => s.players);
+  const gmBypass = useRoomStore((s) => s.gmBypass);
+  const toggleGmBypass = useRoomStore((s) => s.toggleGmBypass);
   const selectedTokenId = useRoomStore((s) => s.selectedTokenId);
   const selectToken = useRoomStore((s) => s.selectToken);
 
@@ -114,12 +121,31 @@ export default function App() {
     : null;
   const selectedToken = tokens.find((t) => t.id === selectedTokenId);
 
-  const isMyTurn =
-    combatPhase === 'active' &&
-    Boolean(myToken) &&
-    combatOrder[combatTurnIndex]?.tokenId === myToken.id;
-
+  const activeEntry = combatPhase === 'active' ? combatOrder[combatTurnIndex] : null;
+  const isMyTurn = Boolean(myToken && activeEntry?.tokenId === myToken.id);
   const livingHeroes = tokens.filter((t) => t.role === 'hero' && (t.hp ?? 0) > 0);
+
+  // วิเคราะห์สถานะการเดิน/โจมตีของโทเคนที่ถูกเลือก (ช่วยให้ GM มองเห็นทันทีว่ามอนสเตอร์ขยับหรือตีได้ไหม)
+  const selectedEntry = selectedToken
+    ? combatOrder.find((o) => o.tokenId === selectedToken.id)
+    : null;
+  const isSelectedTurn = Boolean(selectedToken && activeEntry?.tokenId === selectedToken.id);
+  const selectedDead = Boolean(selectedToken && (selectedToken.hp ?? 0) <= 0);
+  const selectedMoveLock = (selectedToken?.statuses || []).find((s) => s.lockMove) || null;
+  const selectedActionLock = (selectedToken?.statuses || []).find((s) => s.lockAction) || null;
+  const selectedMaxMove = Number(
+    selectedEntry?.maxMovementFt ?? selectedToken?.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT
+  );
+  const selectedMoveLeft = Number(selectedEntry?.movementLeftFt ?? selectedMaxMove);
+  const selectedActionUsed = Boolean(selectedEntry?.actionUsed);
+  const selectedEscapeStatuses = (selectedToken?.statuses || []).filter((s) => s.escapeStat);
+
+  const canGmAttackSelected =
+    Boolean(selectedToken) &&
+    selectedToken.role === 'monster' &&
+    combatPhase === 'active' &&
+    !selectedDead &&
+    (gmBypass || (isSelectedTurn && !selectedActionUsed && !selectedActionLock));
 
   const handleCopyCode = () => {
     navigator.clipboard?.writeText(room.code);
@@ -190,7 +216,6 @@ export default function App() {
     <div className="canvas-shell">
       <BattleCanvas stageRef={stageRef} />
 
-      {/* แสงสีประจำตัวฟุ้งขอบหน้าจอเมื่อถึงเทิร์นของผู้เล่น */}
       {!isGM && (
         <TurnEdgeGlow
           active={isMyTurn}
@@ -200,7 +225,6 @@ export default function App() {
         />
       )}
 
-      {/* Popup กดทอยเต๋า Initiative กลางหน้าจอเมื่อ GM กดเริ่มศึก */}
       <InitiativeRollModal isGM={isGM} myTokenId={myToken?.id} />
 
       <div className="hud-layer">
@@ -277,6 +301,31 @@ export default function App() {
                   </button>
                 )}
 
+                {/* ปุ่มสลับโหมดกติกาจริง / จัดฉาก Bypass สำหรับ GM */}
+                {isGM && (
+                  <button
+                    type="button"
+                    className="btn-ghost hud-icon-btn"
+                    onClick={toggleGmBypass}
+                    title={
+                      gmBypass
+                        ? 'กำลังเปิดโหมดจัดฉาก Bypass (ข้ามล็อกเทิร์น/ล็อกขา/ระยะโจมตี)'
+                        : 'กำลังใช้กติกาจริงบนมอนสเตอร์ (คลิกเพื่อสลับเป็นโหมดจัดฉาก Bypass)'
+                    }
+                    style={{
+                      borderColor: gmBypass ? '#FB923C' : 'rgba(110, 231, 183, 0.45)',
+                      background: gmBypass
+                        ? 'rgba(251, 146, 60, 0.2)'
+                        : 'rgba(110, 231, 183, 0.1)',
+                      color: gmBypass ? '#FDBA74' : '#6EE7B7',
+                      fontWeight: 700,
+                    }}
+                  >
+                    {gmBypass ? <ShieldOff size={14} /> : <ShieldCheck size={14} />}
+                    <span className="hide-mobile">{gmBypass ? 'Bypass' : 'กติกาจริง'}</span>
+                  </button>
+                )}
+
                 {isGM && (
                   <button
                     className="btn-ghost hud-icon-btn"
@@ -348,7 +397,7 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง: แถบสกิล (แสดงเฉพาะตอนต่อสู้) + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
+        {/* ส่วนล่าง: แถบสกิล + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {session.mode === 'player' && combatPhase === 'active' && (
             <ActionHotbar character={session.character} />
@@ -360,9 +409,16 @@ export default function App() {
             ) : (
               <div
                 className="glass-panel"
-                style={{ padding: '8px 12px', fontSize: '0.76rem', color: 'var(--gold)' }}
+                style={{
+                  padding: '8px 12px',
+                  fontSize: '0.76rem',
+                  color: gmBypass ? '#FDBA74' : 'var(--gold)',
+                  borderColor: gmBypass ? 'rgba(251, 146, 60, 0.55)' : undefined,
+                }}
               >
-                👑 โหมด GM · กด ⚔️ เพื่อเปิด Popup ทอย Initiative หรือแตะโทเคนเพื่อปรับค่า/สั่งมอนตี
+                {gmBypass
+                  ? '🔓 โหมดจัดฉาก Bypass: ข้ามล็อกเทิร์น/ล็อกขา/ระยะโจมตีชั่วคราว'
+                  : '👑 โหมด GM (กติกาจริง): มอนสเตอร์ติดล็อกขา/หมดระยะจะขยับไม่ได้ · แตะโทเคนเพื่อดูสถานะ'}
               </div>
             )}
 
@@ -374,18 +430,18 @@ export default function App() {
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 8,
+                  maxWidth: 'min(480px, 100%)',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
                     <span style={{ fontSize: '1.3rem', flexShrink: 0 }}>
-                      {(selectedToken.hp ?? 0) <= 0 ? '💀' : selectedToken.icon}
+                      {selectedDead ? '💀' : selectedToken.icon}
                     </span>
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 600, fontSize: '0.88rem', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                         {selectedToken.name}
                       </div>
-                      {/* ซ่อน AC จากผู้เล่นทั่วไป แสดงเฉพาะ GM */}
                       <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
                         HP {selectedToken.hp}/{selectedToken.maxHp}
                         {(selectedToken.shield || 0) > 0 && ` · 🛡️${selectedToken.shield}`}
@@ -420,6 +476,88 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* แถบสถานะความพร้อมเดิน/โจมตีชัดเจนสำหรับ GM ระหว่างต่อสู้ */}
+                {isGM && combatPhase === 'active' && selectedToken.role !== 'npc' && (
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
+                    {selectedDead ? (
+                      <span
+                        className="badge-pill"
+                        style={{ fontSize: '0.7rem', color: '#FDA4AF', borderColor: 'rgba(251,113,133,0.45)' }}
+                      >
+                        💀 สิ้นชีพแล้ว
+                      </span>
+                    ) : (
+                      <>
+                        {selectedMoveLock ? (
+                          <span
+                            className="badge-pill"
+                            style={{
+                              fontSize: '0.7rem',
+                              color: '#FACC15',
+                              borderColor: 'rgba(250,204,21,0.55)',
+                              background: 'rgba(250,204,21,0.14)',
+                              fontWeight: 700,
+                            }}
+                          >
+                            <Ban size={11} /> ห้ามเดิน ({selectedMoveLock.label})
+                          </span>
+                        ) : isSelectedTurn ? (
+                          <span
+                            className="badge-pill"
+                            style={{
+                              fontSize: '0.7rem',
+                              color: selectedMoveLeft > 0 ? '#6EE7B7' : '#FDA4AF',
+                              borderColor:
+                                selectedMoveLeft > 0
+                                  ? 'rgba(110,231,183,0.45)'
+                                  : 'rgba(251,113,133,0.45)',
+                              fontWeight: 700,
+                            }}
+                          >
+                            <Footprints size={11} /> เดินได้ {selectedMoveLeft}/{selectedMaxMove} ft
+                          </span>
+                        ) : (
+                          <span className="badge-pill" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                            ⏳ ยังไม่ถึงเทิร์น
+                          </span>
+                        )}
+
+                        {selectedActionLock ? (
+                          <span
+                            className="badge-pill"
+                            style={{
+                              fontSize: '0.7rem',
+                              color: '#FDA4AF',
+                              borderColor: 'rgba(251,113,133,0.55)',
+                              background: 'rgba(251,113,133,0.14)',
+                              fontWeight: 700,
+                            }}
+                          >
+                            <Ban size={11} /> ห้ามตี ({selectedActionLock.label})
+                          </span>
+                        ) : (
+                          isSelectedTurn && (
+                            <span
+                              className="badge-pill"
+                              style={{
+                                fontSize: '0.7rem',
+                                color: selectedActionUsed ? 'var(--text-muted)' : '#FACC15',
+                                borderColor: selectedActionUsed
+                                  ? 'var(--border-subtle)'
+                                  : 'rgba(250,204,21,0.5)',
+                                fontWeight: 700,
+                              }}
+                            >
+                              <Zap size={11} /> Action {selectedActionUsed ? '0/1' : '1/1'}
+                            </span>
+                          )
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
+                {/* แถบสถานะบัฟ/ดีบัฟ (พร้อมแสดงจำนวนเทิร์นคงเหลือ) + ปุ่มควบคุม GM */}
                 {(selectedToken.statuses?.length > 0 || isGM) && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
                     {(selectedToken.statuses || []).map((st) => (
@@ -429,24 +567,45 @@ export default function App() {
                         style={{ fontSize: '0.7rem', borderColor: `${st.color}66`, color: st.color }}
                       >
                         {st.icon} {st.label}
-                        {isGM && st.escapeStat && (
+                        {!st.untilCasterNextTurn && st.remainingTurns > 0 && ` (${st.remainingTurns}T)`}
+                      </span>
+                    ))}
+
+                    {isGM &&
+                      !selectedDead &&
+                      selectedEscapeStatuses.map((st) => {
+                        const escapeDisabled =
+                          !gmBypass &&
+                          combatPhase === 'active' &&
+                          (!isSelectedTurn || selectedActionUsed);
+                        return (
                           <button
+                            key={`esc-${st.id}`}
                             type="button"
+                            className="btn-gold"
+                            disabled={escapeDisabled}
                             onClick={() =>
                               socketActions.escapeStatus({
                                 roomCode: room.code,
                                 tokenId: selectedToken.id,
                                 statusId: st.id,
+                                gmBypass,
                               })
                             }
-                            style={{ background: 'none', border: 'none', color: '#FACC15', cursor: 'pointer', marginLeft: 3 }}
-                            title="ให้ตัวนี้ทอยสลัดหลุด"
+                            style={{
+                              padding: '4px 8px',
+                              fontSize: '0.72rem',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              opacity: escapeDisabled ? 0.45 : 1,
+                            }}
+                            title={`ทอย 1D20+${st.escapeStat} เพื่อสลัด ${st.label} (ใช้ 1 Action)`}
                           >
-                            <Unlock size={11} />
+                            <Unlock size={11} /> สลัด {st.icon} ({st.escapeStat})
                           </button>
-                        )}
-                      </span>
-                    ))}
+                        );
+                      })}
 
                     {isGM && (
                       <>
@@ -471,28 +630,48 @@ export default function App() {
                           +5 HP
                         </button>
 
-                        {/* GM เลือกฮีโร่ที่ยังมีชีวิตให้มอนสเตอร์ตัวนี้โจมตีในฉากต่อสู้ */}
                         {selectedToken.role === 'monster' &&
                           combatPhase === 'active' &&
-                          (selectedToken.hp ?? 0) > 0 &&
-                          livingHeroes.map((hero) => (
-                            <button
-                              key={hero.id}
-                              type="button"
-                              className="btn-gold"
-                              onClick={() =>
-                                socketActions.castAbility({
-                                  roomCode: room.code,
-                                  casterTokenId: selectedToken.id,
-                                  targetTokenId: hero.id,
-                                  customAbility: MONSTER_STRIKE,
-                                })
-                              }
-                              style={{ padding: '4px 8px', fontSize: '0.72rem' }}
-                            >
-                              ⚔️ ตี {hero.icon} {hero.name}
-                            </button>
-                          ))}
+                          !selectedDead &&
+                          livingHeroes.map((hero) => {
+                            const distFt = getGridDistanceFt(
+                              selectedToken.col,
+                              selectedToken.row,
+                              hero.col,
+                              hero.row
+                            );
+                            const outOfRange = !gmBypass && distFt > MONSTER_STRIKE.targeting.rangeFt;
+                            const disabled = !canGmAttackSelected || outOfRange;
+                            return (
+                              <button
+                                key={hero.id}
+                                type="button"
+                                className="btn-gold"
+                                disabled={disabled}
+                                onClick={() =>
+                                  socketActions.castAbility({
+                                    roomCode: room.code,
+                                    casterTokenId: selectedToken.id,
+                                    targetTokenId: hero.id,
+                                    customAbility: MONSTER_STRIKE,
+                                    gmBypass,
+                                  })
+                                }
+                                title={
+                                  outOfRange
+                                    ? `ไกลเกินระยะโจมตี (${distFt} ft / สูงสุด ${MONSTER_STRIKE.targeting.rangeFt} ft)`
+                                    : `สั่ง ${selectedToken.name} โจมตี ${hero.name} (ห่าง ${distFt} ft)`
+                                }
+                                style={{
+                                  padding: '4px 8px',
+                                  fontSize: '0.72rem',
+                                  opacity: disabled ? 0.38 : 1,
+                                }}
+                              >
+                                ⚔️ ตี {hero.icon} {hero.name} ({distFt}ft)
+                              </button>
+                            );
+                          })}
                       </>
                     )}
                   </div>

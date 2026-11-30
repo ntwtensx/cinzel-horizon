@@ -286,6 +286,7 @@ function VfxFloatText({ x, y, text, color, kind, delayMs = 0 }) {
 export default function BattleCanvas({ stageRef }) {
   const session = useAuthStore((s) => s.session);
   const room = useRoomStore((s) => s.room);
+  const gmBypass = useRoomStore((s) => s.gmBypass);
   const selectedTokenId = useRoomStore((s) => s.selectedTokenId);
   const selectToken = useRoomStore((s) => s.selectToken);
 
@@ -294,6 +295,7 @@ export default function BattleCanvas({ stageRef }) {
   const dragPreviews = useMapStore((s) => s.dragPreviews);
   const pings = useMapStore((s) => s.pings);
   const vfxList = useMapStore((s) => s.vfxList);
+  const positionSyncNonce = useMapStore((s) => s.positionSyncNonce);
   const commitTokenMove = useMapStore((s) => s.commitTokenMove);
 
   const combatPhase = useCombatStore((s) => s.phase);
@@ -363,7 +365,6 @@ export default function BattleCanvas({ stageRef }) {
     return lines;
   }, [cols, rows, tileSize, boardW, boardH]);
 
-  // ระยะเดินคงเหลือจริงของโทเคนในเทิร์นปัจจุบัน
   const getRemainingMoveFt = (token) => {
     if (combatPhase === 'active' && activeEntry?.tokenId === token.id) {
       return Number(activeEntry.movementLeftFt ?? token.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT);
@@ -371,9 +372,22 @@ export default function BattleCanvas({ stageRef }) {
     return Number(token.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT);
   };
 
-  // ล็อกการลาก: ผู้เล่นลากได้เฉพาะตัวละครตัวเอง ในเทิร์นตัวเอง และต้องเหลือระยะเดิน > 0
+  // บังคับกติกาเดินทั้งผู้เล่น และ GM ในฉากต่อสู้ (เว้นเปิดปุ่ม gmBypass)
   const canDragToken = (token) => {
-    if (isGM) return true;
+    const inCombatPhase = combatPhase === 'active' || combatPhase === 'rolling';
+
+    if (isGM) {
+      if (gmBypass || !inCombatPhase) return true;
+      if ((token.hp ?? 0) <= 0) return false;
+      if (combatPhase === 'rolling') return false;
+      if ((token.statuses || []).some((s) => s.lockMove)) return false;
+      if (combatPhase === 'active' && token.role !== 'npc') {
+        if (activeTurnTokenId !== token.id) return false;
+        if (getRemainingMoveFt(token) <= 0) return false;
+      }
+      return true;
+    }
+
     const isMine =
       (myCharacterId && token.characterId === myCharacterId) ||
       (myNameTh && token.name === myNameTh);
@@ -482,9 +496,12 @@ export default function BattleCanvas({ stageRef }) {
     const targetCol = Math.max(0, Math.min(cols - 1, snapped.col));
     const targetRow = Math.max(0, Math.min(rows - 1, snapped.row));
     const distFt = getGridDistanceFt(token.col, token.row, targetCol, targetRow);
-    const maxFt = isGM
-      ? token.speedFt || BOARD_CONFIG.DEFAULT_SPEED_FT
-      : getRemainingMoveFt(token);
+
+    const usePoolForRuler =
+      combatPhase === 'active' && token.role !== 'npc' && (!isGM || !gmBypass);
+    const maxFt = usePoolForRuler
+      ? getRemainingMoveFt(token)
+      : token.speedFt || BOARD_CONFIG.DEFAULT_SPEED_FT;
 
     setRuler({
       from: gridToCenterPx(token.col, token.row, tileSize),
@@ -509,16 +526,20 @@ export default function BattleCanvas({ stageRef }) {
   const handleDragFinish = (token, col, row) => {
     setRuler(null);
 
-    // ฝั่งหน้าเว็บเช็ก Movement Pool ดักไว้ก่อนเลย เพื่อไม่ต้องรอดีดกลับจาก Server
-    if (!isGM && combatPhase === 'active') {
+    const enforceMovePool =
+      combatPhase === 'active' && token.role !== 'npc' && (!isGM || !gmBypass);
+
+    if (enforceMovePool) {
       const distFt = getGridDistanceFt(token.col, token.row, col, row);
       const moveLeft = getRemainingMoveFt(token);
       if (distFt > moveLeft) {
         useRoomStore
           .getState()
-          .setError(`👣 ระยะเดินไม่พอ! เหลืออีก ${moveLeft} ft ในเทิร์นนี้ (พยายามเดิน ${distFt} ft)`);
+          .setError(
+            `👣 ${token.name} ระยะเดินไม่พอ! เหลืออีก ${moveLeft} ft ในเทิร์นนี้ (พยายามเดิน ${distFt} ft)`
+          );
         commitTokenMove(token.id, token.col, token.row);
-        return;
+        return false;
       }
     }
 
@@ -530,8 +551,10 @@ export default function BattleCanvas({ stageRef }) {
         tokenId: token.id,
         col,
         row,
+        gmBypass: isGM ? gmBypass : false,
       });
     }
+    return true;
   };
 
   const overSpeed = ruler && ruler.distFt > ruler.maxFt;
@@ -609,6 +632,7 @@ export default function BattleCanvas({ stageRef }) {
             key={token.id}
             token={token}
             dragPreview={dragPreviews[token.id]}
+            positionSyncNonce={positionSyncNonce}
             isSelected={selectedTokenId === token.id}
             isActiveTurn={activeTurnTokenId === token.id}
             canDrag={canDragToken(token)}

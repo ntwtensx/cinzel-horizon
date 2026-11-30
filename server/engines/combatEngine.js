@@ -23,7 +23,6 @@ export function appendLogs(combatDoc, newEntries) {
   combatDoc.logs = [...(combatDoc.logs || []), ...entries].slice(-40);
 }
 
-// เตรียมรายชื่อผู้เข้าศึกพร้อมโควต้าระยะเดินเริ่มต้นตาม speedFt ของแต่ละตัวละคร
 export function createPendingInitiativeOrder(tokens = []) {
   return tokens
     .filter((t) => t.role !== 'npc' && (t.hp ?? 0) > 0)
@@ -101,14 +100,17 @@ export function applyHealToToken(token, amount) {
   return token.hp - before;
 }
 
+// แก้บั๊ก durationTurns vs remainingTurns ให้อ่านตรงกันทุกไฟล์ตัวละคร
 export function addStatusToToken(token, statusPayload) {
   const meta = getStatusMeta(statusPayload.id);
+  const turns = statusPayload.durationTurns ?? statusPayload.remainingTurns ?? 1;
+
   const nextStatus = {
     id: statusPayload.id,
     label: statusPayload.label || meta.name,
     icon: meta.icon,
     color: meta.color,
-    remainingTurns: statusPayload.remainingTurns ?? 1,
+    remainingTurns: turns,
     sourceTokenId: statusPayload.sourceTokenId || '',
     untilCasterNextTurn: Boolean(statusPayload.untilCasterNextTurn),
     dc: statusPayload.dc ?? 12,
@@ -125,18 +127,49 @@ export function addStatusToToken(token, statusPayload) {
   ];
 }
 
-// เลื่อนเทิร์นถัดไป: ข้ามตัวที่ตาย + รีเซ็ต 1 Action, 1 Reaction และ Movement Pool เต็ม
+// เลื่อนเทิร์น: ลดอายุสถานะตอนจบเทิร์นเก่า -> DoT ต้นเทิร์นใหม่พร้อม VFX -> ถ้าตายจาก DoT ข้ามคิวทันที
 export function advanceCombatTurn(combatDoc, tokens) {
   const logs = [];
+  const vfxEvents = [];
   if (!combatDoc.order || combatDoc.order.length === 0) {
-    return { activeEntry: null, logs };
+    return { activeEntry: null, logs, vfxEvents };
   }
 
+  // 1. จบเทิร์นของคนก่อนหน้า: ลดระยะเวลาสถานะทั่วไป (หมดอายุเมื่อเหลือ 0)
+  const finishingEntry = combatDoc.order[combatDoc.turnIndex];
+  if (finishingEntry) {
+    const finishingToken = tokens.find((t) => t.id === finishingEntry.tokenId);
+    if (finishingToken && Array.isArray(finishingToken.statuses) && finishingToken.statuses.length > 0) {
+      const expiredNames = [];
+      finishingToken.statuses = finishingToken.statuses.filter((st) => {
+        if (st.untilCasterNextTurn) return true;
+        st.remainingTurns = (st.remainingTurns ?? 1) - 1;
+        if (st.remainingTurns <= 0) {
+          expiredNames.push(`${st.icon || '✦'} ${st.label}`);
+          return false;
+        }
+        return true;
+      });
+      if (expiredNames.length > 0) {
+        logs.push(
+          createLogEntry({
+            type: 'system',
+            actorName: finishingToken.name,
+            actorColor: finishingToken.color,
+            title: `⏳ สถานะหมดอายุบนตัว ${finishingToken.name}`,
+            detail: expiredNames.join(', '),
+          })
+        );
+      }
+    }
+  }
+
+  // 2. วนหาผู้เข้าศึกถัดไปที่ยังมีชีวิต (หากโดน DoT ต้นเทิร์นจนตายจะข้ามไปตัวถัดไปอัตโนมัติ)
   const totalSlots = combatDoc.order.length;
   let nextIndex = combatDoc.turnIndex;
-  let foundLiving = false;
+  let activeEntry = null;
 
-  for (let step = 0; step < totalSlots; step++) {
+  for (let step = 0; step < totalSlots * 2; step++) {
     nextIndex += 1;
     if (nextIndex >= totalSlots) {
       nextIndex = 0;
@@ -152,85 +185,109 @@ export function advanceCombatTurn(combatDoc, tokens) {
 
     const candidate = combatDoc.order[nextIndex];
     const candidateToken = tokens.find((t) => t.id === candidate.tokenId);
-    if (candidateToken && (candidateToken.hp ?? 0) > 0) {
-      foundLiving = true;
-      break;
+    if (!candidateToken || (candidateToken.hp ?? 0) <= 0) continue;
+
+    // ปลดสถานะชนิด untilCasterNextTurn ที่ผูกกับเจ้าของเทิร์นใหม่นี้
+    for (const t of tokens) {
+      if (!Array.isArray(t.statuses)) continue;
+      t.statuses = t.statuses.filter(
+        (st) => !(st.untilCasterNextTurn && st.sourceTokenId === candidate.tokenId)
+      );
     }
-  }
 
-  if (!foundLiving) {
-    return { activeEntry: null, logs };
-  }
-
-  combatDoc.turnIndex = nextIndex;
-  const activeEntry = combatDoc.order[nextIndex];
-  const activeToken = tokens.find((t) => t.id === activeEntry.tokenId);
-  const fullSpeed = Number(
-    activeToken?.speedFt || activeEntry.maxMovementFt || BOARD_CONFIG.DEFAULT_SPEED_FT
-  );
-
-  // รีเซ็ต Action Economy & Movement Pool ของเจ้าของเทิร์นใหม่
-  activeEntry.actionUsed = false;
-  activeEntry.reactionUsed = false;
-  activeEntry.maxMovementFt = fullSpeed;
-  activeEntry.movementLeftFt = fullSpeed;
-
-  // ปลดสถานะชนิด untilCasterNextTurn ของเจ้าของเทิร์นนี้
-  for (const t of tokens) {
-    if (!Array.isArray(t.statuses)) continue;
-    t.statuses = t.statuses.filter(
-      (st) => !(st.untilCasterNextTurn && st.sourceTokenId === activeEntry.tokenId)
-    );
-  }
-
-  // เช็กดาเมจต้นเทิร์นและลดระยะเวลาสถานะ
-  if (activeToken && Array.isArray(activeToken.statuses)) {
-    const expired = [];
-    for (const st of activeToken.statuses) {
-      if (st.dotDice) {
+    // ทำงานของดาเมจต่อเนื่องต้นเทิร์น (DoT) พร้อมสร้าง VFX แสดงบนหัวโทเคน
+    if (Array.isArray(candidateToken.statuses) && candidateToken.statuses.length > 0) {
+      for (const st of candidateToken.statuses) {
+        if (!st.dotDice || (candidateToken.hp ?? 0) <= 0) continue;
         const dot = rollFormula(st.dotDice);
-        const dmgRes = applyDamageToToken(activeToken, dot.total);
+        const dmgRes = applyDamageToToken(candidateToken, dot.total);
+
         logs.push(
           createLogEntry({
             type: 'cast',
-            actorName: activeToken.name,
+            actorName: candidateToken.name,
             actorColor: st.color || '#FACC15',
-            title: `${st.icon} ${st.label} ช็อตต้นเทิร์น -${dmgRes.finalDamage} HP`,
-            detail: `ทอย ${dot.breakdown} (เหลือ HP ${activeToken.hp}/${activeToken.maxHp})`,
+            title: `${st.icon} ${st.label} ทำงานต้นเทิร์น -${dmgRes.finalDamage} HP`,
+            detail: `ทอย ${dot.breakdown}${dmgRes.absorbed > 0 ? ` (โล่กัน ${dmgRes.absorbed})` : ''} · เหลือ HP ${candidateToken.hp}/${candidateToken.maxHp}`,
             total: dmgRes.finalDamage,
           })
         );
-      }
-      if (!st.untilCasterNextTurn) {
-        st.remainingTurns = (st.remainingTurns ?? 1) - 1;
-        if (st.remainingTurns < 0) expired.push(st.id);
+
+        vfxEvents.push({
+          id: crypto.randomUUID(),
+          casterId: candidateToken.id,
+          color: st.color || '#FACC15',
+          casterRoll: {
+            base: dot.total,
+            mod: 0,
+            total: dot.total,
+            isNat20: false,
+            isNat1: false,
+            auto: true,
+          },
+          targets: [
+            {
+              tokenId: candidateToken.id,
+              text: `${st.icon} -${dmgRes.finalDamage}`,
+              color: '#FB7185',
+              kind: 'damage',
+            },
+          ],
+        });
       }
     }
-    if (expired.length > 0) {
-      activeToken.statuses = activeToken.statuses.filter((s) => !expired.includes(s.id));
+
+    // หากโดน DoT ช็อตจนตายคาที่ ให้ประกาศแล้วข้ามคิวไปตัวถัดไปทันที
+    if ((candidateToken.hp ?? 0) <= 0) {
+      logs.push(
+        createLogEntry({
+          type: 'system',
+          actorName: candidateToken.name,
+          actorColor: '#FB7185',
+          title: `💀 ${candidateToken.name} สิ้นชีพจากดาเมจต่อเนื่อง!`,
+          detail: 'ระบบข้ามเทิร์นไปยังผู้เข้าศึกคนถัดไปโดยอัตโนมัติ',
+        })
+      );
+      continue;
     }
+
+    // รีเซ็ต Action Economy & Movement Pool ของเจ้าของเทิร์นใหม่ที่ยังมีชีวิต
+    const fullSpeed = Number(
+      candidateToken.speedFt || candidate.maxMovementFt || BOARD_CONFIG.DEFAULT_SPEED_FT
+    );
+    candidate.actionUsed = false;
+    candidate.reactionUsed = false;
+    candidate.maxMovementFt = fullSpeed;
+    candidate.movementLeftFt = fullSpeed;
+
+    combatDoc.turnIndex = nextIndex;
+    activeEntry = candidate;
+
+    logs.push(
+      createLogEntry({
+        type: 'turn',
+        actorName: candidate.name,
+        actorColor: candidate.color,
+        title: `⚔️ ถึงเทิร์นของ ${candidate.icon} ${candidate.name}`,
+        detail: `รอบที่ ${combatDoc.round} · ระยะเดิน ${fullSpeed} ft · 1 Action + 1 Reaction`,
+      })
+    );
+    break;
   }
 
-  logs.push(
-    createLogEntry({
-      type: 'turn',
-      actorName: activeEntry.name,
-      actorColor: activeEntry.color,
-      title: `⚔️ ถึงเทิร์นของ ${activeEntry.icon} ${activeEntry.name}`,
-      detail: `รอบที่ ${combatDoc.round} · ระยะเดิน ${fullSpeed} ft · 1 Action + 1 Reaction`,
-    })
-  );
-
-  return { activeEntry, logs };
+  return { activeEntry, logs, vfxEvents };
 }
 
+// คำนวณการร่ายสกิล 4 หมวด: เช็กระยะ rangeFt + Mod จริงของเป้าหมาย + halfOnSave + domain
 export function resolveAbilityCast({
   casterToken,
   allTokens,
   targetTokenId,
   ability,
   statModifiers = {},
+  targetModifiersMap = {},
   rollMode = 'normal',
+  ignoreRange = false,
 }) {
   const targeting = ability.targeting || { shape: 'single', affects: 'enemies' };
   const primaryTarget = allTokens.find((t) => t.id === targetTokenId) || null;
@@ -242,6 +299,23 @@ export function resolveAbilityCast({
     return { error: `${primaryTarget.name} สิ้นชีพไปแล้ว ไม่สามารถใช้สกิลใส่ได้` };
   }
 
+  // 1. ตรวจสอบระยะทางของสกิล (rangeFt) สำหรับท่าระบุเป้าหมาย/วง AoE/สายฟ้าชิ่ง
+  const needsRangeCheck = ['single', 'circle', 'chain'].includes(targeting.shape);
+  if (!ignoreRange && needsRangeCheck && targeting.rangeFt > 0 && primaryTarget.id !== casterToken.id) {
+    const distFt = getGridDistanceFt(
+      casterToken.col,
+      casterToken.row,
+      primaryTarget.col,
+      primaryTarget.row
+    );
+    if (distFt > targeting.rangeFt) {
+      return {
+        error: `เป้าหมายอยู่ไกลเกินระยะสกิล! (ห่าง ${distFt} ft / ระยะสูงสุด ${targeting.rangeFt} ft)`,
+      };
+    }
+  }
+
+  // 2. คัดกรองเป้าหมายที่ยังมีชีวิตอยู่
   const livingTokens = allTokens.filter((t) => (t.hp ?? 0) > 0);
   let targets = [];
 
@@ -291,9 +365,12 @@ export function resolveAbilityCast({
   }
 
   if (targets.length === 0) {
-    return { error: 'ไม่มีเป้าหมายที่ยังมีชีวิตอยู่ในรัศมีของสกิลนี้' };
+    return {
+      error: `ไม่มีเป้าหมายที่ยังมีชีวิตอยู่ในรัศมี ${targeting.radiusFt ?? 1} ft ของสกิลนี้`,
+    };
   }
 
+  // 3. หักต้นทุน (หลังจากตรวจระยะและเป้าหมายผ่านแล้ว)
   const cost = ability.cost || { type: 'free', amount: 0 };
   if (cost.type === 'energy') {
     if ((casterToken.energy ?? 0) < cost.amount) {
@@ -315,6 +392,7 @@ export function resolveAbilityCast({
     casterToken.usesRemaining = usesMap;
   }
 
+  // 4. ตรวจโหมดทอย AVS
   let effectiveMode = rollMode;
   const casterHasValor = (casterToken.statuses || []).some((s) => s.id === 'valor_avs');
   const primaryHasConductive = primaryTarget?.statuses?.some((s) => s.id === 'conductive');
@@ -339,22 +417,36 @@ export function resolveAbilityCast({
     details.push('ทำงานทันที (Auto)');
   }
 
+  // 5. ประมวลผลใส่แต่ละเป้าหมาย
   let anyHit = false;
   let firstEffectRollTotal = null;
   const vfxTargets = [];
 
   for (const target of targets) {
     const isEnemy = target.role !== casterToken.role;
+    const targetMods = targetModifiersMap[target.id] || { STR: 1, DEX: Number(target.dexMod || 0), CON: 1, INT: 0, WIS: 0, CHA: 0 };
     let hit = true;
+    let isHalfDamage = false;
 
     if (attackRoll && isEnemy) {
       if (rollSpec.contestedStat) {
-        const defRoll = rollD20({ mod: 0 });
-        hit = attackRoll.total >= defRoll.total;
-        details.push(
-          `${target.name} ต้าน ${defRoll.breakdown} → ${hit ? 'แพ้!' : 'ต้านสำเร็จ'}`
-        );
-      } else if (!ability.flags?.halfOnSave) {
+        const saveMod = Number(targetMods[rollSpec.contestedStat] ?? 0);
+        const defRoll = rollD20({ mod: saveMod });
+        const targetSaved = defRoll.total > attackRoll.total;
+
+        if (ability.flags?.halfOnSave) {
+          // ต้านผ่านรับดาเมจครึ่งหนึ่ง แทนที่จะ MISS
+          isHalfDamage = targetSaved;
+          details.push(
+            `${target.name} ต้าน ${rollSpec.contestedStat} ${defRoll.breakdown} → ${targetSaved ? 'ลดครึ่ง!' : 'โดนเต็ม!'}`
+          );
+        } else {
+          hit = !targetSaved;
+          details.push(
+            `${target.name} ต้าน ${rollSpec.contestedStat} ${defRoll.breakdown} → ${hit ? 'แพ้!' : 'ต้านสำเร็จ'}`
+          );
+        }
+      } else {
         hit = attackRoll.isNat20 || (!attackRoll.isNat1 && attackRoll.total >= (target.ac || 12));
         if (!hit) {
           details.push(`${target.name} หลบพ้น (MISS!)`);
@@ -365,7 +457,7 @@ export function resolveAbilityCast({
     if (!hit) {
       vfxTargets.push({
         tokenId: target.id,
-        text: 'MISS!',
+        text: rollSpec.contestedStat ? 'RESIST!' : 'MISS!',
         color: '#E2E8F0',
         kind: 'miss',
       });
@@ -377,7 +469,7 @@ export function resolveAbilityCast({
     const effType = rollSpec.effectType;
     if (effType === 'damage' && rollSpec.effectDice && isEnemy) {
       const dmgRoll = rollFormula(rollSpec.effectDice, statModifiers);
-      let totalDmg = attackRoll?.isNat20 ? dmgRoll.total * 2 : dmgRoll.total;
+      let totalDmg = attackRoll?.isNat20 && !isHalfDamage ? dmgRoll.total * 2 : dmgRoll.total;
 
       const detonateKey = ability.flags?.detonateStatus;
       if (detonateKey && (target.statuses || []).some((s) => s.id === detonateKey)) {
@@ -385,25 +477,69 @@ export function resolveAbilityCast({
         totalDmg += bonus.total;
         target.statuses = target.statuses.filter((s) => s.id !== detonateKey);
         details.push(`⚡ ระเบิดประจุ +${bonus.total}`);
-        if (ability.flags?.stunOnConductive) {
-          addStatusToToken(target, { id: 'stunned', remainingTurns: 1, sourceTokenId: casterToken.id });
+        if (ability.flags?.stunOnConductive && !isHalfDamage) {
+          addStatusToToken(target, { id: 'stunned', durationTurns: 1, sourceTokenId: casterToken.id });
         }
+      }
+
+      if (isHalfDamage) {
+        totalDmg = Math.max(1, Math.floor(totalDmg / 2));
       }
 
       if (firstEffectRollTotal === null) firstEffectRollTotal = totalDmg;
       const dmgRes = applyDamageToToken(target, totalDmg);
       details.push(
-        `${target.name} -${dmgRes.finalDamage} HP${dmgRes.absorbed > 0 ? ` (โล่กัน ${dmgRes.absorbed})` : ''}${dmgRes.shieldBroken ? ' 🛡️แตก!' : ''}`
+        `${target.name} -${dmgRes.finalDamage} HP${isHalfDamage ? ' (ครึ่ง)' : ''}${dmgRes.absorbed > 0 ? ` (โล่กัน ${dmgRes.absorbed})` : ''}${dmgRes.shieldBroken ? ' 🛡️แตก!' : ''}`
       );
       if (dmgRes.wokeUpNames.length > 0) {
         details.push(`ตื่นจาก ${dmgRes.wokeUpNames.join(', ')}`);
       }
+
       vfxTargets.push({
         tokenId: target.id,
-        text: attackRoll?.isNat20 ? `CRIT -${dmgRes.finalDamage}!` : `-${dmgRes.finalDamage}`,
-        color: attackRoll?.isNat20 ? '#FACC15' : '#FB7185',
-        kind: attackRoll?.isNat20 ? 'crit' : 'damage',
+        text: isHalfDamage
+          ? `HALF -${dmgRes.finalDamage}`
+          : attackRoll?.isNat20
+            ? `CRIT -${dmgRes.finalDamage}!`
+            : `-${dmgRes.finalDamage}`,
+        color: isHalfDamage ? '#FCA5A5' : attackRoll?.isNat20 ? '#FACC15' : '#FB7185',
+        kind: attackRoll?.isNat20 && !isHalfDamage ? 'crit' : 'damage',
       });
+    } else if (effType === 'domain') {
+      // ท่า Burst อาณาเขตมหาพฤกษาของนาเดีย: ศัตรูโดนรากไม้ตรึง+ดาเมจ เพื่อนในวงฟื้น HP
+      if (isEnemy) {
+        const dmgRoll = rollFormula(rollSpec.effectDice || '1d6+CHA', statModifiers);
+        if (firstEffectRollTotal === null) firstEffectRollTotal = dmgRoll.total;
+        const dmgRes = applyDamageToToken(target, dmgRoll.total);
+        if (ability.flags?.zoneEnsnareEnemies) {
+          addStatusToToken(target, {
+            id: 'ensnared',
+            durationTurns: 2,
+            sourceTokenId: casterToken.id,
+            dc: attackRoll?.total || 14,
+            escapeStat: 'STR',
+          });
+        }
+        details.push(`${target.name} -${dmgRes.finalDamage} HP & 🌿โดนรากไม้ตรึง`);
+        vfxTargets.push({
+          tokenId: target.id,
+          text: `🌿 -${dmgRes.finalDamage}`,
+          color: '#FB7185',
+          kind: 'damage',
+        });
+      } else {
+        const healDice = ability.flags?.zoneHealAllies || '1d6';
+        const healRoll = rollFormula(healDice, statModifiers);
+        if (firstEffectRollTotal === null) firstEffectRollTotal = healRoll.total;
+        const healed = applyHealToToken(target, healRoll.total);
+        details.push(`${target.name} +${healed} HP`);
+        vfxTargets.push({
+          tokenId: target.id,
+          text: `🌸 +${healed} HP`,
+          color: '#6EE7B7',
+          kind: 'heal',
+        });
+      }
     } else if ((effType === 'heal' || effType === 'heal_and_push') && rollSpec.effectDice && !isEnemy) {
       const healRoll = rollFormula(rollSpec.effectDice, statModifiers);
       if (firstEffectRollTotal === null) firstEffectRollTotal = healRoll.total;
@@ -446,18 +582,18 @@ export function resolveAbilityCast({
     }
 
     if (ability.flags?.grantAvs && !isEnemy) {
-      addStatusToToken(target, { id: 'valor_avs', remainingTurns: 1, sourceTokenId: casterToken.id });
+      addStatusToToken(target, { id: 'valor_avs', durationTurns: 1, sourceTokenId: casterToken.id });
     }
     if (ability.flags?.applyConductive && isEnemy) {
-      addStatusToToken(target, { id: 'conductive', remainingTurns: 2, sourceTokenId: casterToken.id });
+      addStatusToToken(target, { id: 'conductive', durationTurns: 2, sourceTokenId: casterToken.id });
     }
   }
 
   if (ability.flags?.channeling) {
-    addStatusToToken(casterToken, { id: 'channeling', remainingTurns: 1, sourceTokenId: casterToken.id });
+    addStatusToToken(casterToken, { id: 'channeling', durationTurns: 1, sourceTokenId: casterToken.id });
   }
   if (ability.flags?.stealth || ability.flags?.stealthAfterCast) {
-    addStatusToToken(casterToken, { id: 'stealth', remainingTurns: 1, sourceTokenId: casterToken.id });
+    addStatusToToken(casterToken, { id: 'stealth', durationTurns: 1, sourceTokenId: casterToken.id });
     details.push('🌑 เข้าสู่สถานะเร้นเงา');
   }
 

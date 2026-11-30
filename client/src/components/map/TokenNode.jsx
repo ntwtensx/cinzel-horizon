@@ -3,7 +3,6 @@ import { Group, Circle, Text, Rect, Line } from 'react-konva';
 import Konva from 'konva';
 import { BOARD_CONFIG, gridToCenterPx, snapToGrid } from '@shared/gameRules.js';
 
-// ลูกศรเรืองแสงชี้ลงบนหัว ลอยขึ้นลงเบาๆ เพื่อบอกว่าถึงเทิร์นใคร
 function FloatingTurnArrow({ baseY, color }) {
   const arrowRef = useRef(null);
 
@@ -39,6 +38,7 @@ function FloatingTurnArrow({ baseY, color }) {
 export default function TokenNode({
   token,
   dragPreview,
+  positionSyncNonce,
   isSelected,
   isActiveTurn,
   canDrag,
@@ -48,6 +48,7 @@ export default function TokenNode({
   onDragStep,
   onDragFinish,
 }) {
+  const groupRef = useRef(null);
   const lastEmitRef = useRef(0);
   const tileSize = BOARD_CONFIG.TILE_SIZE;
   const radius = tileSize * 0.37;
@@ -55,6 +56,13 @@ export default function TokenNode({
   const basePos = gridToCenterPx(token.col, token.row, tileSize);
   const renderX = dragPreview ? dragPreview.x : basePos.x;
   const renderY = dragPreview ? dragPreview.y : basePos.y;
+
+  // บังคับดึงตำแหน่ง Konva กลับช่องจริงทุกครั้งที่ Server ปฏิเสธการเดินหรือส่งพิกัดใหม่
+  useEffect(() => {
+    const node = groupRef.current;
+    if (!node || dragPreview || node.isDragging()) return;
+    node.position(basePos);
+  }, [basePos.x, basePos.y, positionSyncNonce, dragPreview]);
 
   const hp = token.hp ?? 0;
   const maxHp = Math.max(1, token.maxHp ?? 1);
@@ -96,12 +104,14 @@ export default function TokenNode({
     const clampedRow = Math.max(0, Math.min(rows - 1, snapped.row));
     const finalPx = gridToCenterPx(clampedCol, clampedRow, tileSize);
 
-    e.target.position(finalPx);
-    onDragFinish(token, clampedCol, clampedRow);
+    // หากถูกปฏิเสธ (เช่น ระยะเดินไม่พอ) ดีดรูปโทเคนกลับช่องเดิมทันที
+    const accepted = onDragFinish(token, clampedCol, clampedRow);
+    e.target.position(accepted === false ? basePos : finalPx);
   };
 
   return (
     <Group
+      ref={groupRef}
       x={renderX}
       y={renderY}
       opacity={isDead ? 0.42 : isStealth ? 0.58 : 1}
@@ -139,7 +149,7 @@ export default function TokenNode({
         />
       )}
 
-      {/* รายละเอียดเลขเลือด & โล่บนหัว (ไม่แสดง AC) */}
+      {/* เลขเลือด & โล่บนหัว (ซ่อน AC) */}
       <Text
         text={isDead ? 'สิ้นชีพ' : hpText}
         x={-48}
@@ -177,10 +187,23 @@ export default function TokenNode({
         listening={false}
       />
 
+      {/* วงประสีเหลืองเตือนเมื่อโทเคนติดล็อกขาขยับไม่ได้ */}
+      {isLocked && !isDead && (
+        <Circle
+          radius={radius + 4}
+          stroke="#FACC15"
+          strokeWidth={2}
+          dash={[4, 3]}
+          shadowColor="#FACC15"
+          shadowBlur={10}
+          listening={false}
+        />
+      )}
+
       {/* เส้นประวงเลือกเป้าหมายเมื่อคลิกโทเคน */}
       {isSelected && (
         <Circle
-          radius={radius + 5}
+          radius={radius + 6}
           stroke="#F2C679"
           strokeWidth={2}
           dash={[6, 4]}

@@ -6,15 +6,21 @@ export const useMapStore = create((set) => ({
   dragPreviews: {},
   pings: [],
   vfxList: [],
+  positionSyncNonce: 0, // เพิ่มค่าทุกครั้งที่ยืนยัน/ดีดกลับตำแหน่ง เพื่อให้ Konva ซิงค์พิกัดใหม่เสมอ
 
   setMap: (map) =>
-    set({
+    set((state) => ({
       map,
       tokens: map?.tokens || [],
       dragPreviews: {},
-    }),
+      positionSyncNonce: state.positionSyncNonce + 1,
+    })),
 
-  setTokens: (tokens) => set({ tokens: tokens || [] }),
+  setTokens: (tokens) =>
+    set((state) => ({
+      tokens: tokens || [],
+      positionSyncNonce: state.positionSyncNonce + 1,
+    })),
 
   addToken: (token) =>
     set((state) => ({
@@ -37,6 +43,7 @@ export const useMapStore = create((set) => ({
       delete nextPreviews[tokenId];
       return {
         dragPreviews: nextPreviews,
+        positionSyncNonce: state.positionSyncNonce + 1,
         tokens: state.tokens.map((t) =>
           t.id === tokenId ? { ...t, col, row } : t
         ),
@@ -64,5 +71,12 @@ export const useMapStore = create((set) => ({
     })),
 
   resetMap: () =>
-    set({ map: null, tokens: [], dragPreviews: {}, pings: [], vfxList: [] }),
+    set({
+      map: null,
+      tokens: [],
+      dragPreviews: {},
+      pings: [],
+      vfxList: [],
+      positionSyncNonce: 0,
+    }),
 }));
