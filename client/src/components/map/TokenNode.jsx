@@ -4,7 +4,6 @@ import Konva from 'konva';
 import { BOARD_CONFIG, gridToCenterPx, snapToGrid } from '@shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
 
-// แคชลาย Texture ขอบเหรียญวงกลมแบบแกะสลักตามชุด 3 สี (วาดครั้งเดียวต่อตัวละคร ลื่นบนมือถือ)
 const RIM_TEXTURE_CACHE = new Map();
 
 function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
@@ -31,13 +30,11 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
   const [c1, c2, c3] = palette;
 
   ctx.save();
-  // สร้างหน้ากากวงแหวน (เฉพาะขอบเหรียญรอบนอกถึงขอบใน)
   ctx.beginPath();
   ctx.arc(cx, cy, outerRadius, 0, Math.PI * 2);
   ctx.arc(cx, cy, innerRadius, 0, Math.PI * 2, true);
   ctx.clip();
 
-  // 1. พื้นโลหะไล่สีตามพาเลตต์ 3 สีของตัวละคร
   const metalGrad = ctx.createLinearGradient(
     cx - outerRadius,
     cy - outerRadius,
@@ -52,7 +49,6 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
   ctx.fillStyle = metalGrad;
   ctx.fillRect(0, 0, size, size);
 
-  // 2. ลวดลาย Texture โลหะขัดเงา + เกลียวเส้นละเอียดรอบวงแหวน
   for (let i = 0; i < 36; i++) {
     const angle = (i / 36) * Math.PI * 2;
     const isMajor = i % 3 === 0;
@@ -66,7 +62,6 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
     ctx.stroke();
   }
 
-  // 3. วงเส้นแกะสลักประดับตรงกลางขอบ (Filigree Beading)
   const midR = (outerRadius + innerRadius) / 2;
   ctx.beginPath();
   ctx.arc(cx, cy, midR, 0, Math.PI * 2);
@@ -76,7 +71,6 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
   ctx.stroke();
   ctx.setLineDash([]);
 
-  // 4. เงาความนูน 3 มิติ (แสงเฉียงซ้ายบน / เงาขวาล่าง)
   const bevelGrad = ctx.createLinearGradient(
     cx - outerRadius,
     cy - outerRadius,
@@ -90,7 +84,6 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
   ctx.fillRect(0, 0, size, size);
   ctx.restore();
 
-  // 5. เส้นขอบนอก-ในคมชัด
   ctx.beginPath();
   ctx.arc(cx, cy, outerRadius - 0.5, 0, Math.PI * 2);
   ctx.strokeStyle = 'rgba(10, 12, 20, 0.85)';
@@ -103,7 +96,6 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
   ctx.lineWidth = 1.3;
   ctx.stroke();
 
-  // 6. หมุดอัญมณีทรงข้าวหลามตัดประดับ 4 ทิศ (เหนือ ใต้ ออก ตก)
   const gemAngles = [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2];
   for (const ang of gemAngles) {
     const gx = cx + Math.cos(ang) * midR;
@@ -124,7 +116,6 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
   return entry;
 }
 
-// โหลดรูปตัวละครสำหรับวาดลง Konva (คืนค่า null หากยังไม่วางไฟล์รูป)
 function useLoadedImage(src) {
   const [img, setImg] = useState(null);
 
@@ -187,6 +178,7 @@ export default function TokenNode({
   token,
   dragPreview,
   positionSyncNonce,
+  hitEvent,
   isSelected,
   isActiveTurn,
   canDrag,
@@ -197,14 +189,14 @@ export default function TokenNode({
   onDragFinish,
 }) {
   const groupRef = useRef(null);
+  const recoilRef = useRef(null);
+  const flashRef = useRef(null);
   const lastEmitRef = useRef(0);
   const tileSize = BOARD_CONFIG.TILE_SIZE;
 
-  // สัดส่วนเหรียญวงกลมโฉมใหม่ (ขอบนอกลวดลาย + วงรูปด้านใน)
-  const outerRadius = tileSize * 0.43; // ~27.5px
-  const innerRadius = tileSize * 0.34; // ~21.8px
+  const outerRadius = tileSize * 0.43;
+  const innerRadius = tileSize * 0.34;
 
-  // ดึงพิมพ์เขียวสดจาก shared/characters เพื่อให้สี 3 เฉดและรูปอัปเดตทันทีแม้เป็นโทเคนเก่าใน DB
   const blueprint = useMemo(() => {
     if (token.characterId) {
       const byId = getCharacterBlueprint(token.characterId);
@@ -219,7 +211,6 @@ export default function TokenNode({
   const hpColor = hpRatio > 0.5 ? '#6EE7B7' : hpRatio > 0.25 ? '#F2C679' : '#FB7185';
   const isDead = hp <= 0;
 
-  // พาเลตต์ 3 สีของเหรียญ (ฮีโร่อิงจากพาเลตต์รูปตัวละคร, มอนสเตอร์/ชาวบ้านมีโทนเฉพาะ)
   const palette = useMemo(() => {
     if (isDead) return ['#475569', '#94A3B8', '#334155'];
     if (blueprint?.palette?.length === 3) return blueprint.palette;
@@ -238,7 +229,6 @@ export default function TokenNode({
     [palette, outerRadius, innerRadius]
   );
 
-  // คำนวณสเกลแบบ Cover ให้รูปตัวละครเต็มวงกลมและโฟกัสใบหน้าไม่โดนตัด
   const portraitRect = useMemo(() => {
     if (!portraitImg) return null;
     const diameter = innerRadius * 2;
@@ -266,6 +256,63 @@ export default function TokenNode({
     if (!node || dragPreview || node.isDragging()) return;
     node.position(basePos);
   }, [basePos.x, basePos.y, positionSyncNonce, dragPreview]);
+
+  // อนิเมชั่น Hit-Recoil กระตุกตัว + แสงแฟลชขาว/แดง/เขียวเมื่อโดนตีหรือรับฮีล
+  useEffect(() => {
+    if (!hitEvent?.id) return;
+    const recoilNode = recoilRef.current;
+    const flashNode = flashRef.current;
+    if (!recoilNode || !flashNode) return;
+
+    const isDamage = hitEvent.kind === 'damage' || hitEvent.kind === 'crit';
+    const isCrit = hitEvent.kind === 'crit';
+    const isHeal = hitEvent.kind === 'heal' || hitEvent.kind === 'shield';
+    if (!isDamage && !isHeal) return;
+
+    let anim = null;
+    const timer = setTimeout(() => {
+      if (!recoilRef.current || !flashRef.current) return;
+      const layer = recoilNode.getLayer();
+      const dur = isCrit ? 420 : isDamage ? 320 : 380;
+      const amp = isCrit ? 9 : isDamage ? 6 : 0;
+      flashNode.fill(isHeal ? '#6EE7B7' : isCrit ? '#FFFBEB' : '#FB7185');
+
+      anim = new Konva.Animation((frame) => {
+        if (!frame) return;
+        const t = frame.time;
+        const p = Math.min(1, t / dur);
+        const decay = 1 - p;
+
+        if (isDamage) {
+          recoilNode.x(Math.sin(t * 0.065) * amp * decay);
+          recoilNode.y(Math.cos(t * 0.05) * (amp * 0.55) * decay);
+          const punch = 1 - Math.sin(p * Math.PI) * (isCrit ? 0.14 : 0.09);
+          recoilNode.scale({ x: punch, y: punch });
+        } else {
+          const swell = 1 + Math.sin(p * Math.PI) * 0.1;
+          recoilNode.scale({ x: swell, y: swell });
+        }
+
+        flashNode.opacity(Math.max(0, (1 - p) * (isCrit ? 0.82 : 0.58)));
+
+        if (p >= 1) {
+          recoilNode.position({ x: 0, y: 0 });
+          recoilNode.scale({ x: 1, y: 1 });
+          flashNode.opacity(0);
+          anim.stop();
+        }
+      }, layer);
+      anim.start();
+    }, hitEvent.delayMs || 0);
+
+    return () => {
+      clearTimeout(timer);
+      anim?.stop();
+      recoilNode.position({ x: 0, y: 0 });
+      recoilNode.scale({ x: 1, y: 1 });
+      flashNode.opacity(0);
+    };
+  }, [hitEvent?.id]);
 
   const statuses = token.statuses || [];
   const isStealth = statuses.some((s) => s.id === 'stealth');
@@ -324,185 +371,185 @@ export default function TokenNode({
       onDragMove={handleDragMove}
       onDragEnd={handleDragEnd}
     >
-      {/* ลูกศรเรืองแสงลอยขึ้นลงบนหัวเมื่อถึงเทิร์นตัวนี้ */}
-      {isActiveTurn && !isDead && (
-        <FloatingTurnArrow baseY={arrowBaseY} color={accentColor} />
-      )}
+      <Group ref={recoilRef}>
+        {isActiveTurn && !isDead && (
+          <FloatingTurnArrow baseY={arrowBaseY} color={accentColor} />
+        )}
 
-      {/* ไอคอนสถานะบัฟ/ดีบัฟเหนือหลอดเลือด */}
-      {hasTopStatus && (
+        {hasTopStatus && (
+          <Text
+            text={statusIcons}
+            x={-48}
+            y={-outerRadius - 37}
+            width={96}
+            align="center"
+            fontSize={12}
+            fill="#F5EFE6"
+            shadowColor="#000000"
+            shadowBlur={5}
+            listening={false}
+          />
+        )}
+
         <Text
-          text={statusIcons}
+          text={isDead ? 'สิ้นชีพ' : hpText}
           x={-48}
-          y={-outerRadius - 37}
+          y={-outerRadius - 22}
           width={96}
           align="center"
-          fontSize={12}
-          fill="#F5EFE6"
+          fontSize={10.5}
+          fontStyle="bold"
+          fontFamily="Noto Sans Thai"
+          fill={isDead ? '#FDA4AF' : '#F5EFE6'}
           shadowColor="#000000"
           shadowBlur={5}
           listening={false}
         />
-      )}
 
-      {/* เลขเลือด & โล่บนหัว (ซ่อน AC) */}
-      <Text
-        text={isDead ? 'สิ้นชีพ' : hpText}
-        x={-48}
-        y={-outerRadius - 22}
-        width={96}
-        align="center"
-        fontSize={10.5}
-        fontStyle="bold"
-        fontFamily="Noto Sans Thai"
-        fill={isDead ? '#FDA4AF' : '#F5EFE6'}
-        shadowColor="#000000"
-        shadowBlur={5}
-        listening={false}
-      />
-
-      {/* หลอดเลือดบนหัวโทเคน */}
-      <Rect
-        x={-24}
-        y={-outerRadius - 9}
-        width={48}
-        height={6}
-        cornerRadius={3}
-        fill="rgba(8, 10, 16, 0.9)"
-        stroke="rgba(255, 255, 255, 0.16)"
-        strokeWidth={0.8}
-        listening={false}
-      />
-      <Rect
-        x={-24}
-        y={-outerRadius - 9}
-        width={48 * hpRatio}
-        height={6}
-        cornerRadius={3}
-        fill={hpColor}
-        listening={false}
-      />
-
-      {/* วงแสงเรืองอ่อนๆ ตามสีประจำตัวเมื่อถึงเทิร์นหรือถูกเลือก */}
-      {(isActiveTurn || isSelected) && !isDead && (
-        <Circle
-          radius={outerRadius + 4}
-          stroke={isSelected ? '#F2C679' : accentColor}
-          strokeWidth={isSelected ? 2.2 : 1.8}
-          dash={isSelected ? [6, 4] : undefined}
-          shadowColor={isSelected ? '#F2C679' : accentColor}
-          shadowBlur={16}
-          shadowOpacity={0.9}
+        <Rect
+          x={-24}
+          y={-outerRadius - 9}
+          width={48}
+          height={6}
+          cornerRadius={3}
+          fill="rgba(8, 10, 16, 0.9)"
+          stroke="rgba(255, 255, 255, 0.16)"
+          strokeWidth={0.8}
           listening={false}
         />
-      )}
-
-      {/* วงประสีเหลืองเตือนเมื่อติดล็อกขา */}
-      {isLocked && !isDead && (
-        <Circle
-          radius={outerRadius + 2.5}
-          stroke="#FACC15"
-          strokeWidth={2}
-          dash={[4, 3]}
-          shadowColor="#FACC15"
-          shadowBlur={10}
+        <Rect
+          x={-24}
+          y={-outerRadius - 9}
+          width={48 * hpRatio}
+          height={6}
+          cornerRadius={3}
+          fill={hpColor}
           listening={false}
         />
-      )}
 
-      {/* วงเกราะป้องกันเมื่อมีโล่ */}
-      {(token.shield || 0) > 0 && !isDead && (
-        <Circle
-          radius={outerRadius + 1.5}
-          stroke="#6EE7B7"
-          strokeWidth={2}
-          shadowColor="#6EE7B7"
-          shadowBlur={12}
-          listening={false}
-        />
-      )}
-
-      {/* เงาใต้เหรียญ */}
-      <Circle
-        radius={outerRadius}
-        fill="#10131E"
-        shadowColor="#000000"
-        shadowBlur={14}
-        shadowOpacity={0.7}
-        shadowOffsetY={4}
-      />
-
-      {/* พื้นหลังวงกลมด้านใน + รูปภาพตัวละครตัดขอบวงกลม */}
-      <Group
-        clipFunc={(ctx) => {
-          ctx.arc(0, 0, innerRadius, 0, Math.PI * 2, false);
-        }}
-        listening={false}
-      >
-        <Circle
-          radius={innerRadius}
-          fillRadialGradientStartPoint={{ x: -6, y: -6 }}
-          fillRadialGradientStartRadius={2}
-          fillRadialGradientEndPoint={{ x: 0, y: 0 }}
-          fillRadialGradientEndRadius={innerRadius}
-          fillRadialGradientColorStops={[0, palette[0], 1, '#121521']}
-        />
-
-        {portraitImg && portraitRect ? (
-          <KonvaImage
-            image={portraitImg}
-            x={portraitRect.x}
-            y={portraitRect.y}
-            width={portraitRect.width}
-            height={portraitRect.height}
-          />
-        ) : (
-          <Text
-            text={isDead ? '💀' : token.icon || '✨'}
-            fontSize={22}
-            width={innerRadius * 2}
-            height={innerRadius * 2}
-            offsetX={innerRadius}
-            offsetY={innerRadius}
-            align="center"
-            verticalAlign="middle"
+        {(isActiveTurn || isSelected) && !isDead && (
+          <Circle
+            radius={outerRadius + 4}
+            stroke={isSelected ? '#F2C679' : accentColor}
+            strokeWidth={isSelected ? 2.2 : 1.8}
+            dash={isSelected ? [6, 4] : undefined}
+            shadowColor={isSelected ? '#F2C679' : accentColor}
+            shadowBlur={16}
+            shadowOpacity={0.9}
+            listening={false}
           />
         )}
 
-        {/* เงาขอบในให้รูปกลืนกับกรอบโลหะอย่างเป็นธรรมชาติ */}
-        <Circle
-          radius={innerRadius}
-          stroke="rgba(8, 10, 16, 0.72)"
-          strokeWidth={3}
-        />
-      </Group>
+        {isLocked && !isDead && (
+          <Circle
+            radius={outerRadius + 2.5}
+            stroke="#FACC15"
+            strokeWidth={2}
+            dash={[4, 3]}
+            shadowColor="#FACC15"
+            shadowBlur={10}
+            listening={false}
+          />
+        )}
 
-      {/* เลเยอร์ขอบเหรียญ Texture ลวดลายแกะสลัก + หมุด 4 ทิศตามพาเลตต์ 3 สี */}
-      {rimTex && (
-        <KonvaImage
-          image={rimTex.canvas}
-          x={-rimTex.size / 2}
-          y={-rimTex.size / 2}
-          width={rimTex.size}
-          height={rimTex.size}
+        {(token.shield || 0) > 0 && !isDead && (
+          <Circle
+            radius={outerRadius + 1.5}
+            stroke="#6EE7B7"
+            strokeWidth={2}
+            shadowColor="#6EE7B7"
+            shadowBlur={12}
+            listening={false}
+          />
+        )}
+
+        <Circle
+          radius={outerRadius}
+          fill="#10131E"
+          shadowColor="#000000"
+          shadowBlur={14}
+          shadowOpacity={0.7}
+          shadowOffsetY={4}
+        />
+
+        <Group
+          clipFunc={(ctx) => {
+            ctx.arc(0, 0, innerRadius, 0, Math.PI * 2, false);
+          }}
+          listening={false}
+        >
+          <Circle
+            radius={innerRadius}
+            fillRadialGradientStartPoint={{ x: -6, y: -6 }}
+            fillRadialGradientStartRadius={2}
+            fillRadialGradientEndPoint={{ x: 0, y: 0 }}
+            fillRadialGradientEndRadius={innerRadius}
+            fillRadialGradientColorStops={[0, palette[0], 1, '#121521']}
+          />
+
+          {portraitImg && portraitRect ? (
+            <KonvaImage
+              image={portraitImg}
+              x={portraitRect.x}
+              y={portraitRect.y}
+              width={portraitRect.width}
+              height={portraitRect.height}
+            />
+          ) : (
+            <Text
+              text={isDead ? '💀' : token.icon || '✨'}
+              fontSize={22}
+              width={innerRadius * 2}
+              height={innerRadius * 2}
+              offsetX={innerRadius}
+              offsetY={innerRadius}
+              align="center"
+              verticalAlign="middle"
+            />
+          )}
+
+          <Circle
+            radius={innerRadius}
+            stroke="rgba(8, 10, 16, 0.72)"
+            strokeWidth={3}
+          />
+        </Group>
+
+        {rimTex && (
+          <KonvaImage
+            image={rimTex.canvas}
+            x={-rimTex.size / 2}
+            y={-rimTex.size / 2}
+            width={rimTex.size}
+            height={rimTex.size}
+            listening={false}
+          />
+        )}
+
+        {/* แสงแฟลชจังหวะโดนดาเมจหรือรับการรักษา */}
+        <Circle
+          ref={flashRef}
+          radius={outerRadius + 1}
+          fill="#FFFFFF"
+          opacity={0}
+          globalCompositeOperation="lighter"
           listening={false}
         />
-      )}
 
-      {/* ป้ายชื่อด้านล่างเหรียญ */}
-      <Text
-        text={token.name}
-        x={-52}
-        y={outerRadius + 5}
-        width={104}
-        align="center"
-        fontSize={11}
-        fontFamily="Noto Sans Thai"
-        fill={isDead ? '#94A3B8' : '#F5EFE6'}
-        shadowColor="#000000"
-        shadowBlur={5}
-        listening={false}
-      />
+        <Text
+          text={token.name}
+          x={-52}
+          y={outerRadius + 5}
+          width={104}
+          align="center"
+          fontSize={11}
+          fontFamily="Noto Sans Thai"
+          fill={isDead ? '#94A3B8' : '#F5EFE6'}
+          shadowColor="#000000"
+          shadowBlur={5}
+          listening={false}
+        />
+      </Group>
     </Group>
   );
 }
