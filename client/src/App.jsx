@@ -20,6 +20,7 @@ import {
   Footprints,
   Zap,
   Ban,
+  Volume1,
   Volume2,
   VolumeX,
 } from 'lucide-react';
@@ -30,7 +31,14 @@ import { useRoomStore } from './store/useRoomStore.js';
 import { useMapStore } from './store/useMapStore.js';
 import { useCombatStore } from './store/useCombatStore.js';
 import { useSocketSync, socketActions } from './hooks/useSocketSync.js';
-import { getSfxMuted, setSfxMuted, unlockAudio } from './utils/sfxEngine.js';
+import {
+  getSfxMuted,
+  setSfxMuted,
+  getSfxVolume,
+  setSfxVolume,
+  playSfx,
+  unlockAudio,
+} from './utils/sfxEngine.js';
 import BattleCanvas from './components/map/BattleCanvas.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
@@ -88,9 +96,12 @@ export default function App() {
   useSocketSync();
 
   const stageRef = useRef(null);
+  const audioMenuRef = useRef(null);
   const [copied, setCopied] = useState(false);
   const [playersOpen, setPlayersOpen] = useState(false);
+  const [audioOpen, setAudioOpen] = useState(false);
   const [muted, setMuted] = useState(() => getSfxMuted());
+  const [volume, setVolume] = useState(() => getSfxVolume());
 
   const session = useAuthStore((s) => s.session);
   const logout = useAuthStore((s) => s.logout);
@@ -121,6 +132,18 @@ export default function App() {
       window.removeEventListener('keydown', handleFirstInteract);
     };
   }, []);
+
+  // ปิดแผงปรับเสียงอัตโนมัติเมื่อแตะนอกกรอบ
+  useEffect(() => {
+    if (!audioOpen) return;
+    const handleOutside = (e) => {
+      if (audioMenuRef.current && !audioMenuRef.current.contains(e.target)) {
+        setAudioOpen(false);
+      }
+    };
+    window.addEventListener('pointerdown', handleOutside);
+    return () => window.removeEventListener('pointerdown', handleOutside);
+  }, [audioOpen]);
 
   useEffect(() => {
     if (!session || !isConnected) return;
@@ -194,10 +217,21 @@ export default function App() {
     !selectedDead &&
     (gmBypass || (isSelectedTurn && !selectedActionUsed && !selectedActionLock));
 
+  const effectivePercent = muted ? 0 : Math.round(volume * 100);
+
   const handleToggleMute = () => {
     unlockAudio();
-    const next = setSfxMuted(!muted);
-    setMuted(next);
+    const nextMuted = setSfxMuted(!muted);
+    setMuted(nextMuted);
+    setVolume(getSfxVolume());
+  };
+
+  const handleVolumeChange = (e) => {
+    unlockAudio();
+    const pct = Number(e.target.value);
+    const nextVol = setSfxVolume(pct / 100);
+    setVolume(nextVol);
+    setMuted(getSfxMuted());
   };
 
   const handleCopyCode = () => {
@@ -269,10 +303,8 @@ export default function App() {
     <div className="canvas-shell">
       <BattleCanvas stageRef={stageRef} />
 
-      {/* ขอบมืดบรรยากาศโต๊ะแสงเทียน */}
       <div className="tabletop-vignette" />
 
-      {/* คัตอินท่าไม้ตาย Burst 100% พาดเฉียงกลางจอ (เห็นพร้อมกันทั้งห้อง) */}
       <BurstCutInOverlay />
 
       {!isGM && (
@@ -422,15 +454,110 @@ export default function App() {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <button
-                  type="button"
-                  className="btn-ghost hud-icon-btn"
-                  onClick={handleToggleMute}
-                  title={muted ? 'เปิดเสียง SFX' : 'ปิดเสียง SFX'}
-                  style={{ color: muted ? 'var(--text-muted)' : 'var(--gold)' }}
-                >
-                  {muted ? <VolumeX size={15} /> : <Volume2 size={15} />}
-                </button>
+                {/* ปุ่มและแผงปรับระดับเสียง SFX 0-100% */}
+                <div ref={audioMenuRef} style={{ position: 'relative' }}>
+                  <button
+                    type="button"
+                    className="btn-ghost hud-icon-btn"
+                    onClick={() => {
+                      unlockAudio();
+                      setAudioOpen((prev) => !prev);
+                    }}
+                    title={`ปรับระดับเสียง SFX (${effectivePercent}%)`}
+                    style={{
+                      color: effectivePercent === 0 ? 'var(--text-muted)' : 'var(--gold)',
+                      borderColor: audioOpen ? 'var(--gold)' : undefined,
+                    }}
+                  >
+                    {effectivePercent === 0 ? (
+                      <VolumeX size={15} />
+                    ) : effectivePercent <= 50 ? (
+                      <Volume1 size={15} />
+                    ) : (
+                      <Volume2 size={15} />
+                    )}
+                    <span className="hide-mobile font-display" style={{ fontSize: '0.72rem' }}>
+                      {effectivePercent}%
+                    </span>
+                  </button>
+
+                  {audioOpen && (
+                    <div
+                      className="glass-panel hud-interactive"
+                      style={{
+                        position: 'absolute',
+                        top: 'calc(100% + 8px)',
+                        right: 0,
+                        width: 224,
+                        padding: '12px 13px',
+                        zIndex: 38,
+                        display: 'grid',
+                        gap: 10,
+                      }}
+                    >
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--gold)' }}>
+                          ระดับเสียง SFX
+                        </span>
+                        <span
+                          className="font-display"
+                          style={{
+                            fontSize: '0.8rem',
+                            fontWeight: 700,
+                            color: effectivePercent === 0 ? '#FDA4AF' : '#FFFBEB',
+                          }}
+                        >
+                          {effectivePercent === 0 ? 'ปิดเสียง' : `${effectivePercent}%`}
+                        </span>
+                      </div>
+
+                      <input
+                        type="range"
+                        min={0}
+                        max={100}
+                        step={1}
+                        value={effectivePercent}
+                        onChange={handleVolumeChange}
+                        aria-label="ปรับระดับเสียง SFX"
+                        style={{
+                          width: '100%',
+                          accentColor: '#F2C679',
+                          cursor: 'pointer',
+                        }}
+                      />
+
+                      <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={handleToggleMute}
+                          style={{
+                            flex: 1,
+                            padding: '6px 8px',
+                            fontSize: '0.74rem',
+                            color: effectivePercent === 0 ? '#6EE7B7' : '#FDA4AF',
+                          }}
+                        >
+                          {effectivePercent === 0 ? 'เปิดเสียง' : 'ปิดเสียง'}
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-gold"
+                          disabled={effectivePercent === 0}
+                          onClick={() => playSfx('turn')}
+                          style={{
+                            flex: 1,
+                            padding: '6px 8px',
+                            fontSize: '0.74rem',
+                          }}
+                        >
+                          ทดสอบ
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+
                 <button className="btn-ghost hud-icon-btn" onClick={() => handleZoomBy(0.85)} title="ซูมออก">
                   <ZoomOut size={15} />
                 </button>

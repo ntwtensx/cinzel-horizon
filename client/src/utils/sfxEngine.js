@@ -1,7 +1,9 @@
 const MUTE_STORAGE_KEY = 'cinzel_horizon_sfx_muted_v1';
+const VOLUME_STORAGE_KEY = 'cinzel_horizon_sfx_volume_v1';
 
 let audioCtx = null;
 let masterBus = null;
+let masterGainNode = null;
 let reverbSend = null;
 let noiseBuffer = null;
 
@@ -13,7 +15,32 @@ function readInitialMute() {
   }
 }
 
+function readInitialVolume() {
+  try {
+    const raw = localStorage.getItem(VOLUME_STORAGE_KEY);
+    if (raw === null) return 0.75;
+    const parsed = Number(raw);
+    if (Number.isNaN(parsed)) return 0.75;
+    return Math.max(0, Math.min(1, parsed));
+  } catch {
+    return 0.75;
+  }
+}
+
 let isMuted = readInitialMute();
+let sfxVolume = readInitialVolume();
+
+function computeEffectiveGain() {
+  if (isMuted || sfxVolume <= 0) return 0;
+  // ใช้เส้นโค้งกำลัง 1.3 เพื่อให้ช่วงปรับเสียงเบา-ดังนุ่มนวลตรงตามการได้ยินจริง
+  return Math.pow(sfxVolume, 1.3) * 0.95;
+}
+
+function applyMasterGain() {
+  if (!masterGainNode || !audioCtx) return;
+  const target = computeEffectiveGain();
+  masterGainNode.gain.setTargetAtTime(target, audioCtx.currentTime, 0.015);
+}
 
 // สร้าง Impulse Response จำลองเสียงก้องห้องโถงวิหาร (Cathedral Reverb) แบบสเตอริโอ
 function createCathedralImpulse(ctx, durationSec = 2.15, decay = 2.9) {
@@ -28,7 +55,6 @@ function createCathedralImpulse(ctx, durationSec = 2.15, decay = 2.9) {
       const progress = i / length;
       const env = Math.pow(1 - progress, decay);
       const white = Math.random() * 2 - 1;
-      // กรองย่านแหลมให้ค่อยๆ นุ่มลงเหมือนผนังหินโถงวิหาร
       const damp = 0.22 + (1 - progress) * 0.25;
       lp = lp + damp * (white - lp);
       data[i] = lp * env;
@@ -45,7 +71,6 @@ function ensureAudioEngine() {
     if (!Ctx) return null;
     audioCtx = new Ctx();
 
-    // Master Chain: Dry + Reverb -> DynamicsCompressor -> Master Gain -> Destination
     const compressor = audioCtx.createDynamicsCompressor();
     compressor.threshold.value = -14;
     compressor.knee.value = 18;
@@ -54,7 +79,7 @@ function ensureAudioEngine() {
     compressor.release.value = 0.22;
 
     const masterGain = audioCtx.createGain();
-    masterGain.gain.value = 0.92;
+    masterGain.gain.value = computeEffectiveGain();
 
     const dryBus = audioCtx.createGain();
     dryBus.gain.value = 1.0;
@@ -78,6 +103,7 @@ function ensureAudioEngine() {
     masterGain.connect(audioCtx.destination);
 
     masterBus = dryBus;
+    masterGainNode = masterGain;
     reverbSend = wetInput;
   }
 
@@ -112,12 +138,10 @@ function routeWithReverb(engine, node, wetAmount = 0.35) {
   }
 }
 
-// สุ่ม Pitch เล็กน้อย ±2.5% ให้การร่ายซ้ำมีชีวิตชีวาเป็นธรรมชาติ
 function jitterPitch(freq, pct = 0.025) {
   return freq * (1 + (Math.random() - 0.5) * 2 * pct);
 }
 
-// 1. ย่าน Sub-bass กระแทกอก (ใช้กับฟ้าผ่า, Burst, แรงปะทะหนัก)
 function playSubImpact(
   engine,
   { startFreq = 115, endFreq = 38, start = 0, duration = 0.45, gain = 0.32, wet = 0.2 }
@@ -141,7 +165,6 @@ function playSubImpact(
   osc.stop(now + duration + 0.04);
 }
 
-// 2. FM Synthesis สำหรับเสียงระฆัง, โลหะคมมีด, ฆ้องวิหาร และเวทอาร์เคน
 function playFMVoice(
   engine,
   {
@@ -194,7 +217,6 @@ function playFMVoice(
   mod.stop(now + duration + 0.05);
 }
 
-// 3. เสียงดีดสายพิณ/เครื่องสายที่มี Filter Sweep อบอุ่นกังวาน
 function playPluckString(
   engine,
   { freq = 330, start = 0, duration = 0.65, gain = 0.14, brightness = 2800, wet = 0.55 }
@@ -211,7 +233,7 @@ function playPluckString(
   osc1.type = 'sawtooth';
   osc2.type = 'triangle';
   osc1.frequency.setValueAtTime(baseF, now);
-  osc2.frequency.setValueAtTime(baseF * 1.003, now); // Detune อ่อนๆ ให้เสียงอิ่ม
+  osc2.frequency.setValueAtTime(baseF * 1.003, now);
 
   filter.type = 'lowpass';
   filter.Q.value = 2.4;
@@ -233,7 +255,6 @@ function playPluckString(
   osc2.stop(now + duration + 0.05);
 }
 
-// 4. เสียง Noise กรองความถี่ (ฟ้าร้อง, คมดาบ, แส้ฟาด, ลมวาร์ป)
 function playFilteredNoise(
   engine,
   {
@@ -274,7 +295,6 @@ function playFilteredNoise(
   src.stop(now + duration + 0.05);
 }
 
-// 5. โทนเสียงที่มี Vibrato (ใช้กับบทเพลงต้องมนต์ / แตร / พลังงานค้าง)
 function playVibratoPad(
   engine,
   {
@@ -329,34 +349,72 @@ export function getSfxMuted() {
   return isMuted;
 }
 
+export function getSfxVolume() {
+  return sfxVolume;
+}
+
 export function setSfxMuted(next) {
   isMuted = Boolean(next);
+  // หากกดเปิดเสียงแต่ระดับเดิมอยู่ที่ 0% ให้คืนค่ามาที่ 60% อัตโนมัติ
+  if (!isMuted && sfxVolume <= 0) {
+    sfxVolume = 0.6;
+    try {
+      localStorage.setItem(VOLUME_STORAGE_KEY, String(sfxVolume));
+    } catch {
+      // ข้ามเมื่อปิดการใช้งาน localStorage
+    }
+  }
   try {
     localStorage.setItem(MUTE_STORAGE_KEY, isMuted ? '1' : '0');
   } catch {
     // ข้ามเมื่อปิดการใช้งาน localStorage
   }
+  applyMasterGain();
   return isMuted;
+}
+
+export function setSfxVolume(nextVolume) {
+  const clamped = Math.max(0, Math.min(1, Number(nextVolume) || 0));
+  sfxVolume = Math.round(clamped * 100) / 100;
+
+  if (sfxVolume > 0 && isMuted) {
+    isMuted = false;
+    try {
+      localStorage.setItem(MUTE_STORAGE_KEY, '0');
+    } catch {
+      // ข้ามเมื่อปิดการใช้งาน localStorage
+    }
+  }
+
+  try {
+    localStorage.setItem(VOLUME_STORAGE_KEY, String(sfxVolume));
+  } catch {
+    // ข้ามเมื่อปิดการใช้งาน localStorage
+  }
+
+  applyMasterGain();
+  return sfxVolume;
 }
 
 export function unlockAudio() {
   try {
     ensureAudioEngine();
+    applyMasterGain();
   } catch {
     // ข้ามกรณีอุปกรณ์ไม่รองรับ Web Audio
   }
 }
 
 export function playSfx(name) {
-  if (isMuted) return;
+  if (isMuted || sfxVolume <= 0) return;
   try {
     const engine = ensureAudioEngine();
     if (!engine) return;
+    applyMasterGain();
 
     switch (name) {
       // ==================== เดเมียน (Demian Maestro) ====================
       case 'vicious_chord': {
-        // คอร์ดพิณเชือดเฉือน: สายพิณคอร์ดหม่นก้อง + คมเสียงเฉือนคมกริบ
         playSubImpact(engine, { startFreq: 130, endFreq: 52, duration: 0.24, gain: 0.2 });
         playPluckString(engine, { freq: 293.66, start: 0, duration: 0.6, gain: 0.14, brightness: 3400, wet: 0.6 });
         playPluckString(engine, { freq: 415.3, start: 0.02, duration: 0.65, gain: 0.13, brightness: 3800, wet: 0.65 });
@@ -365,7 +423,6 @@ export function playSfx(name) {
       }
 
       case 'symphony_of_healing': {
-        // ซิมโฟนีเยียวยา: อาร์เปจจิโอพิณทองคำก้องวิหาร
         [293.66, 369.99, 440.0, 587.33, 739.99, 880.0].forEach((f, i) => {
           playPluckString(engine, { freq: f, start: i * 0.055, duration: 0.85, gain: 0.11, brightness: 2600, wet: 0.72 });
         });
@@ -374,7 +431,6 @@ export function playSfx(name) {
       }
 
       case 'ballad_of_valor': {
-        // ลำนำผู้กล้า: แตรฮอร์นทองคำ + กลองศึกกระหึ่มปลุกใจ
         playSubImpact(engine, { startFreq: 105, endFreq: 45, duration: 0.35, gain: 0.26 });
         playFMVoice(engine, { freq: 261.63, ratio: 1.0, modIndex: 180, type: 'sawtooth', start: 0, duration: 0.24, gain: 0.11, wet: 0.55 });
         playFMVoice(engine, { freq: 392.0, ratio: 1.0, modIndex: 210, type: 'sawtooth', start: 0.12, duration: 0.28, gain: 0.12, wet: 0.6 });
@@ -384,7 +440,6 @@ export function playSfx(name) {
       }
 
       case 'melody_of_mesmerism': {
-        // ท่วงทำนองต้องมนต์: พลังเสียงสะกดจิตลุ่มลึกก้องกังวาน
         playVibratoPad(engine, { freq: 311.13, endFreq: 293.66, type: 'sine', start: 0, duration: 0.95, gain: 0.14, vibHz: 7.5, vibDepth: 14, wet: 0.8 });
         playVibratoPad(engine, { freq: 466.16, endFreq: 440, type: 'triangle', start: 0.08, duration: 0.9, gain: 0.09, vibHz: 6, vibDepth: 11, wet: 0.8 });
         playFMVoice(engine, { freq: 932.33, ratio: 3.14, modIndex: 120, start: 0.05, duration: 0.75, gain: 0.06, wet: 0.85 });
@@ -392,7 +447,6 @@ export function playSfx(name) {
       }
 
       case 'epic_tale_of_resilience': {
-        // ตำนานแห่งความยืนหยัด: เชลโล่ทุ้มก้อง + ระฆังเกราะทองคำ
         playSubImpact(engine, { startFreq: 110, endFreq: 55, duration: 0.42, gain: 0.24, wet: 0.45 });
         playPluckString(engine, { freq: 196.0, start: 0, duration: 0.85, gain: 0.15, brightness: 1600, wet: 0.65 });
         playFMVoice(engine, { freq: 587.33, ratio: 2.756, modIndex: 280, start: 0.05, duration: 0.75, gain: 0.12, wet: 0.72 });
@@ -401,7 +455,6 @@ export function playSfx(name) {
       }
 
       case 'grand_finale': {
-        // ★ ปัจฉิมบทคีตกาล: เบสออเคสตรากระแทก + พิณทองรูดเต็มสเกล + แตรปิดฉาก
         playSubImpact(engine, { startFreq: 120, endFreq: 34, duration: 0.88, gain: 0.4, wet: 0.4 });
         playFilteredNoise(engine, { filterType: 'lowpass', freq: 1400, endFreq: 220, q: 1.2, start: 0, duration: 0.55, gain: 0.22, wet: 0.65 });
         [261.63, 329.63, 392.0, 493.88, 523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
@@ -413,7 +466,6 @@ export function playSfx(name) {
 
       // ==================== นาเดีย (Nadia Flosarest) ====================
       case 'thorn_whip': {
-        // แส้หนามพฤกษา: แหวกลมตวัดขึ้นแล้วฟาดควับคมกริบ + แรงกระชาก
         playFilteredNoise(engine, { filterType: 'bandpass', freq: 650, endFreq: 4200, q: 2.4, start: 0, duration: 0.14, gain: 0.26, wet: 0.35 });
         playSubImpact(engine, { startFreq: 150, endFreq: 55, start: 0.08, duration: 0.18, gain: 0.24 });
         playFMVoice(engine, { freq: 520, endFreq: 140, ratio: 3.4, modIndex: 420, start: 0.07, duration: 0.15, gain: 0.13, wet: 0.4 });
@@ -421,7 +473,6 @@ export function playSfx(name) {
       }
 
       case 'natures_wrath': {
-        // พิโรธแห่งพงไพร: ลมพายุพฤกษาพุ่ง + ระเบิดผลึกมรกต
         playSubImpact(engine, { startFreq: 135, endFreq: 48, start: 0.09, duration: 0.36, gain: 0.28, wet: 0.35 });
         playFilteredNoise(engine, { filterType: 'bandpass', freq: 2200, endFreq: 420, q: 1.8, start: 0, duration: 0.34, gain: 0.22, wet: 0.55 });
         playFMVoice(engine, { freq: 740, endFreq: 260, ratio: 2.5, modIndex: 310, start: 0.04, duration: 0.36, gain: 0.13, wet: 0.6 });
@@ -430,7 +481,6 @@ export function playSfx(name) {
       }
 
       case 'vine_ensnarement': {
-        // เถาวัลย์พันธนาการ: พื้นดินสะเทือน + รากไม้เลื้อยลั่น 3 จังหวะ
         playSubImpact(engine, { startFreq: 95, endFreq: 38, duration: 0.52, gain: 0.32, wet: 0.35 });
         [0.04, 0.14, 0.24].forEach((t, i) => {
           playFilteredNoise(engine, { filterType: 'bandpass', freq: 720 + i * 280, endFreq: 360, q: 3.2, start: t, duration: 0.14, gain: 0.2, wet: 0.48 });
@@ -440,7 +490,6 @@ export function playSfx(name) {
       }
 
       case 'sylvan_shield': {
-        // ปราการพฤกษา: ระฆังผลึกแก้วพงไพรประสานก้องใส
         playSubImpact(engine, { startFreq: 120, endFreq: 68, duration: 0.28, gain: 0.18, wet: 0.5 });
         [587.33, 739.99, 880.0, 1174.66].forEach((f, i) => {
           playFMVoice(engine, { freq: f, ratio: 2.756, modIndex: 140, start: i * 0.045, duration: 0.75, gain: 0.095, wet: 0.78 });
@@ -449,7 +498,6 @@ export function playSfx(name) {
       }
 
       case 'blossom_of_benevolence': {
-        // บุปผาการุณย์: สายลมภูตพราย + กระดิ่งแก้วเรียงโน้ตก้องวิหาร
         playFilteredNoise(engine, { filterType: 'bandpass', freq: 1800, endFreq: 3200, q: 1.4, start: 0, duration: 0.55, attack: 0.08, gain: 0.1, wet: 0.75 });
         [523.25, 659.25, 783.99, 987.77, 1318.51, 1567.98].forEach((f, i) => {
           playFMVoice(engine, { freq: f, ratio: 2.0, modIndex: 85, start: i * 0.06, duration: 0.85, gain: 0.085, wet: 0.82 });
@@ -458,7 +506,6 @@ export function playSfx(name) {
       }
 
       case 'wrath_of_the_ancient_tree': {
-        // ★ มหาพฤกษาพิพากษา: แผ่นดินแยกสะเทือน + ฆ้องไพรโบราณ + คอร์ดเทพพงไพร
         playSubImpact(engine, { startFreq: 98, endFreq: 30, duration: 1.05, gain: 0.44, wet: 0.5 });
         playFilteredNoise(engine, { filterType: 'lowpass', freq: 780, endFreq: 140, q: 1.4, start: 0, duration: 0.78, gain: 0.26, wet: 0.6 });
         playFMVoice(engine, { freq: 146.83, ratio: 2.756, modIndex: 380, modDecay: 0.7, start: 0.04, duration: 1.35, gain: 0.18, wet: 0.85 });
@@ -470,7 +517,6 @@ export function playSfx(name) {
 
       // ==================== เมเปิ้ล (Maple Nightshade) ====================
       case 'razor_dash': {
-        // พุ่งคมมีดสายลม: แหวกอากาศพุ่งเร็ว + คมมีดเหล็กเฉือนคู่คมกริบ
         playFilteredNoise(engine, { filterType: 'bandpass', freq: 600, endFreq: 3400, q: 1.2, start: 0, duration: 0.16, gain: 0.22, wet: 0.35 });
         playSubImpact(engine, { startFreq: 140, endFreq: 55, start: 0.08, duration: 0.18, gain: 0.22 });
         playFMVoice(engine, { freq: 1420, endFreq: 420, ratio: 3.7, modIndex: 640, start: 0.08, duration: 0.22, gain: 0.12, wet: 0.45 });
@@ -479,7 +525,6 @@ export function playSfx(name) {
       }
 
       case 'vanish_strike': {
-        // คมมีดเร้นเงา: เงาดูดกลืนเสียงทุ้ม + แทงเหล็กสังหารแหลมเฉียบ
         playSubImpact(engine, { startFreq: 80, endFreq: 36, start: 0, duration: 0.22, gain: 0.24 });
         playFilteredNoise(engine, { filterType: 'lowpass', freq: 620, endFreq: 180, q: 1.8, start: 0, duration: 0.16, gain: 0.2, wet: 0.5 });
         playSubImpact(engine, { startFreq: 165, endFreq: 46, start: 0.11, duration: 0.26, gain: 0.3 });
@@ -488,14 +533,12 @@ export function playSfx(name) {
       }
 
       case 'shadow_evasion': {
-        // เงาเลือนหลบหลีก: ร่างเงาสลายเป็นหมอก + คลื่นถอยหลบใสคม
         playFilteredNoise(engine, { filterType: 'bandpass', freq: 2400, endFreq: 480, q: 2.0, start: 0, duration: 0.24, gain: 0.2, wet: 0.62 });
         playFMVoice(engine, { freq: 640, endFreq: 1280, ratio: 2.5, modIndex: 160, start: 0.03, duration: 0.26, gain: 0.11, wet: 0.68 });
         break;
       }
 
       case 'blink_step': {
-        // ย่างก้าวพริบตา: ฉีกมิติแก้วน้ำแข็ง + แฟลชโผล่อีกจุด
         playSubImpact(engine, { startFreq: 95, endFreq: 170, start: 0, duration: 0.12, gain: 0.2 });
         playFMVoice(engine, { freq: 420, endFreq: 1760, ratio: 2.9, modIndex: 320, start: 0, duration: 0.18, gain: 0.12, wet: 0.65 });
         playFMVoice(engine, { freq: 1567.98, ratio: 3.5, modIndex: 220, start: 0.11, duration: 0.42, gain: 0.11, wet: 0.78 });
@@ -503,7 +546,6 @@ export function playSfx(name) {
       }
 
       case 'phantom_eclipse': {
-        // ★ คราสเงาสะบั้นชีพ: วงคราสดูดเสียง + ฟันเหล็กไขว้รัว 5 จังหวะ + ปิดฉากเบสหนัก
         playSubImpact(engine, { startFreq: 115, endFreq: 32, duration: 0.85, gain: 0.4, wet: 0.45 });
         [0.06, 0.13, 0.2, 0.27, 0.36].forEach((t, i) => {
           playFilteredNoise(engine, { filterType: 'highpass', freq: 2600 + i * 280, endFreq: 750, q: 1.5, start: t, duration: 0.12, gain: 0.2, wet: 0.45 });
@@ -515,7 +557,6 @@ export function playSfx(name) {
 
       // ==================== เอลรันโด (Elrando Tempertia) ====================
       case 'luminous_bolt': {
-        // กระสุนแห่งแสง: หอกพลาสมาแสงสุริยะ + แรงกระแทกไฟฟ้าคม
         playSubImpact(engine, { startFreq: 160, endFreq: 52, start: 0.04, duration: 0.24, gain: 0.24 });
         playFMVoice(engine, { freq: 1480, endFreq: 360, ratio: 2.2, modIndex: 420, start: 0, duration: 0.24, gain: 0.13, wet: 0.52 });
         playFilteredNoise(engine, { filterType: 'highpass', freq: 2800, endFreq: 900, q: 1.6, start: 0.02, duration: 0.15, gain: 0.16, wet: 0.45 });
@@ -523,7 +564,6 @@ export function playSfx(name) {
       }
 
       case 'forked_lightning': {
-        // ง่ามสายฟ้า: สายฟ้าชิ่งเปรี๊ยะ 3 จังหวะ + ฟ้าร้องทุ้มรองรับ
         playSubImpact(engine, { startFreq: 120, endFreq: 40, duration: 0.55, gain: 0.3, wet: 0.5 });
         [0, 0.1, 0.2].forEach((t, i) => {
           playFilteredNoise(engine, { filterType: 'highpass', freq: 1900 + i * 420, endFreq: 420, q: 1.1, start: t, duration: 0.18, gain: 0.24, wet: 0.55 });
@@ -533,7 +573,6 @@ export function playSfx(name) {
       }
 
       case 'lightning_shackles': {
-        // อัสนีจองจำ: โซ่เหล็กฟาดล็อก + ไฟฟ้าแรงสูงสั่นช็อต
         playSubImpact(engine, { startFreq: 130, endFreq: 48, duration: 0.36, gain: 0.26 });
         playFMVoice(engine, { freq: 1320, ratio: 3.85, modIndex: 620, start: 0, duration: 0.24, gain: 0.13, wet: 0.6 });
         playVibratoPad(engine, { freq: 185, endFreq: 95, type: 'sawtooth', start: 0.05, duration: 0.52, gain: 0.11, vibHz: 38, vibDepth: 28, wet: 0.45 });
@@ -542,7 +581,6 @@ export function playSfx(name) {
       }
 
       case 'wrath_of_lightning': {
-        // โทสะของสายฟ้า: ฟ้าผ่าเปรี้ยงดิ่งลงมาฉับพลัน + เสียงฟ้าร้องก้องยาว
         playSubImpact(engine, { startFreq: 145, endFreq: 32, duration: 0.72, gain: 0.42, wet: 0.55 });
         playFilteredNoise(engine, { filterType: 'highpass', freq: 2400, endFreq: 220, q: 0.85, start: 0, duration: 0.46, gain: 0.3, wet: 0.65 });
         playFilteredNoise(engine, { filterType: 'lowpass', freq: 420, endFreq: 110, q: 1.2, start: 0.04, duration: 0.78, gain: 0.28, wet: 0.72 });
@@ -551,7 +589,6 @@ export function playSfx(name) {
       }
 
       case 'cataclysmic_horizon': {
-        // ★ อัสนีบาตทลายนภา: พายุฟ้าร้องคำรามยาว + ฟ้าผ่ากระหน่ำ 4 ระลอก
         playSubImpact(engine, { startFreq: 118, endFreq: 28, duration: 1.15, gain: 0.46, wet: 0.6 });
         playFilteredNoise(engine, { filterType: 'lowpass', freq: 520, endFreq: 95, q: 1.1, start: 0, duration: 1.1, gain: 0.3, wet: 0.8 });
         [0, 0.13, 0.27, 0.42].forEach((t, i) => {
@@ -564,7 +601,6 @@ export function playSfx(name) {
 
       // ==================== มอนสเตอร์ ====================
       case 'monster_strike': {
-        // กรงเล็บจู่โจม: คำรามทุ้มหนัก + กรงเล็บเฉือนกระแทก
         playSubImpact(engine, { startFreq: 128, endFreq: 42, duration: 0.34, gain: 0.34, wet: 0.4 });
         playFMVoice(engine, { freq: 145, endFreq: 64, ratio: 1.9, modIndex: 280, type: 'sawtooth', start: 0, duration: 0.28, gain: 0.15, wet: 0.48 });
         playFilteredNoise(engine, { filterType: 'bandpass', freq: 1800, endFreq: 380, q: 1.3, start: 0.04, duration: 0.22, gain: 0.24, wet: 0.4 });
