@@ -64,7 +64,6 @@ export function appendLogs(combatDoc, newEntries) {
   combatDoc.logs = [...(combatDoc.logs || []), ...entries].slice(-40);
 }
 
-// จับคู่สไตล์ VFX & SFX เฉพาะรายสกิล (รองรับท่าคัสตอมเพิ่มเติมในอนาคตด้วย)
 function resolveAbilityPresentation(ability) {
   const id = ability?.id || '';
   if (SIGNATURE_ABILITY_IDS.has(id)) {
@@ -313,7 +312,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
               sfx: 'blossom_of_benevolence',
               center: { col: candidateToken.col, row: candidateToken.row },
               radiusFt: 1,
-              casterRoll: { base: healRoll.total, mod: 0, total: healRoll.total, auto: true },
+              casterRoll: { base: healRoll.total, mod: 0, total: healRoll.total, auto: true, outcome: 'auto' },
               targets: [{ tokenId: candidateToken.id, text: `${z.icon} +${healed} HP`, color: '#6EE7B7', kind: 'heal' }],
             });
           }
@@ -340,7 +339,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
               origin: { col: z.col, row: Math.max(0, z.row - 2) },
               center: { col: candidateToken.col, row: candidateToken.row },
               path: [{ tokenId: candidateToken.id, col: candidateToken.col, row: candidateToken.row }],
-              casterRoll: { base: zDmg.total, mod: 0, total: zDmg.total, auto: true },
+              casterRoll: { base: zDmg.total, mod: 0, total: zDmg.total, auto: true, outcome: 'auto' },
               targets: [{ tokenId: candidateToken.id, text: `${z.icon} -${dmgRes.finalDamage}`, color: '#FB7185', kind: 'damage' }],
             });
           }
@@ -412,7 +411,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
           origin: { col: candidateToken.col, row: candidateToken.row },
           center: { col: candidateToken.col, row: candidateToken.row },
           path: [{ tokenId: candidateToken.id, col: candidateToken.col, row: candidateToken.row }],
-          casterRoll: { base: dot.total, mod: 0, total: dot.total, auto: true },
+          casterRoll: { base: dot.total, mod: 0, total: dot.total, auto: true, outcome: 'auto' },
           targets: [{ tokenId: candidateToken.id, text: `${st.icon} -${dmgRes.finalDamage}`, color: '#FB7185', kind: 'damage' }],
         });
       }
@@ -1013,6 +1012,24 @@ export function resolveAbilityCast({
     isNat1: Boolean(attackRoll?.isNat1),
   });
 
+  const presentation = resolveAbilityPresentation(ability);
+  const allMissed =
+    targets.length > 0 &&
+    !anyHit &&
+    targeting.shape !== 'tile' &&
+    rollSpec.effectType !== 'negate';
+
+  // กำหนดผลลัพธ์ของเต๋าสำหรับป้าย Success / Failed / Nat 1 / Nat 20 Rainbow
+  const rollOutcome = attackRoll
+    ? attackRoll.isNat20
+      ? 'crit'
+      : attackRoll.isNat1
+        ? 'fumble'
+        : allMissed
+          ? 'failed'
+          : 'success'
+    : 'auto';
+
   const casterRoll = attackRoll
     ? {
         base: attackRoll.chosen,
@@ -1021,6 +1038,7 @@ export function resolveAbilityCast({
         isNat20: attackRoll.isNat20,
         isNat1: attackRoll.isNat1,
         auto: false,
+        outcome: rollOutcome,
       }
     : {
         base: firstEffectRollTotal,
@@ -1029,14 +1047,8 @@ export function resolveAbilityCast({
         isNat20: false,
         isNat1: false,
         auto: true,
+        outcome: 'auto',
       };
-
-  const presentation = resolveAbilityPresentation(ability);
-  const allMissed =
-    targets.length > 0 &&
-    !anyHit &&
-    targeting.shape !== 'tile' &&
-    rollSpec.effectType !== 'negate';
 
   return {
     ok: true,

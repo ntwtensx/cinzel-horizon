@@ -6,6 +6,7 @@ import {
   Line,
   Circle,
   RegularPolygon,
+  Star,
   Group,
   Text,
   Label,
@@ -26,39 +27,10 @@ import { useMapStore } from '../../store/useMapStore.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
+import { HEAVY_STYLES, getVfxTimeline } from '../../utils/vfxTimeline.js';
 import TokenNode from './TokenNode.jsx';
 import AmbientBoardLayer from './AmbientBoardLayer.jsx';
 import SkillVfxLayer, { AnimatedGroundZones } from './SkillVfxLayer.jsx';
-
-const BURST_STYLES = new Set([
-  'grand_finale',
-  'wrath_of_the_ancient_tree',
-  'phantom_eclipse',
-  'cataclysmic_horizon',
-]);
-
-const HEAVY_STYLES = new Set([
-  'wrath_of_lightning',
-  'forked_lightning',
-  'vanish_strike',
-  'natures_wrath',
-  'blossom_of_benevolence',
-  'monster_strike',
-]);
-
-const INSTANT_STYLES = new Set([
-  'monster_strike',
-  'blink_step',
-  'shadow_evasion',
-]);
-
-function getImpactDelayMs(vfx) {
-  const style = vfx?.style || vfx?.abilityId || '';
-  if (BURST_STYLES.has(style)) return 1350;
-  if (INSTANT_STYLES.has(style)) return 0;
-  if (style === 'razor_dash') return 140;
-  return vfx?.casterRoll && !vfx.casterRoll.auto ? 240 : 190;
-}
 
 function getTouchDistance(t1, t2) {
   return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
@@ -126,116 +98,331 @@ function PingRipple({ ping }) {
   );
 }
 
-function OverheadDiceVfx({ x, y, roll, color, delayMs = 0 }) {
+// อนิเมชั่นลูกเต๋าเหนือหัว: ป้ายข้างๆ SUCCESS (เขียวทอง) / FAILED (เทา-แดง) / NAT 1 (เทาทั้งผืน+ออร่าแดง) / NAT 20 (สีรุ้ง!)
+function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
   const rootRef = useRef(null);
   const polyRef = useRef(null);
+  const auraOuterRef = useRef(null);
+  const auraInnerRef = useRef(null);
   const burstRef = useRef(null);
+  const badgeGroupRef = useRef(null);
+  const badgeRectRef = useRef(null);
+  const badgeTextRef = useRef(null);
+  const rainbowStarsRef = useRef(null);
+
   const [displayText, setDisplayText] = useState(() => String(Math.ceil(Math.random() * 20)));
   const [phase, setPhase] = useState('spin');
 
-  const accent = roll?.isNat20
-    ? '#FACC15'
-    : roll?.isNat1
-      ? '#FB7185'
-      : color || '#F2C679';
+  const isCrit = outcome === 'crit' || Boolean(roll?.isNat20);
+  const isFumble = outcome === 'fumble' || Boolean(roll?.isNat1);
+  const isSuccess = !isCrit && !isFumble && outcome === 'success';
+  const isFailed = !isCrit && !isFumble && outcome === 'failed';
+  const hasSideBadge = isCrit || isFumble || isSuccess || isFailed;
+
+  const palette = useMemo(() => {
+    if (isCrit) {
+      return {
+        dieFill: '#19142B',
+        dieStroke: '#FACC15',
+        dieText: '#FFFBEB',
+        auraColor: '#FACC15',
+        badgeText: '★ NAT 20! CRIT',
+        badgeBg: '#161128',
+        badgeStroke: '#FACC15',
+        badgeTextColor: '#FFFBEB',
+        badgeWidth: 118,
+      };
+    }
+    if (isFumble) {
+      // Nat 1: เทาทั้งผืน + ออร่าสีแดงเข้มชัดเจนรอบขอบ
+      return {
+        dieFill: '#475569',
+        dieStroke: '#94A3B8',
+        dieText: '#E2E8F0',
+        auraColor: '#EF4444',
+        badgeText: '☠ NAT 1!',
+        badgeBg: '#475569',
+        badgeStroke: '#EF4444',
+        badgeTextColor: '#E2E8F0',
+        badgeWidth: 86,
+      };
+    }
+    if (isSuccess) {
+      // ผ่าน: เขียวทอง
+      return {
+        dieFill: '#0B2D24',
+        dieStroke: '#FACC15',
+        dieText: '#FFFBEB',
+        auraColor: '#34D399',
+        badgeText: '✓ SUCCESS',
+        badgeBg: '#064E3B',
+        badgeStroke: '#FACC15',
+        badgeTextColor: '#6EE7B7',
+        badgeWidth: 96,
+      };
+    }
+    if (isFailed) {
+      // ไม่ผ่าน: เทา-แดง
+      return {
+        dieFill: '#334155',
+        dieStroke: '#EF4444',
+        dieText: '#FCA5A5',
+        auraColor: '#EF4444',
+        badgeText: '✕ FAILED',
+        badgeBg: '#334155',
+        badgeStroke: '#F87171',
+        badgeTextColor: '#FCA5A5',
+        badgeWidth: 88,
+      };
+    }
+    const base = color || '#F2C679';
+    return {
+      dieFill: '#151828',
+      dieStroke: base,
+      dieText: '#FFFBEB',
+      auraColor: base,
+      badgeText: '',
+      badgeBg: '#151828',
+      badgeStroke: base,
+      badgeTextColor: '#FFFBEB',
+      badgeWidth: 88,
+    };
+  }, [isCrit, isFumble, isSuccess, isFailed, color]);
 
   useEffect(() => {
     const root = rootRef.current;
     const poly = polyRef.current;
     const burst = burstRef.current;
+    const auraOuter = auraOuterRef.current;
+    const auraInner = auraInnerRef.current;
+    const badgeGroup = badgeGroupRef.current;
+    const badgeRect = badgeRectRef.current;
+    const badgeText = badgeTextRef.current;
+    const starsGroup = rainbowStarsRef.current;
     if (!root || !poly) return;
 
-    root.opacity(delayMs > 0 ? 0 : 1);
-    let anim = null;
+    const layer = root.getLayer();
+    let lastFlip = 0;
+    let locked = false;
 
-    const timer = setTimeout(() => {
-      if (!rootRef.current || !polyRef.current) return;
-      root.opacity(1);
+    const anim = new Konva.Animation((frame) => {
+      if (!frame) return;
+      const t = frame.time;
 
-      const layer = root.getLayer();
-      let lastFlip = 0;
-      let burstTriggered = false;
-
-      anim = new Konva.Animation((frame) => {
-        if (!frame) return;
-        const t = frame.time;
-
-        if (t < 600) {
-          poly.rotation(t * 0.95);
-          const pulse = 1 + Math.sin(t * 0.024) * 0.1;
-          poly.scale({ x: pulse, y: pulse });
-          if (t - lastFlip > 55) {
-            lastFlip = t;
-            setDisplayText(String(1 + Math.floor(Math.random() * 20)));
-          }
-        } else {
-          if (!burstTriggered) {
-            burstTriggered = true;
-            setPhase('burst');
-            setDisplayText(String(roll?.total ?? '★'));
-            poly.rotation(0);
-          }
-
-          const dt = t - 600;
-          if (burst && dt < 520) {
-            const p = dt / 520;
-            burst.radius(14 + p * 46);
-            burst.opacity(1 - p);
-          } else if (burst) {
-            burst.opacity(0);
-          }
-
-          if (dt < 220) {
-            const s = 1.42 - (dt / 220) * 0.34;
-            poly.scale({ x: s, y: s });
-          } else {
-            poly.scale({ x: 1.08, y: 1.08 });
-          }
-
-          if (dt > 700) {
-            const fade = Math.max(0, 1 - (dt - 700) / 480);
-            root.opacity(fade);
-            root.y(y - (dt - 700) * 0.045);
-          }
+      if (t < spinMs) {
+        poly.rotation(t * 0.98);
+        const pulse = 1 + Math.sin(t * 0.025) * 0.1;
+        poly.scale({ x: pulse, y: pulse });
+        if (t - lastFlip > 55) {
+          lastFlip = t;
+          setDisplayText(String(1 + Math.floor(Math.random() * 20)));
         }
-      }, layer);
+        return;
+      }
 
-      anim.start();
-    }, delayMs);
+      if (!locked) {
+        locked = true;
+        setPhase('locked');
+        setDisplayText(String(roll?.total ?? '★'));
+        poly.rotation(0);
+      }
 
-    return () => {
-      clearTimeout(timer);
-      anim?.stop();
-    };
-  }, [roll, y, delayMs]);
+      const dt = t - spinMs;
+
+      // 1. แรงดีดลูกเต๋าตอนล็อกเลข (Nat 1 สั่นแรงนิดๆ ให้ดูจังหวะพลาด)
+      if (dt < 220) {
+        const s = 1.44 - (dt / 220) * 0.34;
+        poly.scale({ x: s, y: s });
+      } else {
+        poly.scale({ x: 1.1, y: 1.1 });
+      }
+
+      if (isFumble && dt < 360) {
+        const decay = 1 - dt / 360;
+        poly.x(Math.sin(dt * 0.09) * 5 * decay);
+      } else {
+        poly.x(0);
+      }
+
+      // 2. คลื่นวงระเบิดรอบลูกเต๋า
+      if (burst) {
+        if (dt < 540) {
+          const p = dt / 540;
+          burst.radius(16 + p * (isCrit ? 58 : isFumble ? 50 : 44));
+          burst.opacity(1 - p);
+        } else {
+          burst.opacity(0);
+        }
+      }
+
+      // 3. ป้ายแจ้งเตือนข้างลูกเต๋าเด้งสไลด์ออกด้านขวา
+      if (badgeGroup && hasSideBadge) {
+        const popP = Math.min(1, dt / 240);
+        const overshoot = popP < 0.72 ? (popP / 0.72) * 1.12 : 1.12 - ((popP - 0.72) / 0.28) * 0.12;
+        badgeGroup.opacity(Math.min(1, dt / 110));
+        badgeGroup.scale({ x: Math.max(0.05, overshoot), y: Math.max(0.05, overshoot) });
+        badgeGroup.x(20 + Math.min(1, popP) * 11);
+      }
+
+      // 4. เอฟเฟกต์สีพิเศษตามผลลัพธ์
+      if (isCrit) {
+        // สีรุ้งไล่เฉด 60fps ทั้งขอบเต๋า, ออร่า, วงระเบิด, ป้ายข้อความ และดาวประกาย
+        const hue = (dt * 0.42) % 360;
+        const hue2 = (hue + 95) % 360;
+        const hue3 = (hue + 210) % 360;
+        const c1 = `hsl(${hue}, 96%, 64%)`;
+        const c2 = `hsl(${hue2}, 96%, 68%)`;
+        const c3 = `hsl(${hue3}, 96%, 72%)`;
+
+        poly.stroke(c1);
+        poly.shadowColor(c1);
+        if (burst) {
+          burst.stroke(c2);
+          burst.shadowColor(c2);
+        }
+        if (auraOuter) {
+          auraOuter.opacity(0.88);
+          auraOuter.stroke(c1);
+          auraOuter.shadowColor(c2);
+          auraOuter.rotation((dt / 1000) * 120);
+        }
+        if (auraInner) {
+          auraInner.opacity(0.65);
+          auraInner.stroke(c3);
+          auraInner.rotation(-(dt / 1000) * 150);
+        }
+        if (badgeRect) {
+          badgeRect.stroke(c1);
+          badgeRect.shadowColor(c2);
+        }
+        if (badgeText) {
+          badgeText.fill(c2);
+        }
+        if (starsGroup) {
+          starsGroup.opacity(dt < 900 ? 0.95 : Math.max(0, 1 - (dt - 900) / 360));
+          starsGroup.rotation((dt / 1000) * 95);
+          const sc = 0.65 + Math.min(1, dt / 260) * 0.52;
+          starsGroup.scale({ x: sc, y: sc });
+        }
+      } else if (isFumble) {
+        // Nat 1: หน้าเต๋าเทาทั้งผืน ล้อมด้วยออร่าสีแดงกระเพื่อมเข้มชัดเจน
+        const pulse = 0.68 + Math.sin(dt * 0.022) * 0.3;
+        if (auraOuter) {
+          auraOuter.opacity(pulse);
+          auraOuter.scale({ x: 1 + Math.sin(dt * 0.018) * 0.08, y: 1 + Math.sin(dt * 0.018) * 0.08 });
+          auraOuter.rotation(-(dt / 1000) * 48);
+        }
+        if (auraInner) {
+          auraInner.opacity(0.5 + Math.sin(dt * 0.028) * 0.25);
+        }
+      } else if (isSuccess) {
+        // Success: ออร่าเขียวทองสว่างนุ่ม
+        if (auraOuter) {
+          auraOuter.opacity(0.72);
+          auraOuter.rotation((dt / 1000) * 55);
+        }
+      } else if (isFailed) {
+        // Failed: ขอบแดงจางๆ
+        if (auraOuter) {
+          auraOuter.opacity(0.45);
+        }
+      }
+
+      // 5. ค้างให้อ่านผลชัดเจนแล้วค่อยลอยจางหาย
+      const holdMs = isCrit || isFumble ? 1020 : 840;
+      const fadeMs = 460;
+      if (dt > holdMs) {
+        const fade = Math.max(0, 1 - (dt - holdMs) / fadeMs);
+        root.opacity(fade);
+        root.y(y - (dt - holdMs) * 0.045);
+        if (fade <= 0) {
+          anim.stop();
+        }
+      }
+    }, layer);
+
+    anim.start();
+    return () => anim.stop();
+  }, [roll, y, spinMs, isCrit, isFumble, isSuccess, isFailed, hasSideBadge]);
 
   const modLabel =
-    phase === 'burst' && !roll?.auto && roll?.mod
+    phase === 'locked' && roll?.mod
       ? `${roll.base}${roll.mod > 0 ? `+${roll.mod}` : roll.mod}`
       : '';
 
   return (
     <Group ref={rootRef} x={x} y={y} listening={false}>
+      {/* ออร่าวงนอก (Nat 1 แดงเข้มชัดเจน / Nat 20 สีรุ้ง / Success เขียวทอง) */}
       <Circle
-        ref={burstRef}
-        radius={14}
-        stroke={accent}
-        strokeWidth={3.5}
+        ref={auraInnerRef}
+        radius={25}
+        fill={isFumble ? 'rgba(220, 38, 38, 0.38)' : undefined}
+        stroke={isCrit ? '#38BDF8' : palette.auraColor}
+        strokeWidth={isFumble ? 4.5 : 2.2}
         opacity={0}
-        shadowColor={accent}
-        shadowBlur={24}
+        shadowColor={isFumble ? '#DC2626' : palette.auraColor}
+        shadowBlur={isFumble ? 34 : 22}
+        shadowOpacity={1}
+        globalCompositeOperation="lighter"
+      />
+      <Circle
+        ref={auraOuterRef}
+        radius={28}
+        stroke={palette.auraColor}
+        strokeWidth={isFumble ? 3.5 : isCrit ? 3.2 : 2.4}
+        dash={isFumble ? [6, 4] : [10, 5]}
+        opacity={0}
+        shadowColor={isFumble ? '#EF4444' : palette.auraColor}
+        shadowBlur={isFumble ? 30 : 24}
+        shadowOpacity={1}
+        globalCompositeOperation="lighter"
       />
 
+      {/* ดาวประกายสีรุ้งรอบลูกเต๋าสำหรับ Nat 20 */}
+      {isCrit && (
+        <Group ref={rainbowStarsRef} opacity={0} scaleX={0.5} scaleY={0.5}>
+          {['#FB7185', '#FACC15', '#34D399', '#38BDF8', '#C084FC', '#F472B6'].map((hex, i) => {
+            const ang = (i / 6) * Math.PI * 2;
+            return (
+              <Star
+                key={i}
+                x={Math.cos(ang) * 34}
+                y={Math.sin(ang) * 34}
+                numPoints={4}
+                innerRadius={2.2}
+                outerRadius={6.5}
+                fill={hex}
+                shadowColor={hex}
+                shadowBlur={12}
+                globalCompositeOperation="lighter"
+              />
+            );
+          })}
+        </Group>
+      )}
+
+      {/* วงระเบิดขยายตอนล็อกเลข */}
+      <Circle
+        ref={burstRef}
+        radius={16}
+        stroke={palette.auraColor}
+        strokeWidth={3.8}
+        opacity={0}
+        shadowColor={palette.auraColor}
+        shadowBlur={26}
+      />
+
+      {/* ตัวลูกเต๋า D20 ทรงหกเหลี่ยม */}
       <RegularPolygon
         ref={polyRef}
         sides={6}
-        radius={20}
-        fill={phase === 'burst' ? '#151828' : '#1E2236'}
-        stroke={accent}
-        strokeWidth={phase === 'burst' ? 3 : 2.2}
-        shadowColor={accent}
-        shadowBlur={phase === 'burst' ? 28 : 18}
-        shadowOpacity={0.95}
+        radius={21}
+        fill={phase === 'locked' ? palette.dieFill : '#1E2236'}
+        stroke={phase === 'locked' ? palette.dieStroke : color || '#F2C679'}
+        strokeWidth={phase === 'locked' ? 3.2 : 2.2}
+        shadowColor={phase === 'locked' ? (isFumble ? '#EF4444' : palette.dieStroke) : color || '#F2C679'}
+        shadowBlur={phase === 'locked' ? (isFumble ? 28 : 26) : 16}
+        shadowOpacity={0.96}
       />
 
       <Text
@@ -244,26 +431,59 @@ function OverheadDiceVfx({ x, y, roll, color, delayMs = 0 }) {
         y={-11}
         width={56}
         align="center"
-        fontSize={phase === 'burst' ? 19 : 15}
+        fontSize={phase === 'locked' ? 19 : 15}
         fontStyle="bold"
         fontFamily="Cinzel"
-        fill={phase === 'burst' ? '#FFFBEB' : accent}
+        fill={phase === 'locked' ? palette.dieText : color || '#F2C679'}
         stroke="#0A0C12"
         strokeWidth={3}
         fillAfterStrokeEnabled
       />
 
+      {/* ป้ายผลลัพธ์ขนาดกะทัดรัดเด้งด้านข้างลูกเต๋า */}
+      {hasSideBadge && (
+        <Group ref={badgeGroupRef} x={20} y={-13} opacity={0} scaleX={0.2} scaleY={0.2}>
+          <Rect
+            ref={badgeRectRef}
+            width={palette.badgeWidth}
+            height={25}
+            cornerRadius={12}
+            fill={palette.badgeBg}
+            stroke={palette.badgeStroke}
+            strokeWidth={isFumble || isCrit ? 2.4 : 1.8}
+            shadowColor={isFumble ? '#EF4444' : palette.auraColor}
+            shadowBlur={isFumble ? 24 : 18}
+            shadowOpacity={0.95}
+          />
+          <Text
+            ref={badgeTextRef}
+            text={palette.badgeText}
+            x={0}
+            y={5}
+            width={palette.badgeWidth}
+            align="center"
+            fontSize={11.5}
+            fontStyle="bold"
+            fontFamily="Cinzel"
+            fill={palette.badgeTextColor}
+            stroke="#090B12"
+            strokeWidth={2.2}
+            fillAfterStrokeEnabled
+          />
+        </Group>
+      )}
+
       {modLabel && (
         <Text
-          text={roll?.isNat20 ? 'NAT 20!' : roll?.isNat1 ? 'NAT 1!' : modLabel}
+          text={modLabel}
           x={-44}
-          y={22}
+          y={24}
           width={88}
           align="center"
           fontSize={10.5}
           fontStyle="bold"
           fontFamily="Cinzel"
-          fill={accent}
+          fill={isFumble ? '#CBD5E1' : isFailed ? '#FCA5A5' : isSuccess ? '#FDE68A' : palette.dieStroke}
           stroke="#0A0C12"
           strokeWidth={2.5}
           fillAfterStrokeEnabled
@@ -429,18 +649,18 @@ export default function BattleCanvas({ stageRef }) {
     });
   }, [stageRef, boardW, boardH]);
 
-  // Impact Juice: หรี่ฉากหลังคัตอิน + สั่นหน้าจอ + แฟลชวาบตอนเอฟเฟกต์ Burst ลงกระดาน
+  // Impact Juice: หรี่ฉากช่วงสร้างวงเวท/ท่าใหญ่ + สั่นหน้าจอ + แฟลชวาบตรงจังหวะปะทะจาก vfxTimeline
   useEffect(() => {
     const latest = vfxList[vfxList.length - 1];
     if (!latest || latest.id === lastProcessedVfxIdRef.current) return;
     lastProcessedVfxIdRef.current = latest.id;
 
-    const style = latest.style || latest.abilityId || 'none';
-    if (style === 'none') return;
+    const tl = getVfxTimeline(latest);
+    if (!tl.hasSkillVfx) return;
 
-    const isBurst = BURST_STYLES.has(style);
-    const isCrit = Boolean(latest.casterRoll?.isNat20);
-    const isHeavy = HEAVY_STYLES.has(style);
+    const isBurst = tl.isBurst;
+    const isCrit = tl.outcome === 'crit';
+    const isHeavy = HEAVY_STYLES.has(tl.style);
     const hasDamage = (latest.targets || []).some(
       (t) => t.kind === 'damage' || t.kind === 'crit'
     );
@@ -449,18 +669,18 @@ export default function BattleCanvas({ stageRef }) {
     const dimNode = dimOverlayRef.current;
     const flashNode = flashOverlayRef.current;
 
-    const shakePower = isBurst ? 11.5 : isCrit ? 8.5 : isHeavy ? 5.5 : hasDamage ? 3 : 0;
-    const shakeMs = isBurst ? 620 : isCrit ? 420 : isHeavy ? 320 : 220;
-    const impactDelay = getImpactDelayMs(latest);
-    const dimStartDelay = isBurst ? 1020 : 0;
+    const shakePower = isBurst ? 12 : isCrit ? 9 : isHeavy ? 5.5 : hasDamage ? 3.2 : 0;
+    const shakeMs = isBurst ? 640 : isCrit ? 450 : isHeavy ? 320 : 220;
 
     let shakeAnim = null;
     let dimAnim = null;
 
+    // หรี่ฉากหลังเริ่มพร้อมจังหวะสร้างวงเวทชาร์จสำหรับ Burst / Crit / ฟ้าผ่าใหญ่
+    const shouldDim = isBurst || isCrit || tl.style === 'wrath_of_lightning';
     const dimTimer = setTimeout(() => {
-      if (!(isBurst || isCrit || style === 'wrath_of_lightning') || !dimNode) return;
+      if (!shouldDim || !dimNode) return;
       const dimLayer = dimNode.getLayer();
-      const dimDur = isBurst ? 2150 : 860;
+      const dimDur = isBurst ? 2250 : 1200;
       const peakOpacity = isBurst ? 0.56 : 0.34;
 
       dimAnim = new Konva.Animation((frame) => {
@@ -479,12 +699,13 @@ export default function BattleCanvas({ stageRef }) {
         }
       }, dimLayer);
       dimAnim.start();
-    }, dimStartDelay);
+    }, tl.castStartMs);
 
-    const timer = setTimeout(() => {
+    // สั่นกระดานและแฟลชวาบตรงจังหวะลำแสง/สกิลปะทะเป้า
+    const impactTimer = setTimeout(() => {
       if (shakePower <= 0 || layers.length === 0) return;
 
-      if (flashNode && (isBurst || isCrit || style === 'wrath_of_lightning')) {
+      if (flashNode && shouldDim) {
         flashNode.fill(latest.color || '#FFFBEB');
       }
 
@@ -500,9 +721,9 @@ export default function BattleCanvas({ stageRef }) {
           lyr.offsetY(oy);
         }
 
-        if (flashNode && (isBurst || isCrit || style === 'wrath_of_lightning')) {
-          const fp = Math.min(1, frame.time / 170);
-          flashNode.opacity(Math.max(0, (1 - fp) * (isBurst ? 0.28 : 0.16)));
+        if (flashNode && shouldDim) {
+          const fp = Math.min(1, frame.time / 180);
+          flashNode.opacity(Math.max(0, (1 - fp) * (isBurst ? 0.28 : 0.18)));
         }
 
         if (p >= 1) {
@@ -515,11 +736,11 @@ export default function BattleCanvas({ stageRef }) {
         }
       }, layers);
       shakeAnim.start();
-    }, impactDelay);
+    }, tl.impactMs);
 
     return () => {
       clearTimeout(dimTimer);
-      clearTimeout(timer);
+      clearTimeout(impactTimer);
       shakeAnim?.stop();
       dimAnim?.stop();
       for (const lyr of layers) {
@@ -534,10 +755,10 @@ export default function BattleCanvas({ stageRef }) {
   const hitEventByToken = useMemo(() => {
     const mapByToken = {};
     for (const vfx of vfxList) {
-      const delayMs = getImpactDelayMs(vfx);
+      const tl = getVfxTimeline(vfx);
       for (const t of vfx.targets || []) {
         if (t.kind === 'damage' || t.kind === 'crit' || t.kind === 'heal' || t.kind === 'shield') {
-          mapByToken[t.tokenId] = { id: `${vfx.id}:${t.tokenId}`, kind: t.kind, delayMs };
+          mapByToken[t.tokenId] = { id: `${vfx.id}:${t.tokenId}`, kind: t.kind, delayMs: tl.impactMs };
         }
       }
     }
@@ -1280,7 +1501,7 @@ export default function BattleCanvas({ stageRef }) {
         ))}
       </Layer>
 
-      {/* เลเยอร์ 3: หรี่ฉาก Burst, แฟลชปะทะ, ไม้บรรทัด, ลำแสง VFX 3.0, ลูกเต๋า และดาเมจ */}
+      {/* เลเยอร์ 3: หรี่ฉาก, แฟลชปะทะ, ไม้บรรทัด, วงแหวนเวท & ลำแสง VFX, ลูกเต๋า และดาเมจ */}
       <Layer ref={vfxLayerRef} listening={false}>
         <Rect
           ref={dimOverlayRef}
@@ -1343,12 +1564,13 @@ export default function BattleCanvas({ stageRef }) {
 
         <SkillVfxLayer vfxList={vfxList} tokens={tokens} tileSize={tileSize} />
 
+        {/* เฟส 1: ลูกเต๋าเหนือหัว (แสดงเฉพาะท่าที่มีการทอยเต๋าจริง) */}
         {vfxList.map((vfx) => {
-          if (!vfx.casterId || !vfx.casterRoll) return null;
+          const tl = getVfxTimeline(vfx);
+          if (!vfx.casterId || !tl.hasRoll) return null;
           const caster = tokens.find((tok) => tok.id === vfx.casterId);
           if (!caster) return null;
           const pos = gridToCenterPx(caster.col, caster.row, tileSize);
-          const isBurst = BURST_STYLES.has(vfx.style || vfx.abilityId || '');
           return (
             <OverheadDiceVfx
               key={`dice-${vfx.id}`}
@@ -1356,19 +1578,15 @@ export default function BattleCanvas({ stageRef }) {
               y={pos.y - 72}
               roll={vfx.casterRoll}
               color={vfx.color}
-              delayMs={isBurst ? 850 : 0}
+              outcome={tl.outcome}
+              spinMs={tl.diceSpinMs}
             />
           );
         })}
 
+        {/* เฟส 4: ตัวเลขดาเมจ/ฮีล/MISS เด้งขึ้นหลังลำแสงปะทะ */}
         {vfxList.map((vfx) => {
-          const isBurst = BURST_STYLES.has(vfx.style || vfx.abilityId || '');
-          const baseDelay = isBurst
-            ? 1450
-            : Math.max(
-                getImpactDelayMs(vfx),
-                vfx.casterRoll && !vfx.casterRoll.auto ? 460 : 0
-              );
+          const tl = getVfxTimeline(vfx);
           return (vfx.targets || []).map((t, idx) => {
             const targetToken = tokens.find((tok) => tok.id === t.tokenId);
             if (!targetToken) return null;
@@ -1381,7 +1599,7 @@ export default function BattleCanvas({ stageRef }) {
                 text={t.text}
                 color={t.color}
                 kind={t.kind}
-                delayMs={baseDelay}
+                delayMs={tl.floatTextMs}
               />
             );
           });

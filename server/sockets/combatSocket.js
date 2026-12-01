@@ -309,6 +309,7 @@ export function registerCombatSocket(io, socket) {
               isNat20: Boolean(result.isNat20),
               isNat1: Boolean(result.isNat1),
               auto: false,
+              outcome: result.isNat20 ? 'crit' : result.isNat1 ? 'fumble' : null,
             },
             targets: [],
           });
@@ -791,6 +792,7 @@ export function registerCombatSocket(io, socket) {
           color: escaped ? '#6EE7B7' : '#FB7185',
           style: 'aura',
           sfx: escaped ? 'shield' : 'miss',
+          missed: !escaped,
           center: { col: token.col, row: token.row },
           radiusFt: 0,
           casterRoll: {
@@ -800,6 +802,13 @@ export function registerCombatSocket(io, socket) {
             isNat20: rolled.isNat20,
             isNat1: rolled.isNat1,
             auto: false,
+            outcome: rolled.isNat20
+              ? 'crit'
+              : rolled.isNat1
+                ? 'fumble'
+                : escaped
+                  ? 'success'
+                  : 'failed',
           },
           targets: [
             {

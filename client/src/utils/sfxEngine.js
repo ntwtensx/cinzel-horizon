@@ -32,7 +32,6 @@ let sfxVolume = readInitialVolume();
 
 function computeEffectiveGain() {
   if (isMuted || sfxVolume <= 0) return 0;
-  // ใช้เส้นโค้งกำลัง 1.3 เพื่อให้ช่วงปรับเสียงเบา-ดังนุ่มนวลตรงตามการได้ยินจริง
   return Math.pow(sfxVolume, 1.3) * 0.95;
 }
 
@@ -42,7 +41,6 @@ function applyMasterGain() {
   masterGainNode.gain.setTargetAtTime(target, audioCtx.currentTime, 0.015);
 }
 
-// สร้าง Impulse Response จำลองเสียงก้องห้องโถงวิหาร (Cathedral Reverb) แบบสเตอริโอ
 function createCathedralImpulse(ctx, durationSec = 2.15, decay = 2.9) {
   const rate = ctx.sampleRate;
   const length = Math.floor(rate * durationSec);
@@ -355,7 +353,6 @@ export function getSfxVolume() {
 
 export function setSfxMuted(next) {
   isMuted = Boolean(next);
-  // หากกดเปิดเสียงแต่ระดับเดิมอยู่ที่ 0% ให้คืนค่ามาที่ 60% อัตโนมัติ
   if (!isMuted && sfxVolume <= 0) {
     sfxVolume = 0.6;
     try {
@@ -607,7 +604,47 @@ export function playSfx(name) {
         break;
       }
 
-      // ==================== เสียงระบบทั่วไป ====================
+      // ==================== เสียงประกอบขั้นอนิเมชั่น & ระบบทั่วไป ====================
+      case 'cast_charge': {
+        // เสียงรวบพลังงานเวทไต่ระดับตอนสร้างวงแหวนเวทใต้เท้าก่อนปล่อยสกิล
+        playFMVoice(engine, {
+          freq: 260,
+          endFreq: 780,
+          ratio: 2.0,
+          modIndex: 140,
+          start: 0,
+          duration: 0.44,
+          attack: 0.08,
+          gain: 0.1,
+          wet: 0.72,
+        });
+        playFilteredNoise(engine, {
+          filterType: 'bandpass',
+          freq: 520,
+          endFreq: 2600,
+          q: 2.4,
+          start: 0,
+          duration: 0.42,
+          attack: 0.09,
+          gain: 0.09,
+          wet: 0.68,
+        });
+        break;
+      }
+
+      case 'roll_success': {
+        // กระดิ่งเขียวทองใสสั้นๆ เมื่อทอยผ่าน
+        playFMVoice(engine, { freq: 659.25, ratio: 2.0, modIndex: 85, start: 0, duration: 0.28, gain: 0.095, wet: 0.65 });
+        playFMVoice(engine, { freq: 987.77, ratio: 2.0, modIndex: 95, start: 0.07, duration: 0.34, gain: 0.1, wet: 0.7 });
+        break;
+      }
+
+      case 'roll_fail': {
+        // เสียงทุ้มหม่นสั้นๆ เมื่อทอยไม่ผ่าน
+        playFMVoice(engine, { freq: 245, endFreq: 165, ratio: 1.45, modIndex: 130, type: 'triangle', start: 0, duration: 0.28, gain: 0.1, wet: 0.42 });
+        break;
+      }
+
       case 'dice': {
         [0, 0.06, 0.13, 0.21].forEach((t, i) => {
           playFilteredNoise(engine, {
@@ -624,16 +661,19 @@ export function playSfx(name) {
       }
 
       case 'nat20': {
-        playSubImpact(engine, { startFreq: 130, endFreq: 65, duration: 0.38, gain: 0.24, wet: 0.5 });
-        [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => {
-          playFMVoice(engine, { freq: f, ratio: 2.0, modIndex: 130, start: i * 0.065, duration: 0.72, gain: 0.12, wet: 0.72 });
+        // คอร์ดสีรุ้งเรืองรองเมื่อได้ Nat 20 / Crit
+        playSubImpact(engine, { startFreq: 140, endFreq: 68, duration: 0.44, gain: 0.26, wet: 0.55 });
+        [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
+          playFMVoice(engine, { freq: f, ratio: 2.0, modIndex: 135, start: i * 0.055, duration: 0.82, gain: 0.115, wet: 0.78 });
         });
         break;
       }
 
       case 'nat1': {
-        playSubImpact(engine, { startFreq: 110, endFreq: 42, duration: 0.46, gain: 0.28, wet: 0.5 });
-        playFMVoice(engine, { freq: 196, endFreq: 88, ratio: 1.41, modIndex: 220, type: 'sawtooth', start: 0, duration: 0.45, gain: 0.12, wet: 0.55 });
+        // เสียงทุ้มตกฮวบพร้อมหางเสียงออร่าแดงเมื่อออก Nat 1
+        playSubImpact(engine, { startFreq: 118, endFreq: 36, duration: 0.56, gain: 0.34, wet: 0.55 });
+        playFMVoice(engine, { freq: 196, endFreq: 76, ratio: 1.41, modIndex: 260, type: 'sawtooth', start: 0, duration: 0.54, gain: 0.13, wet: 0.58 });
+        playFMVoice(engine, { freq: 146.83, endFreq: 62, ratio: 1.5, modIndex: 190, type: 'triangle', start: 0.08, duration: 0.48, gain: 0.1, wet: 0.55 });
         break;
       }
 

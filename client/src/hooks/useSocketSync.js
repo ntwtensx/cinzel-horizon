@@ -6,13 +6,7 @@ import { useRoomStore } from '../store/useRoomStore.js';
 import { useMapStore } from '../store/useMapStore.js';
 import { useCombatStore } from '../store/useCombatStore.js';
 import { playSfx } from '../utils/sfxEngine.js';
-
-const BURST_STYLES = new Set([
-  'grand_finale',
-  'wrath_of_the_ancient_tree',
-  'phantom_eclipse',
-  'cataclysmic_horizon',
-]);
+import { getVfxTimeline } from '../utils/vfxTimeline.js';
 
 let spotlightTimer = null;
 let errorTimer = null;
@@ -121,11 +115,12 @@ export function useSocketSync() {
     };
 
     const onDiceResult = (result) => {
+      // เสียงทอยเต๋าอิสระ/18 ทักษะ: หมุนทันที -> เล่นเสียง Nat 20/1 ตอนล็อกเลขที่ 560ms
       playSfx('dice');
       if (result?.isNat20) {
-        setTimeout(() => playSfx('nat20'), 280);
+        setTimeout(() => playSfx('nat20'), 560);
       } else if (result?.isNat1) {
-        setTimeout(() => playSfx('nat1'), 280);
+        setTimeout(() => playSfx('nat1'), 560);
       }
 
       useCombatStore.getState().setSpotlightRoll(result);
@@ -137,43 +132,46 @@ export function useSocketSync() {
 
     const onCombatVfx = (vfx) => {
       useMapStore.getState().addVfx(vfx);
+      const tl = getVfxTimeline(vfx);
 
-      const styleKey = vfx?.abilityId || vfx?.style || '';
-      const isBurst = BURST_STYLES.has(styleKey);
-      const hasRollSpin = Boolean(vfx?.casterRoll && !vfx.casterRoll.auto);
-
-      if (isBurst) {
-        // เล่นเสียงเปิดคัตอินตอนแบนเนอร์เข้า แล้วค่อยระเบิดเสียงสกิลหลักหลังคัตอินหาย
-        playSfx('warp');
-        if (hasRollSpin) {
-          setTimeout(() => playSfx('dice'), 850);
-        }
-        if (vfx?.sfx && vfx.sfx !== 'dice') {
-          setTimeout(() => playSfx(vfx.sfx), 1320);
-        }
-        if (vfx?.casterRoll?.isNat20) {
-          setTimeout(() => playSfx('nat20'), 1520);
-        } else if (vfx?.casterRoll?.isNat1) {
-          setTimeout(() => playSfx('nat1'), 1520);
-        }
-      } else {
-        if (hasRollSpin) {
+      // กรณีมีเอฟเฟกต์สกิล ควบคุมเสียงทีละเฟสให้ตรงจังหวะภาพเป๊ะ
+      // (ถ้า style === 'none' จากการทอยเต๋าอิสระ เสียงถูกเล่นผ่าน onDiceResult แล้ว)
+      if (tl.hasSkillVfx) {
+        // เฟส 1: เสียงทอยลูกเต๋า -> เสียงแจ้งผลลัพธ์ตอนล็อกเลข
+        if (tl.hasRoll) {
           playSfx('dice');
+          setTimeout(() => {
+            if (tl.outcome === 'crit') {
+              playSfx('nat20');
+            } else if (tl.outcome === 'fumble') {
+              playSfx('nat1');
+            } else if (tl.outcome === 'success') {
+              playSfx('roll_success');
+            } else if (tl.outcome === 'failed') {
+              playSfx('roll_fail');
+            }
+          }, tl.diceLockMs);
         }
-        const impactDelay = hasRollSpin ? 180 : 0;
+
+        // เฟส 2: เสียงเปิดฉากคัตอินท่าไม้ตาย Burst 100%
+        if (tl.isBurst) {
+          setTimeout(() => playSfx('warp'), tl.cutInStartMs);
+        }
+
+        // เฟส 3: เสียงรวบพลังงานสร้างวงแหวนเวทใต้เท้าผู้ร่าย
+        if (tl.castDurationMs > 0) {
+          setTimeout(() => playSfx('cast_charge'), tl.castStartMs);
+        }
+
+        // เฟส 4: เสียงปล่อยลำแสง/สกิลหลัก
         if (vfx?.sfx && vfx.sfx !== 'dice') {
-          setTimeout(() => playSfx(vfx.sfx), impactDelay);
-        }
-        if (vfx?.casterRoll?.isNat20) {
-          setTimeout(() => playSfx('nat20'), 540);
-        } else if (vfx?.casterRoll?.isNat1) {
-          setTimeout(() => playSfx('nat1'), 540);
+          setTimeout(() => playSfx(vfx.sfx), tl.launchMs);
         }
       }
 
       setTimeout(() => {
         useMapStore.getState().removeVfx(vfx.id);
-      }, isBurst ? 4200 : 2800);
+      }, tl.cleanupMs);
     };
 
     const onReactionPrompt = (prompt) => {

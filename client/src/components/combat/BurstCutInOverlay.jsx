@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles } from 'lucide-react';
 import { getCharacterBlueprint } from '@shared/characters/index.js';
 import { useMapStore } from '../../store/useMapStore.js';
+import { getVfxTimeline } from '../../utils/vfxTimeline.js';
 
 const BURST_CATALOG = {
   grand_finale: {
@@ -16,6 +17,8 @@ const BURST_CATALOG = {
     nameEn: 'WRATH OF THE ANCIENT TREE',
     nameTh: 'มหาพฤกษาพิพากษา',
     tagline: 'ปลุกอาณาจักรพฤกษาศักดิ์สิทธิ์พิพากษาทุกสรรพสิ่ง',
+    paletteOverride: ['#581C87', '#F4DDA7', '#A855F7'],
+    accentOverride: '#C084FC',
   },
   phantom_eclipse: {
     characterId: 'maple',
@@ -37,7 +40,8 @@ export default function BurstCutInOverlay() {
   const [imgFailed, setImgFailed] = useState(false);
 
   const lastIdRef = useRef('');
-  const timerRef = useRef(null);
+  const startTimerRef = useRef(null);
+  const hideTimerRef = useRef(null);
 
   useEffect(() => {
     const latest = vfxList[vfxList.length - 1];
@@ -48,31 +52,49 @@ export default function BurstCutInOverlay() {
     if (!meta) return;
 
     lastIdRef.current = latest.id;
+    const tl = getVfxTimeline(latest);
     const bp = getCharacterBlueprint(meta.characterId);
-    const palette = bp?.palette || ['#7C3B4F', '#ECC35A', '#4F374F'];
+    const palette = meta.paletteOverride || bp?.palette || ['#7C3B4F', '#ECC35A', '#4F374F'];
+    const accent = meta.accentOverride || bp?.color || palette[1] || '#FACC15';
 
-    setImgFailed(false);
-    setCutIn({
+    const payload = {
       id: latest.id,
       nameEn: meta.nameEn,
       nameTh: meta.nameTh,
       tagline: meta.tagline,
       characterNameTh: bp?.nameTh || '',
-      characterTitle: bp?.title || '',
       avatar: bp?.avatar || '',
       icon: bp?.icon || '★',
-      accent: bp?.color || palette[1] || '#FACC15',
+      accent,
       palette,
-    });
+    };
 
-    // ค้างคัตอิน 1.0 วินาที แล้วสไลด์หายไปก่อนเอฟเฟกต์ Burst จะลงกระดานที่ 1.35 วินาที
-    clearTimeout(timerRef.current);
-    timerRef.current = setTimeout(() => {
-      setCutIn(null);
-    }, 1000);
+    clearTimeout(startTimerRef.current);
+    clearTimeout(hideTimerRef.current);
+
+    const showBanner = () => {
+      setImgFailed(false);
+      setCutIn(payload);
+      hideTimerRef.current = setTimeout(() => {
+        setCutIn(null);
+      }, tl.cutInDurationMs || 950);
+    };
+
+    // หากท่า Burst มีการทอยเต๋า รอให้เต๋าหมุนและโชว์ป้ายผลจบก่อนแล้วค่อยพาดคัตอิน
+    if (tl.cutInStartMs > 0) {
+      startTimerRef.current = setTimeout(showBanner, tl.cutInStartMs);
+    } else {
+      showBanner();
+    }
   }, [vfxList]);
 
-  useEffect(() => () => clearTimeout(timerRef.current), []);
+  useEffect(
+    () => () => {
+      clearTimeout(startTimerRef.current);
+      clearTimeout(hideTimerRef.current);
+    },
+    []
+  );
 
   return (
     <AnimatePresence>
@@ -82,7 +104,7 @@ export default function BurstCutInOverlay() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.2 }}
+          transition={{ duration: 0.18 }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -98,7 +120,7 @@ export default function BurstCutInOverlay() {
             initial={{ x: '-22%', scaleY: 0.35, opacity: 0 }}
             animate={{ x: '0%', scaleY: 1, opacity: 1 }}
             exit={{ x: '18%', scaleY: 0.25, opacity: 0 }}
-            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
             style={{
               width: '112vw',
               transform: 'rotate(-3.2deg)',
