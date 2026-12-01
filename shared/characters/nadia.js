@@ -63,7 +63,7 @@ export const nadia = {
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d6+CHA', effectType: 'damage' },
       flags: { pullFt: 1 },
       burstGain: 15,
-      vfxColor: '#A4D0C1',
+      vfxColor: '#34D399',
       desc: 'ฟาดแส้เถาวัลย์หนามใส่ศัตรูในระยะ 3 ft ทำดาเมจ 1D6+CHA และดึงเข้าหาตัว 1 ft พร้อมเก็บเกจ Burst +15%',
     },
     {
@@ -116,7 +116,7 @@ export const nadia = {
       targeting: { shape: 'self_aura', radiusFt: 2, affects: 'allies' },
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d8', effectType: 'heal' },
       flags: { environmentalVfx: 'bloom' },
-      vfxColor: '#F4DDA7',
+      vfxColor: '#F472B6',
       desc: 'ทำให้พืชพรรณรอบตัว 2 ft ผลิบานสะพรั่ง ทอย 1D20+CHA เพื่อรักษาสิ่งมีชีวิตในรัศมี 1D8 HP',
     },
     {
@@ -130,7 +130,7 @@ export const nadia = {
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d6+CHA', effectType: 'domain' },
       duration: { type: 'ground_zone', value: 3 },
       flags: { zoneEnsnareEnemies: true, zoneHealAllies: '1d6' },
-      vfxColor: '#F4DDA7',
+      vfxColor: '#C084FC',
       desc: 'ปลุกอาณาเขตมหาพฤกษาค้างบนกระดาน 3 เทิร์น ศัตรูในวงโดนรากไม้ตรึง ส่วนเพื่อนที่เริ่มเทิร์นในวงฟื้นฟู 1D6 HP',
     },
   ],
