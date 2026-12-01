@@ -21,7 +21,6 @@ const FAST_CHARGE_STYLES = new Set([
   'monster_strike',
 ]);
 
-// ระบุผลลัพธ์ของลูกเต๋า (รองรับทั้งค่าจาก Server และ fallback ฝั่ง Client)
 export function resolveRollOutcome(vfx) {
   const roll = vfx?.casterRoll;
   if (!roll || roll.auto) return 'auto';
@@ -36,22 +35,15 @@ export function resolveRollOutcome(vfx) {
   return null;
 }
 
-// คำนวณระยะเวลาจากตอนปล่อยสกิล (launchMs) จนถึงจังหวะปะทะเป้าหมายจริง (impactMs)
-function getImpactOffsetMs(style) {
+function getImpactOffsetMs(style, outcome) {
+  if (outcome === 'fumble') return 80;
+  if (style === 'thorn_whip') return 380; // ตรงกับเฟสกระชากตึง (yank) ที่ 360ms
   if (style === 'natures_wrath' || style === 'luminous_bolt') return 210;
-  if (style === 'thorn_whip') return 180;
   if (style === 'vicious_chord' || style === 'forked_lightning') return 130;
   if (style === 'vanish_strike') return 150;
   return 90;
 }
 
-/**
- * คำนวณ Master Timeline (หน่วย ms) แยก 4 ขั้นตอนชัดเจน:
- * 1. ทอยลูกเต๋า & โชว์ป้ายผล (0 -> afterDiceMs)
- * 2. คัตอิน Burst (หากเป็นท่าไม้ตาย)
- * 3. สร้างวงแหวนเวทเฉพาะตัว & ชาร์จพลังงานใต้เท้าผู้ร่าย (castStartMs -> launchMs)
- * 4. ยิงลำแสง/สกิล -> แรงปะทะ & อัปเดต HP/ความตาย & ตัวเลขดาเมจ (launchMs -> impactMs -> cleanupMs)
- */
 export function getVfxTimeline(vfx) {
   const style =
     vfx?.style && vfx.style !== 'none'
@@ -60,6 +52,8 @@ export function getVfxTimeline(vfx) {
   const hasSkillVfx = Boolean(style && style !== 'none');
   const isBurst = BURST_STYLES.has(style);
   const hasRoll = Boolean(vfx?.casterRoll && !vfx.casterRoll.auto);
+  const outcome = resolveRollOutcome(vfx);
+  const isFumble = outcome === 'fumble';
 
   // เฟส 1: อนิเมชั่นทอยลูกเต๋า + หน่วงเวลาอ่านป้ายผล
   const diceStartMs = 0;
@@ -68,14 +62,13 @@ export function getVfxTimeline(vfx) {
   const diceHoldMs = hasRoll ? 460 : 0;
   const afterDiceMs = hasRoll ? diceSpinMs + diceHoldMs : 0; // 1020ms
 
-  // กรณีทอยเต๋าอิสระหรือทอยทักษะ 18 ข้อ (ไม่มีลำแสงสกิล)
   if (!hasSkillVfx) {
     return {
       style: 'none',
       hasSkillVfx: false,
       isBurst: false,
       hasRoll,
-      outcome: resolveRollOutcome(vfx),
+      outcome,
       diceStartMs,
       diceSpinMs,
       diceLockMs,
@@ -90,31 +83,34 @@ export function getVfxTimeline(vfx) {
     };
   }
 
-  // เฟส 2: คัตอินท่าไม้ตาย Burst 100%
-  const cutInStartMs = isBurst ? afterDiceMs : 0;
-  const cutInDurationMs = isBurst ? 950 : 0;
-  const cutInExitClearMs = isBurst ? cutInStartMs + cutInDurationMs + 140 : afterDiceMs;
+  // เฟส 2: คัตอินท่าไม้ตาย Burst 100% (ข้ามคัตอินหากออก Nat 1 เวทแตก)
+  const showCutIn = isBurst && !isFumble;
+  const cutInStartMs = showCutIn ? afterDiceMs : 0;
+  const cutInDurationMs = showCutIn ? 950 : 0;
+  const cutInExitClearMs = showCutIn ? cutInStartMs + cutInDurationMs + 140 : afterDiceMs;
 
-  // เฟส 3: สร้างวงแหวนเวทเฉพาะตัว & ชาร์จพลังงานใต้เท้าผู้ร่าย (นานและชัดเจนขึ้นทุกสกิล)
+  // เฟส 3: สร้างวงแหวนเวทเฉพาะตัว & ชาร์จพลังงานใต้เท้าผู้ร่าย
   const castStartMs = cutInExitClearMs;
-  const castDurationMs = isBurst
-    ? 820
-    : FAST_CHARGE_STYLES.has(style)
-      ? 520
-      : 740;
+  const castDurationMs = isFumble
+    ? 460
+    : isBurst
+      ? 820
+      : FAST_CHARGE_STYLES.has(style)
+        ? 520
+        : 740;
 
-  // เฟส 4: ปล่อยลำแสง/สกิล -> ปะทะ (ปลดล็อก HP/ความตาย) -> เด้งตัวเลขดาเมจ
+  // เฟส 4: ปล่อยลำแสง/สกิล (หรือวงเวทแตกหาก Nat 1) -> ปะทะ -> ตัวเลขดาเมจ/MISS
   const launchMs = castStartMs + castDurationMs;
-  const impactMs = launchMs + getImpactOffsetMs(style);
+  const impactMs = launchMs + getImpactOffsetMs(style, outcome);
   const floatTextMs = impactMs + 80;
-  const cleanupMs = launchMs + (isBurst ? 2750 : 2200);
+  const cleanupMs = launchMs + (isFumble ? 1450 : isBurst ? 2750 : 2200);
 
   return {
     style,
     hasSkillVfx: true,
-    isBurst,
+    isBurst: showCutIn,
     hasRoll,
-    outcome: resolveRollOutcome(vfx),
+    outcome,
     diceStartMs,
     diceSpinMs,
     diceLockMs,

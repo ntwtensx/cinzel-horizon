@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Users,
   Plus,
@@ -23,12 +23,13 @@ import {
   Volume1,
   Volume2,
   VolumeX,
+  Sparkles,
 } from 'lucide-react';
 import { BOARD_CONFIG, getGridDistanceFt } from '@shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
 import { useAuthStore } from './store/useAuthStore.js';
 import { useRoomStore } from './store/useRoomStore.js';
-import { useMapStore } from './store/useMapStore.js';
+import { useMapStore, applyVfxOverrides } from './store/useMapStore.js';
 import { useCombatStore } from './store/useCombatStore.js';
 import { useSocketSync, socketActions } from './hooks/useSocketSync.js';
 import {
@@ -116,12 +117,19 @@ export default function App() {
   const selectToken = useRoomStore((s) => s.selectToken);
 
   const map = useMapStore((s) => s.map);
-  const tokens = useMapStore((s) => s.tokens);
+  const rawTokens = useMapStore((s) => s.tokens);
+  const vfxOverrides = useMapStore((s) => s.vfxOverrides);
 
   const combatPhase = useCombatStore((s) => s.phase);
   const combatRound = useCombatStore((s) => s.round);
   const combatOrder = useCombatStore((s) => s.order);
   const combatTurnIndex = useCombatStore((s) => s.turnIndex);
+
+  // ผสาน Pre-Impact Snapshot เพื่อให้การ์ดโทเคนที่เลือกไม่สปอยล์ HP/ความตายก่อนลำแสงปะทะ
+  const tokens = useMemo(
+    () => applyVfxOverrides(rawTokens, vfxOverrides),
+    [rawTokens, vfxOverrides]
+  );
 
   useEffect(() => {
     const handleFirstInteract = () => unlockAudio();
@@ -245,7 +253,7 @@ export default function App() {
     socketActions.addToken({
       roomCode: room.code,
       token: {
-        name: `${preset.label} #${tokens.length + 1}`,
+        name: `${preset.label} #${rawTokens.length + 1}`,
         role: preset.role,
         icon: preset.icon,
         color: preset.color,
@@ -590,7 +598,7 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง: แจ้งเตือน Reaction (ชิดเหนือปุ่มสกิล) + แถบสกิล + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
+        {/* ส่วนล่าง: แจ้งเตือน Reaction (ชิดมุมซ้ายเหนือแถบสกิล) + แถบสกิล + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {!isGM && (
             <ReactionPromptModal
@@ -630,7 +638,7 @@ export default function App() {
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 8,
-                  maxWidth: 'min(480px, 100%)',
+                  maxWidth: 'min(520px, 100%)',
                   borderColor: `${selectedVisual.color}66`,
                 }}
               >
@@ -660,6 +668,8 @@ export default function App() {
                       <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
                         HP {selectedToken.hp}/{selectedToken.maxHp}
                         {(selectedToken.shield || 0) > 0 && ` · 🛡️${selectedToken.shield}`}
+                        {selectedToken.role === 'hero' &&
+                          ` · ⚡${selectedToken.energy ?? 0}/${selectedToken.maxEnergy ?? 6} · ★${selectedToken.burstGauge ?? 0}%`}
                         {isGM && ` · AC ${selectedToken.ac}`} · {selectedToken.speedFt} ft
                       </div>
                     </div>
@@ -842,6 +852,96 @@ export default function App() {
                         >
                           +5 HP
                         </button>
+
+                        {/* ปุ่ม GM เติมพลังงาน & เติม Burst สำหรับฮีโร่ */}
+                        {selectedToken.role === 'hero' && (
+                          <>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() =>
+                                socketActions.gmAdjustToken({
+                                  roomCode: room.code,
+                                  tokenId: selectedToken.id,
+                                  energyDelta: -1,
+                                })
+                              }
+                              style={{ padding: '4px 8px', fontSize: '0.72rem', color: '#94A3B8' }}
+                              title="ลดพลังงาน 1 ช่อง"
+                            >
+                              -1 ⚡
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() =>
+                                socketActions.gmAdjustToken({
+                                  roomCode: room.code,
+                                  tokenId: selectedToken.id,
+                                  energyDelta: 1,
+                                })
+                              }
+                              style={{ padding: '4px 8px', fontSize: '0.72rem', color: '#38BDF8' }}
+                              title="เติมพลังงาน +1 ช่อง"
+                            >
+                              +1 ⚡
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() =>
+                                socketActions.gmAdjustToken({
+                                  roomCode: room.code,
+                                  tokenId: selectedToken.id,
+                                  burstDelta: 25,
+                                })
+                              }
+                              style={{ padding: '4px 8px', fontSize: '0.72rem', color: '#E879F9' }}
+                              title="เพิ่มเกจ Burst +25%"
+                            >
+                              +25% ★
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-gold"
+                              onClick={() =>
+                                socketActions.gmAdjustToken({
+                                  roomCode: room.code,
+                                  tokenId: selectedToken.id,
+                                  burstDelta: 100,
+                                })
+                              }
+                              style={{
+                                padding: '4px 8px',
+                                fontSize: '0.72rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                              }}
+                              title="เติมเกจ Burst เต็ม 100% ทันที"
+                            >
+                              <Sparkles size={11} /> Burst 100%
+                            </button>
+                          </>
+                        )}
+
+                        {((selectedToken.statuses?.length || 0) > 0 || (selectedToken.shield || 0) > 0) && (
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            onClick={() =>
+                              socketActions.gmAdjustToken({
+                                roomCode: room.code,
+                                tokenId: selectedToken.id,
+                                clearStatuses: true,
+                              })
+                            }
+                            style={{ padding: '4px 8px', fontSize: '0.72rem', color: '#FDE68A' }}
+                            title="ล้างสถานะและโล่ทั้งหมดบนโทเคนนี้"
+                          >
+                            ล้างสถานะ
+                          </button>
+                        )}
 
                         {selectedToken.role === 'monster' &&
                           combatPhase === 'active' &&

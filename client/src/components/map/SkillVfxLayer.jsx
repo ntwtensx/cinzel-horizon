@@ -32,6 +32,49 @@ const VFX_REGISTRY = {
   ...MONSTER_VFX_HANDLERS,
 };
 
+// เบี่ยงจุดปลายทางออกด้านข้างเมื่อทอย MISS เพื่อให้ลำแสง/แส้พุ่งเฉี่ยวเป้าอย่างเห็นได้ชัด
+function deflectPoint(origin, target, offsetPx = 42, side = 1) {
+  if (!origin || !target) return target;
+  const dx = target.x - origin.x;
+  const dy = target.y - origin.y;
+  const len = Math.hypot(dx, dy);
+  if (len < 10) return { x: target.x + offsetPx * side, y: target.y - offsetPx * 0.35 };
+  const nx = (-dy / len) * side;
+  const ny = (dx / len) * side;
+  return {
+    x: target.x + nx * offsetPx + (dx / len) * 18,
+    y: target.y + ny * offsetPx + (dy / len) * 18,
+  };
+}
+
+// เอฟเฟกต์วงเวทแตกสลายเมื่อออก Nat 1 (ควันเทาทั้งผืน + ประกายออร่าแดง + วงแตก)
+function runFumbleFizzleVfx(fx, { fxOrigin }) {
+  fx.setDuration(1150);
+  fx.addGlowBurst(fxOrigin.x, fxOrigin.y, '#EF4444', 28, 124, 0, 480, 0.72);
+  fx.addRing(fxOrigin.x, fxOrigin.y, '#94A3B8', 18, 68, 3.2, 0, 560, [8, 8]);
+  fx.addRing(fxOrigin.x, fxOrigin.y, '#EF4444', 12, 54, 2.4, 70, 520, [5, 7]);
+  fx.spawnSprites(fxOrigin.x, fxOrigin.y, 14, ['#475569', '#64748B', '#1E293B'], {
+    kind: 'smoke',
+    speedMin: 22,
+    speedMax: 86,
+    upDraft: 28,
+    sizeMin: 44,
+    sizeMax: 84,
+    lifeMin: 680,
+    lifeMax: 1120,
+  });
+  fx.spawnSprites(fxOrigin.x, fxOrigin.y, 18, ['#EF4444', '#94A3B8', '#FCA5A5'], {
+    kind: 'spark',
+    speedMin: 50,
+    speedMax: 165,
+    gravity: 160,
+    sizeMin: 12,
+    sizeMax: 22,
+    lifeMin: 420,
+    lifeMax: 820,
+  });
+}
+
 // ==================== ตัวคุมกลาง 1 สกิล (เฟส 3 วงแหวนเวทเฉพาะตัวชาร์จพลัง -> เฟส 4 ยิงลำแสง/สกิล) ====================
 function SingleVfxEffect({ vfx, tokens, tileSize }) {
   const groupRef = useRef(null);
@@ -51,6 +94,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     const isBurst = tl.isBurst;
     const isCrit = tl.outcome === 'crit';
     const isFumble = tl.outcome === 'fumble';
+    const isMissed = Boolean(data.missed) && !isFumble;
     const color =
       style === 'wrath_of_the_ancient_tree'
         ? '#C084FC'
@@ -83,10 +127,24 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
 
     if (!center && !origin) return;
 
-    const fxCenter = center || origin;
-    const fxOrigin = origin || fxCenter;
+    const fxOrigin = origin || center;
     const fxDest = dest || fxOrigin;
-    const hitPoints = pathPts.length > 0 ? pathPts : [fxCenter];
+    const baseCenter = center || origin;
+    const baseHitPoints = pathPts.length > 0 ? pathPts : [baseCenter];
+
+    // หากทอย MISS (ไม่ใช่ Nat 1) เบี่ยงเป้าหมายออกด้านข้างให้ลำแสง/แส้พุ่งเฉี่ยวไป
+    const missSide = Math.random() < 0.5 ? 1 : -1;
+    const shouldDeflect =
+      isMissed && (data.shape === 'single' || data.shape === 'chain' || !data.shape);
+    const fxCenter = shouldDeflect
+      ? deflectPoint(fxOrigin, baseCenter, ts * 0.62, missSide)
+      : baseCenter;
+    const hitPoints = shouldDeflect
+      ? baseHitPoints.map((pt, i) =>
+          deflectPoint(fxOrigin, pt, ts * 0.62, i % 2 === 0 ? missSide : -missSide)
+        )
+      : baseHitPoints;
+
     const areaR = Math.max(ts * 0.95, ((data.radiusFt ?? 1) + 0.55) * ts);
 
     const castGroup = new Konva.Group({ listening: false, visible: castStart === 0 });
@@ -115,7 +173,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
               ? '#CFF0FE'
               : '#F4DDA7';
 
-      // 1. วงแหวนเวทเฉพาะตัว (5 เอกลักษณ์ไม่ซ้ำกัน)
       castSigil = createCharacterSigilGroup(
         sigilVariant,
         fxOrigin.x,
@@ -126,7 +183,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       );
       castGroup.add(castSigil.container);
 
-      // 2. วงแหวนหดรวบประจุพลังงานเข้าหาตัวผู้ร่าย
       castFocusRing = new Konva.Circle({
         x: fxOrigin.x,
         y: fxOrigin.y,
@@ -139,19 +195,17 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       });
       castGroup.add(castFocusRing);
 
-      // 3. วงคลื่นระเบิดปลดปล่อยพลังตรงวินาที launchDelay
       castReleaseRing = new Konva.Circle({
         x: fxOrigin.x,
         y: fxOrigin.y,
         radius: 12,
-        stroke: '#FFFBEB',
+        stroke: isFumble ? '#EF4444' : '#FFFBEB',
         strokeWidth: isBurst ? 5 : 3.4,
         opacity: 0,
         globalCompositeOperation: 'lighter',
       });
       castGroup.add(castReleaseRing);
 
-      // 4. เสาแสงชาร์จพลังพุ่งขึ้นรอบผู้ร่าย
       const colW = isBurst ? 52 : 30;
       const colH = isBurst ? 155 : 98;
       castColumn = new Konva.Rect({
@@ -175,7 +229,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       });
       castGroup.add(castColumn);
 
-      // 5. ลูกแก้วแกนพลังงานรวมตัวใจกลางผู้ร่ายก่อนปลดปล่อย
       const coreSprite = getGlowSprite(primaryCastHex);
       if (coreSprite) {
         const s = isBurst ? 130 : 84;
@@ -197,7 +250,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         x: fxOrigin.x,
         y: fxOrigin.y,
         radius: 4,
-        fill: '#FFFFFF',
+        fill: isFumble ? '#94A3B8' : '#FFFFFF',
         stroke: primaryCastHex,
         strokeWidth: 3,
         opacity: 0,
@@ -205,7 +258,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       });
       castGroup.add(castChargeOrb);
 
-      // 6. ละอองพลังงานเฉพาะตัวหมุนวนถูกดูดเข้าหาตัว (นาเดีย=กลีบดอก, เมเปิ้ล=เศษผลึก, อื่นๆ=ดาวแสง)
       const moteCount = isBurst ? 18 : isCrit ? 14 : 11;
       const rainbowColors = ['#FB7185', '#FACC15', '#34D399', '#38BDF8', '#C084FC'];
       for (let i = 0; i < moteCount; i++) {
@@ -246,19 +298,23 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       }
     }
 
-    // ==================== เฟส 4: สร้างเอฟเฟกต์หลักจากไฟล์เฉพาะของแต่ละตัวละคร ====================
+    // ==================== เฟส 4: สร้างเอฟเฟกต์หลัก (หรือวงเวทแตกหากออก Nat 1) ====================
     const fx = createVfxBuilder(mainGroup);
-    const handler = VFX_REGISTRY[style] || runFallbackVfx;
-    handler(fx, { fxOrigin, fxDest, fxCenter, hitPoints, areaR, ts, color, data });
+    if (isFumble) {
+      runFumbleFizzleVfx(fx, { fxOrigin });
+    } else {
+      const handler = VFX_REGISTRY[style] || runFallbackVfx;
+      handler(fx, { fxOrigin, fxDest, fxCenter, hitPoints, areaR, ts, color, data });
 
-    if (isCrit) {
-      fx.spawnSprites(fxOrigin.x, fxOrigin.y, 18, ['#FB7185', '#FACC15', '#34D399', '#38BDF8', '#C084FC'], {
-        kind: 'star',
-        speedMin: 65,
-        speedMax: 185,
-        sizeMin: 14,
-        sizeMax: 26,
-      });
+      if (isCrit) {
+        fx.spawnSprites(fxOrigin.x, fxOrigin.y, 18, ['#FB7185', '#FACC15', '#34D399', '#38BDF8', '#C084FC'], {
+          kind: 'star',
+          speedMin: 65,
+          speedMax: 185,
+          sizeMin: 14,
+          sizeMax: 26,
+        });
+      }
     }
 
     const anim = new Konva.Animation((frame) => {
@@ -266,7 +322,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       const t = frame.time;
       const dtSec = Math.min(0.05, (frame.timeDiff || 16) / 1000);
 
-      // เฟส 3: วงแหวนเวทเฉพาะตัว + อนิเมชั่นชาร์จพลังงาน -> บีบอัด -> ระเบิดปลดปล่อย
       if (launchDelay > castStart && castSigil) {
         const castEnd = launchDelay + 360;
         if (t >= castStart && t <= castEnd) {
@@ -277,7 +332,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           const isReleasing = t >= launchDelay;
           const relP = isReleasing ? Math.min(1, (t - launchDelay) / 360) : 0;
 
-          // จังหวะขยาย -> บีบอัดก่อนปล่อย (0.78 -> 1.0) -> ดีดออกตอนปล่อย
           let sigilScale;
           if (!isReleasing) {
             if (chargeP < 0.78) {
@@ -287,7 +341,19 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
               sigilScale = 1.1 - Math.sin(squeezeP * Math.PI) * 0.16;
             }
           } else {
-            sigilScale = 1.04 + easeOutExpo(relP) * 0.22;
+            sigilScale = isFumble
+              ? Math.max(0.2, 1.05 * (1 - relP * 0.65))
+              : 1.04 + easeOutExpo(relP) * 0.22;
+          }
+
+          // หากออก Nat 1 ให้วงเวทสั่นสะดุดก่อนแตกฟ่อ
+          if (isFumble && !isReleasing && chargeP > 0.55) {
+            castSigil.container.position({
+              x: fxOrigin.x + Math.sin(ct * 0.12) * 4.5,
+              y: fxOrigin.y + Math.cos(ct * 0.1) * 3.5,
+            });
+          } else {
+            castSigil.container.position({ x: fxOrigin.x, y: fxOrigin.y });
           }
 
           castSigil.container.scale({ x: sigilScale, y: sigilScale });
@@ -300,7 +366,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
             : Math.max(0, 1 - relP);
           castSigil.container.opacity(fadeAlpha * 0.96);
 
-          // วงแหวนหดรวบประจุพลังงาน
           if (castFocusRing) {
             const rBase = isBurst ? 70 : isCrit ? 54 : 46;
             const ringR = !isReleasing
@@ -314,7 +379,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
             castFocusRing.opacity(!isReleasing ? Math.sin(chargeP * Math.PI) * 0.9 : 0);
           }
 
-          // วงคลื่นระเบิดปลดปล่อยตรงจังหวะปล่อยลำแสง
           if (castReleaseRing) {
             if (isReleasing) {
               const maxR = isBurst ? 128 : 84;
@@ -325,12 +389,10 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
             }
           }
 
-          // เสาแสงชาร์จพลังเรืองเข้มขึ้นเรื่อยๆ ก่อนปลดปล่อย
           if (castColumn) {
             castColumn.opacity(!isReleasing ? Math.pow(chargeP, 1.25) * 0.78 : (1 - relP) * 0.5);
           }
 
-          // แกนพลังงานใจกลางผู้ร่าย
           if (castCoreGlow) {
             const coreScale = !isReleasing ? 0.65 + chargeP * 0.65 : 1.3 + relP * 0.45;
             castCoreGlow.scale({ x: coreScale, y: coreScale });
@@ -345,7 +407,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
             castChargeOrb.opacity(!isReleasing ? Math.pow(chargeP, 1.5) * 0.95 : (1 - relP) * 0.8);
           }
 
-          // ละอองพลังงานหมุนวนถูกดูดเข้าหาจุดศูนย์กลาง
           for (const gm of gatherMotes) {
             const dist = gm.startDist * (1 - Math.pow(chargeP, 1.25));
             gm.node.position({
@@ -360,12 +421,14 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         }
       }
 
-      // เฟส 4: ยิงลำแสงและเอฟเฟกต์หลัก
       const mt = t - launchDelay;
       if (mt < 0) return;
       if (!mainGroup.visible()) mainGroup.visible(true);
 
       const finished = fx.update(mt, dtSec);
+      if (isMissed && !finished) {
+        mainGroup.opacity(Math.min(mainGroup.opacity(), 0.78));
+      }
       if (finished) {
         mainGroup.opacity(0);
         anim.stop();
@@ -424,7 +487,6 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
     });
     root.add(bgRect);
 
-    // ใช้วงแหวนเวทเฉพาะตัวของนาเดีย (พฤกษา) หรือเอลรันโด (เข็มทิศสายฟ้า) กลางพื้นอาณาเขต
     const magic = createCharacterSigilGroup(
       isTree ? 'nadia' : 'elrando',
       center.x,

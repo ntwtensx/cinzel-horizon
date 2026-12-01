@@ -494,7 +494,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 6. เลื่อนเทิร์นถัดไป + แจ้งเตือน Reaction เมื่อเข้าเทิร์นศัตรู
+  // 6. เลื่อนเทิร์นถัดไป + ส่ง COMBAT_VFX ก่อน TOKEN_UPDATE เพื่อกันภาพกระพริบ
   socket.on(SOCKET_EVENTS.COMBAT_NEXT_TURN, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || roomActionLocks.has(code)) return;
@@ -523,11 +523,12 @@ export function registerCombatSocket(io, socket) {
       combat.markModified('logs');
       await Promise.all([map.save(), combat.save(), syncHeroStates(map.tokens)]);
 
-      io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones });
-      io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+      // ส่ง VFX พร้อม preSnapshots ก่อน TOKEN_UPDATE เพื่อไม่ให้โทเคนกระพริบตาย 1 เฟรม
       for (const vfx of vfxEvents || []) {
         io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, vfx);
       }
+      io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones });
+      io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
 
       if (activeEntry?.role === 'monster') {
         const actorToken = map.tokens.find((t) => t.id === activeEntry.tokenId);
@@ -543,7 +544,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 7. ร่ายท่าต่อสู้ 4 หมวด + ยิงป๊อปอัป Reaction เมื่อมอนสเตอร์สั่งโจมตี
+  // 7. ร่ายท่าต่อสู้ 4 หมวด + ส่ง COMBAT_VFX ก่อน TOKEN_UPDATE เพื่อกันมอนกระพริบตาย
   socket.on(
     SOCKET_EVENTS.COMBAT_CAST,
     async ({
@@ -686,11 +687,12 @@ export function registerCombatSocket(io, socket) {
         combat.markModified('logs');
         await Promise.all([map.save(), combat.save(), syncHeroStates(map.tokens)]);
 
-        io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones });
-        io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+        // ส่ง COMBAT_VFX ก่อน TOKEN_UPDATE เพื่อให้ Client ล็อก Pre-Impact Snapshot ทันทันที
         if (result.vfx) {
           io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, result.vfx);
         }
+        io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones });
+        io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
 
         if (casterToken.role === 'monster') {
           const targetToken = map.tokens.find((t) => t.id === targetTokenId) || null;
@@ -751,6 +753,13 @@ export function registerCombatSocket(io, socket) {
           }
         }
 
+        const preSnap = {
+          tokenId: token.id,
+          hp: token.hp ?? 0,
+          shield: token.shield ?? 0,
+          statuses: (token.statuses || []).map((s) => ({ ...s })),
+        };
+
         const modifiersMap = await buildModifiersMapForTokens([token]);
         const mods = modifiersMap[token.id] || {};
         const statKey = status.escapeStat || 'STR';
@@ -784,8 +793,6 @@ export function registerCombatSocket(io, socket) {
         combat.markModified('logs');
         await Promise.all([map.save(), combat.save()]);
 
-        io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones || [] });
-        io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
         io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, {
           id: crypto.randomUUID(),
           casterId: token.id,
@@ -795,6 +802,7 @@ export function registerCombatSocket(io, socket) {
           missed: !escaped,
           center: { col: token.col, row: token.row },
           radiusFt: 0,
+          preSnapshots: { casterMove: null, targets: [preSnap] },
           casterRoll: {
             base: rolled.chosen,
             mod: rolled.mod,
@@ -819,6 +827,8 @@ export function registerCombatSocket(io, socket) {
             },
           ],
         });
+        io.to(code).emit(SOCKET_EVENTS.TOKEN_UPDATE, { tokens: map.tokens, zones: map.zones || [] });
+        io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
       } catch (error) {
         console.error('COMBAT_ESCAPE_ROLL error:', error);
       } finally {

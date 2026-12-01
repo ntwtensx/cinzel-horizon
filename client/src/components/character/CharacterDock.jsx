@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BookOpen,
@@ -30,7 +30,7 @@ import {
   getAbilitySpecialNotes,
 } from '../../utils/abilityMeta.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
-import { useMapStore } from '../../store/useMapStore.js';
+import { useMapStore, applyVfxOverrides } from '../../store/useMapStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import CharacterAvatar from './CharacterAvatar.jsx';
 
@@ -100,7 +100,14 @@ export default function CharacterDock({ character }) {
   const [tab, setTab] = useState('skills');
 
   const room = useRoomStore((s) => s.room);
-  const tokens = useMapStore((s) => s.tokens);
+  const rawTokens = useMapStore((s) => s.tokens);
+  const vfxOverrides = useMapStore((s) => s.vfxOverrides);
+
+  // ใช้ displayTokens ที่ผสาน Pre-Impact Snapshot เพื่อไม่ให้หลอด HP สปอยล์ก่อนโดนโจมตี
+  const tokens = useMemo(
+    () => applyVfxOverrides(rawTokens, vfxOverrides),
+    [rawTokens, vfxOverrides]
+  );
 
   if (!character) return null;
 
@@ -183,7 +190,6 @@ export default function CharacterDock({ character }) {
 
   return (
     <>
-      {/* การ์ดตัวละครมุมล่างซ้าย (แสดง HP + แถบพลังงานแบบช่องบาร์) */}
       <div
         className="glass-panel hud-interactive dock-card"
         style={{
@@ -254,7 +260,6 @@ export default function CharacterDock({ character }) {
         </div>
       </div>
 
-      {/* ลิ้นชักชีตตัวละคร */}
       <AnimatePresence>
         {sheetOpen && (
           <>
@@ -274,7 +279,6 @@ export default function CharacterDock({ character }) {
               className="glass-panel hud-interactive sheet-drawer"
               style={{ borderColor: `${blueprint.color}66` }}
             >
-              {/* หัวชีต: รูปตัวละคร, ชื่อ, อาชีพ, เผ่า */}
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                   <CharacterAvatar
@@ -303,7 +307,6 @@ export default function CharacterDock({ character }) {
                 </button>
               </div>
 
-              {/* แถบ HP + แถบพลังงานแบบช่องบาร์ในหัวชีต */}
               <div
                 style={{
                   display: 'grid',
@@ -349,7 +352,6 @@ export default function CharacterDock({ character }) {
                 </div>
               </div>
 
-              {/* ตารางค่าพลัง 6 ด้าน พร้อมป้ายโบนัสจากเผ่า */}
               <div className="sheet-stats-mini">
                 {STAT_KEYS.map((key) => {
                   const meta = ABILITY_META[key];
@@ -386,7 +388,6 @@ export default function CharacterDock({ character }) {
                 })}
               </div>
 
-              {/* แถบเลือก 4 หมวด: 18 ทักษะ / บัฟติดตัว & เผ่า / คลังท่า / กติกา */}
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 5, marginBottom: 12 }}>
                 <button
                   type="button"
@@ -422,7 +423,6 @@ export default function CharacterDock({ character }) {
                 </button>
               </div>
 
-              {/* แท็บ 1: ทอย 18 ทักษะ */}
               {tab === 'skills' && (
                 <div style={{ display: 'grid', gap: 10 }}>
                   <div style={{ fontSize: '0.74rem', color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 5 }}>
@@ -471,10 +471,8 @@ export default function CharacterDock({ character }) {
                 </div>
               )}
 
-              {/* แท็บ 2: บัฟประจำตัว, โบนัสค่าพลังจากเผ่า และสถานะปัจจุบัน */}
               {tab === 'passives' && (
                 <div style={{ display: 'grid', gap: 10 }}>
-                  {/* 1. บัฟ/สถานะที่กำลังทำงานอยู่บนกระดานตอนนี้ */}
                   {activeStatuses.length > 0 && (
                     <div
                       style={{
@@ -504,7 +502,6 @@ export default function CharacterDock({ character }) {
                     </div>
                   )}
 
-                  {/* 2. โบนัสค่าพลังประจำตัวจากเผ่าและสายอาชีพ */}
                   <div
                     style={{
                       padding: '10px 12px',
@@ -578,7 +575,6 @@ export default function CharacterDock({ character }) {
                     )}
                   </div>
 
-                  {/* 3. พลังติดตัวและความสามารถพิเศษประจำเผ่า */}
                   <div style={{ display: 'grid', gap: 6 }}>
                     <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 5 }}>
                       <Sparkles size={13} /> บัฟและพลังติดตัวประจำตัว
@@ -605,7 +601,6 @@ export default function CharacterDock({ character }) {
                 </div>
               )}
 
-              {/* แท็บ 3: คลังท่าทั้งหมดพร้อมไอคอน, ป้าย Action/Reaction, รายละเอียดครบ และแถบ Burst ในการ์ดไม้ตาย */}
               {tab === 'abilities' && (
                 <div style={{ display: 'grid', gap: 9 }}>
                   {blueprint.abilities.map((ab) => {
@@ -678,7 +673,6 @@ export default function CharacterDock({ character }) {
                           </div>
                         </div>
 
-                        {/* แถบ Progress Bar ของเกจ Burst อยู่ภายในการ์ดท่าไม้ตาย */}
                         {isBurst && (
                           <div style={{ display: 'grid', gap: 3 }}>
                             <div style={{ width: '100%', height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
@@ -734,7 +728,6 @@ export default function CharacterDock({ character }) {
                 </div>
               )}
 
-              {/* แท็บ 4: คู่มือกติกา Action, Reaction, ระยะเดิน, พลังงาน และ Burst */}
               {tab === 'guide' && (
                 <div style={{ display: 'grid', gap: 8 }}>
                   {COMBAT_GLOSSARY.map((item) => (

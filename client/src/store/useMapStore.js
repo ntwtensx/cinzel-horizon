@@ -1,5 +1,51 @@
 import { create } from 'zustand';
 
+// ผสาน Pre-Impact Snapshot เข้ากับ tokens จริงเพื่อให้ทุกหน้าจอเห็นภาพตรงจังหวะปะทะไม่สปอยล์ล่วงหน้า
+export function applyVfxOverrides(tokens = [], vfxOverrides = {}) {
+  const entries = Object.values(vfxOverrides || {});
+  if (entries.length === 0) return tokens;
+
+  const patchByToken = {};
+  for (const entry of entries) {
+    if (entry?.casterMove?.tokenId) {
+      const cid = entry.casterMove.tokenId;
+      if (!patchByToken[cid]) patchByToken[cid] = {};
+      if (patchByToken[cid].col === undefined) {
+        patchByToken[cid].col = entry.casterMove.col;
+        patchByToken[cid].row = entry.casterMove.row;
+      }
+    }
+    for (const snap of entry?.targets || []) {
+      if (!snap?.tokenId) continue;
+      if (!patchByToken[snap.tokenId]) patchByToken[snap.tokenId] = {};
+      const dst = patchByToken[snap.tokenId];
+      if (dst.hp === undefined && snap.hp !== undefined) dst.hp = snap.hp;
+      if (dst.shield === undefined && snap.shield !== undefined) dst.shield = snap.shield;
+      if (dst.statuses === undefined && snap.statuses !== undefined) dst.statuses = snap.statuses;
+      if (dst.col === undefined && snap.col !== undefined) {
+        dst.col = snap.col;
+        dst.row = snap.row;
+      }
+    }
+  }
+
+  return tokens.map((tok) => {
+    const patch = patchByToken[tok.id];
+    return patch ? { ...tok, ...patch } : tok;
+  });
+}
+
+// ซ่อนพื้นอาณาเขตที่เพิ่งเสกไว้จนถึงจังหวะปล่อยสกิล (launchMs)
+export function applyZoneOverrides(zones = [], vfxOverrides = {}) {
+  const hiddenIds = new Set(
+    Object.values(vfxOverrides || {})
+      .map((e) => e?.hiddenZoneId)
+      .filter(Boolean)
+  );
+  if (hiddenIds.size === 0) return zones;
+  return zones.filter((z) => !hiddenIds.has(z.id));
+}
+
 export const useMapStore = create((set) => ({
   map: null,
   tokens: [],
@@ -107,7 +153,6 @@ export const useMapStore = create((set) => ({
       positionSyncNonce: state.positionSyncNonce + 1,
     })),
 
-  // ปลดล็อกตำแหน่งพุ่ง/วาร์ปของผู้ร่าย และเปิดแสดงอาณาเขตใหม่ตรงจังหวะปล่อยสกิล (launchMs)
   releaseVfxLaunch: (vfxId) =>
     set((state) => {
       const cur = state.vfxOverrides[vfxId];
@@ -125,7 +170,6 @@ export const useMapStore = create((set) => ({
       };
     }),
 
-  // ปลดล็อก HP, ความตาย, แรงดึง-ผลัก และสถานะของเป้าหมายตรงจังหวะปะทะ (impactMs)
   clearVfxOverride: (vfxId) =>
     set((state) => {
       if (!state.vfxOverrides[vfxId]) return state;

@@ -23,7 +23,11 @@ import {
   snapToGrid,
 } from '@shared/gameRules.js';
 import { useAuthStore } from '../../store/useAuthStore.js';
-import { useMapStore } from '../../store/useMapStore.js';
+import {
+  useMapStore,
+  applyVfxOverrides,
+  applyZoneOverrides,
+} from '../../store/useMapStore.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
@@ -98,7 +102,7 @@ function PingRipple({ ping }) {
   );
 }
 
-// อนิเมชั่นลูกเต๋าเหนือหัว: ป้ายข้างๆ SUCCESS (เขียวทอง) / FAILED (เทา-แดง) / NAT 1 (เทาทั้งผืน+ออร่าแดง) / NAT 20 (สีรุ้ง!)
+// อนิเมชั่นลูกเต๋าเหนือหัว: SUCCESS (เขียวทอง) / FAILED (เทา-แดง) / NAT 1 (เทาทั้งผืน+ออร่าแดง) / NAT 20 (สีรุ้ง)
 function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
   const rootRef = useRef(null);
   const polyRef = useRef(null);
@@ -603,51 +607,16 @@ export default function BattleCanvas({ stageRef }) {
   const boardW = cols * tileSize;
   const boardH = rows * tileSize;
 
-  // ผสาน Pre-Impact Snapshot เพื่อให้มอนสเตอร์/เป้าหมายคงสภาพเดิมจนกว่าเอฟเฟกต์จะปะทะจริง
-  const displayTokens = useMemo(() => {
-    const entries = Object.values(vfxOverrides || {});
-    if (entries.length === 0) return tokens;
+  // ใช้ฟังก์ชันกลางจาก useMapStore เพื่อให้ทุกจุดบนหน้าจอหน่วง HP/ความตายตรงกันเป๊ะ
+  const displayTokens = useMemo(
+    () => applyVfxOverrides(tokens, vfxOverrides),
+    [tokens, vfxOverrides]
+  );
 
-    const patchByToken = {};
-    for (const entry of entries) {
-      if (entry?.casterMove?.tokenId) {
-        const cid = entry.casterMove.tokenId;
-        if (!patchByToken[cid]) patchByToken[cid] = {};
-        if (patchByToken[cid].col === undefined) {
-          patchByToken[cid].col = entry.casterMove.col;
-          patchByToken[cid].row = entry.casterMove.row;
-        }
-      }
-      for (const snap of entry?.targets || []) {
-        if (!snap?.tokenId) continue;
-        if (!patchByToken[snap.tokenId]) patchByToken[snap.tokenId] = {};
-        const dst = patchByToken[snap.tokenId];
-        if (dst.hp === undefined && snap.hp !== undefined) dst.hp = snap.hp;
-        if (dst.shield === undefined && snap.shield !== undefined) dst.shield = snap.shield;
-        if (dst.statuses === undefined && snap.statuses !== undefined) dst.statuses = snap.statuses;
-        if (dst.col === undefined && snap.col !== undefined) {
-          dst.col = snap.col;
-          dst.row = snap.row;
-        }
-      }
-    }
-
-    return tokens.map((tok) => {
-      const patch = patchByToken[tok.id];
-      return patch ? { ...tok, ...patch } : tok;
-    });
-  }, [tokens, vfxOverrides]);
-
-  // ซ่อนอาณาเขตที่เพิ่งเสกไว้จนถึงจังหวะปล่อยสกิล (launchMs)
-  const displayZones = useMemo(() => {
-    const hiddenIds = new Set(
-      Object.values(vfxOverrides || {})
-        .map((e) => e?.hiddenZoneId)
-        .filter(Boolean)
-    );
-    if (hiddenIds.size === 0) return zones;
-    return zones.filter((z) => !hiddenIds.has(z.id));
-  }, [zones, vfxOverrides]);
+  const displayZones = useMemo(
+    () => applyZoneOverrides(zones, vfxOverrides),
+    [zones, vfxOverrides]
+  );
 
   useEffect(() => {
     const updateSize = () => {
@@ -679,7 +648,7 @@ export default function BattleCanvas({ stageRef }) {
     });
   }, [stageRef, boardW, boardH]);
 
-  // Impact Juice: หรี่ฉากช่วงสร้างวงเวท + สั่นหน้าจอ + แฟลชวาบตรงจังหวะปะทะ
+  // Impact Juice: หรี่ฉาก + สั่นหน้าจอ + แฟลชวาบ (งดหรี่/สั่นแรงหากทอยพลาด MISS หรือ Nat 1)
   useEffect(() => {
     const latest = vfxList[vfxList.length - 1];
     if (!latest || latest.id === lastProcessedVfxIdRef.current) return;
@@ -688,24 +657,36 @@ export default function BattleCanvas({ stageRef }) {
     const tl = getVfxTimeline(latest);
     if (!tl.hasSkillVfx) return;
 
-    const isBurst = tl.isBurst;
-    const isCrit = tl.outcome === 'crit';
-    const isHeavy = HEAVY_STYLES.has(tl.style);
-    const hasDamage = (latest.targets || []).some(
-      (t) => t.kind === 'damage' || t.kind === 'crit'
-    );
+    const isMissedOrFumble =
+      Boolean(latest.missed) || tl.outcome === 'fumble' || tl.outcome === 'failed';
+    const isBurst = tl.isBurst && !isMissedOrFumble;
+    const isCrit = tl.outcome === 'crit' && !isMissedOrFumble;
+    const isHeavy = HEAVY_STYLES.has(tl.style) && !isMissedOrFumble;
+    const hasDamage =
+      !isMissedOrFumble &&
+      (latest.targets || []).some((t) => t.kind === 'damage' || t.kind === 'crit');
 
     const layers = [baseLayerRef.current, tokenLayerRef.current, vfxLayerRef.current].filter(Boolean);
     const dimNode = dimOverlayRef.current;
     const flashNode = flashOverlayRef.current;
 
-    const shakePower = isBurst ? 12 : isCrit ? 9 : isHeavy ? 5.5 : hasDamage ? 3.2 : 0;
+    const shakePower = isMissedOrFumble
+      ? 0
+      : isBurst
+        ? 12
+        : isCrit
+          ? 9
+          : isHeavy
+            ? 5.5
+            : hasDamage
+              ? 3.2
+              : 0;
     const shakeMs = isBurst ? 640 : isCrit ? 450 : isHeavy ? 320 : 220;
 
     let shakeAnim = null;
     let dimAnim = null;
 
-    const shouldDim = isBurst || isCrit || tl.style === 'wrath_of_lightning';
+    const shouldDim = !isMissedOrFumble && (isBurst || isCrit || tl.style === 'wrath_of_lightning');
     const dimTimer = setTimeout(() => {
       if (!shouldDim || !dimNode) return;
       const dimLayer = dimNode.getLayer();
@@ -1592,7 +1573,7 @@ export default function BattleCanvas({ stageRef }) {
 
         <SkillVfxLayer vfxList={vfxList} tokens={displayTokens} tileSize={tileSize} />
 
-        {/* เฟส 1: ลูกเต๋าเหนือหัว (ยึดช่องเริ่มต้น vfx.origin เพื่อให้ลอยถูกจุดแม้ผู้ร่ายพุ่ง/วาร์ป) */}
+        {/* เฟส 1: ลูกเต๋าเหนือหัว (ยึดช่องเริ่มต้น vfx.origin) */}
         {vfxList.map((vfx) => {
           const tl = getVfxTimeline(vfx);
           if (!vfx.casterId || !tl.hasRoll) return null;
@@ -1614,18 +1595,21 @@ export default function BattleCanvas({ stageRef }) {
           );
         })}
 
-        {/* เฟส 4: ตัวเลขดาเมจ/ฮีล/MISS เด้งขึ้นหลังลำแสงปะทะ */}
+        {/* เฟส 4: ตัวเลขดาเมจ/ฮีล/MISS (นับชั้นซ้อนแยกตาม tokenId เพื่อไม่ให้ตัวเลข AoE ลอยหลุดจอ) */}
         {vfxList.map((vfx) => {
           const tl = getVfxTimeline(vfx);
+          const stackByToken = {};
           return (vfx.targets || []).map((t, idx) => {
             const targetToken = tokens.find((tok) => tok.id === t.tokenId);
             if (!targetToken) return null;
+            const stackIdx = stackByToken[t.tokenId] || 0;
+            stackByToken[t.tokenId] = stackIdx + 1;
             const pos = gridToCenterPx(targetToken.col, targetToken.row, tileSize);
             return (
               <VfxFloatText
                 key={`hit-${vfx.id}-${t.tokenId}-${idx}`}
                 x={pos.x}
-                y={pos.y - idx * 24}
+                y={pos.y - stackIdx * 24}
                 text={t.text}
                 color={t.color}
                 kind={t.kind}

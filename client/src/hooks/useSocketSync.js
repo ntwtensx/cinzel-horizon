@@ -10,7 +10,6 @@ import { getVfxTimeline } from '../utils/vfxTimeline.js';
 
 let spotlightTimer = null;
 let errorTimer = null;
-let reactionTimer = null;
 let lastActiveTurnKey = '';
 
 export function useSocketSync() {
@@ -133,7 +132,7 @@ export function useSocketSync() {
       const tl = getVfxTimeline(vfx);
       const mapStore = useMapStore.getState();
 
-      // หน่วงการลด HP, การตาย และแรงดึง-ผลักบนกระดานไว้จนถึงจังหวะที่เอฟเฟกต์ปะทะเป้าหมายจริง
+      // หน่วงการลด HP, การตาย และแรงดึง-ผลักบนกระดานไว้จนถึงจังหวะปะทะจริง
       if (tl.hasSkillVfx && tl.impactMs > 0 && (vfx?.preSnapshots || vfx?.spawnedZoneId)) {
         mapStore.setVfxOverride(vfx.id, {
           casterMove: vfx.preSnapshots?.casterMove || null,
@@ -146,7 +145,18 @@ export function useSocketSync() {
         }, tl.launchMs);
 
         setTimeout(() => {
+          // ตรวจว่ามีเป้าหมายใดสิ้นชีพตรงจังหวะปะทะนี้หรือไม่ เพื่อเล่นเสียง defeat พอดีเป๊ะ
+          const liveTokens = useMapStore.getState().tokens;
+          const someoneDied = (vfx.preSnapshots?.targets || []).some((snap) => {
+            if ((snap.hp ?? 0) <= 0) return false;
+            const live = liveTokens.find((t) => t.id === snap.tokenId);
+            return Boolean(live && (live.hp ?? 0) <= 0);
+          });
+
           useMapStore.getState().clearVfxOverride(vfx.id);
+          if (someoneDied) {
+            playSfx('defeat');
+          }
         }, tl.impactMs);
       }
 
@@ -179,8 +189,10 @@ export function useSocketSync() {
           setTimeout(() => playSfx('cast_charge'), tl.castStartMs);
         }
 
-        // เฟส 4: เสียงปล่อยลำแสง/สกิลหลัก
-        if (vfx?.sfx && vfx.sfx !== 'dice') {
+        // เฟส 4: เสียงปล่อยลำแสง/สกิล (หากออก Nat 1 เล่นเสียงเวทแตกสลายแทน)
+        if (tl.outcome === 'fumble') {
+          setTimeout(() => playSfx('fumble_fizzle'), tl.launchMs);
+        } else if (vfx?.sfx && vfx.sfx !== 'dice') {
           setTimeout(() => playSfx(vfx.sfx), tl.launchMs);
         }
       }
@@ -192,6 +204,7 @@ export function useSocketSync() {
 
     const onReactionPrompt = (prompt) => {
       if (!prompt) return;
+      // ให้ ReactionPromptModal คุมเวลานับถอยหลังเอง (จะหยุดเวลาได้จริงขณะเปิดหน้ายืนยัน)
       useCombatStore.getState().setReactionPrompt(prompt);
 
       const session = useAuthStore.getState().session;
@@ -204,14 +217,6 @@ export function useSocketSync() {
       if (isCandidate) {
         playSfx('reaction');
       }
-
-      clearTimeout(reactionTimer);
-      reactionTimer = setTimeout(() => {
-        const current = useCombatStore.getState().reactionPrompt;
-        if (current?.id === prompt.id) {
-          useCombatStore.getState().clearReactionPrompt();
-        }
-      }, prompt.durationMs || 9500);
     };
 
     socket.on('connect', onConnect);

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Crosshair,
   Unlock,
@@ -18,6 +18,7 @@ import {
   BookOpen,
   AlertTriangle,
   SkipForward,
+  Loader2,
 } from 'lucide-react';
 import { BOARD_CONFIG, getGridDistanceFt } from '@shared/gameRules.js';
 import {
@@ -31,7 +32,7 @@ import {
   getAbilitySpecialNotes,
 } from '../../utils/abilityMeta.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
-import { useMapStore } from '../../store/useMapStore.js';
+import { useMapStore, applyVfxOverrides } from '../../store/useMapStore.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 
@@ -84,7 +85,9 @@ export default function ActionHotbar({ character }) {
 
   const room = useRoomStore((s) => s.room);
   const selectedTokenId = useRoomStore((s) => s.selectedTokenId);
-  const tokens = useMapStore((s) => s.tokens);
+  const rawTokens = useMapStore((s) => s.tokens);
+  const vfxList = useMapStore((s) => s.vfxList);
+  const vfxOverrides = useMapStore((s) => s.vfxOverrides);
 
   const combatPhase = useCombatStore((s) => s.phase);
   const order = useCombatStore((s) => s.order);
@@ -93,6 +96,11 @@ export default function ActionHotbar({ character }) {
   const setTargetingAbility = useCombatStore((s) => s.setTargetingAbility);
   const updateTargetingRollMode = useCombatStore((s) => s.updateTargetingRollMode);
   const clearTargeting = useCombatStore((s) => s.clearTargeting);
+
+  const tokens = useMemo(
+    () => applyVfxOverrides(rawTokens, vfxOverrides),
+    [rawTokens, vfxOverrides]
+  );
 
   useEffect(() => {
     const onKeyDown = (e) => {
@@ -127,6 +135,11 @@ export default function ActionHotbar({ character }) {
   const myEntry = order.find((o) => o.tokenId === myToken.id);
   const isMyTurn = currentEntry?.tokenId === myToken.id;
 
+  // ล็อกปุ่มจบเทิร์นชั่วคราวขณะที่สกิลของผู้เล่นเองกำลังทอยเต๋า/กางวงเวท/ยิงลำแสง
+  const isMyCastAnimating = vfxList.some(
+    (v) => v.casterId === myToken.id && Boolean(vfxOverrides[v.id])
+  );
+
   const actionUsed = Boolean(myEntry?.actionUsed);
   const reactionUsed = Boolean(myEntry?.reactionUsed);
   const maxMoveFt = Number(
@@ -149,7 +162,7 @@ export default function ActionHotbar({ character }) {
 
   const triggerCooldown = () => {
     setCastCooldown(true);
-    setTimeout(() => setCastCooldown(false), 380);
+    setTimeout(() => setCastCooldown(false), 550);
   };
 
   const executeCast = (ability, targetId, targetTile = null) => {
@@ -167,7 +180,7 @@ export default function ActionHotbar({ character }) {
   };
 
   const handleEndTurn = () => {
-    if (!isMyTurn || isSelfDead || castCooldown) return;
+    if (!isMyTurn || isSelfDead || castCooldown || isMyCastAnimating) return;
     triggerCooldown();
     clearTargeting();
     setPendingReaction(null);
@@ -175,7 +188,7 @@ export default function ActionHotbar({ character }) {
   };
 
   const handleSkillClick = (ability) => {
-    if (castCooldown) return;
+    if (castCooldown || isMyCastAnimating) return;
     if (isSelfDead) {
       useRoomStore.getState().setError('ตัวละครของคุณสิ้นชีพแล้ว ไม่สามารถออกแอ็กชันได้');
       return;
@@ -306,7 +319,7 @@ export default function ActionHotbar({ character }) {
 
   const pendingCost = pendingReaction ? formatAbilityCost(pendingReaction, myToken) : null;
   const pendingShape = pendingReaction?.targeting?.shape || 'single';
-  const canEndTurn = isMyTurn && !isSelfDead && !castCooldown;
+  const canEndTurn = isMyTurn && !isSelfDead && !castCooldown && !isMyCastAnimating;
 
   return (
     <>
@@ -326,7 +339,7 @@ export default function ActionHotbar({ character }) {
                 : 'var(--border-subtle)',
         }}
       >
-        {/* แผงแจ้งเตือนยืนยันก่อนใช้ Reaction (แบบกะทัดรัดชิดมุมซ้ายเหนือแถบสกิล) */}
+        {/* แผงแจ้งเตือนยืนยันก่อนใช้ Reaction */}
         {pendingReaction && pendingCost && (
           <div
             style={{
@@ -396,7 +409,7 @@ export default function ActionHotbar({ character }) {
           </div>
         )}
 
-        {/* แถบโหมดเล็งสกิล + คำอธิบายสั้นว่าท่านี้ทำอะไรได้ */}
+        {/* แถบโหมดเล็งสกิล + คำอธิบายสั้น */}
         {armedAbility && !pendingReaction && (
           <div
             style={{
@@ -537,7 +550,7 @@ export default function ActionHotbar({ character }) {
               <ShieldAlert size={11} /> Reaction {reactionUsed ? '0/1' : '1/1'}
             </span>
 
-            {/* แถบพลังงานแบบช่องบาร์ (Segmented Energy Bar) */}
+            {/* แถบพลังงานแบบช่องบาร์ */}
             <div
               className="badge-pill"
               title={`${blueprint.resource?.nameTh || 'พลังงาน'} ${currentEnergy}/${maxEnergy} (ฟื้น +1 ทุกต้นเทิร์นตัวเอง)`}
@@ -593,6 +606,8 @@ export default function ActionHotbar({ character }) {
           <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.73rem', flexWrap: 'wrap' }}>
             {isSelfDead ? (
               <span style={{ color: '#FDA4AF', fontWeight: 700 }}>💀 สิ้นชีพ</span>
+            ) : isMyCastAnimating ? (
+              <span style={{ color: 'var(--gold)', fontWeight: 700 }}>✨ กำลังร่ายสกิล...</span>
             ) : !isMyTurn ? (
               <span style={{ color: '#FB923C' }}>รอคิว ({currentEntry?.name})</span>
             ) : actionUsed ? (
@@ -613,6 +628,7 @@ export default function ActionHotbar({ character }) {
             {isMyTurn &&
               !isSelfDead &&
               !actionUsed &&
+              !isMyCastAnimating &&
               escapeStatuses.map((st) => (
                 <button
                   key={st.id}
@@ -680,7 +696,7 @@ export default function ActionHotbar({ character }) {
           </div>
         </div>
 
-        {/* แถวหลัก: ฝั่งซ้าย = การ์ดสกิลเลื่อนแนวนอน | ฝั่งขวา = ปุ่ม "จบเทิร์น" ขนาดใหญ่ */}
+        {/* แถวหลัก: ฝั่งซ้าย = การ์ดสกิล | ฝั่งขวา = ปุ่ม "จบเทิร์น" ขนาดใหญ่ (ล็อกอัตโนมัติระหว่างร่ายสกิล) */}
         <div
           style={{
             display: 'flex',
@@ -689,7 +705,6 @@ export default function ActionHotbar({ character }) {
             minWidth: 0,
           }}
         >
-          {/* ฝั่งซ้าย: แถบการ์ดสกิล 4 หมวด */}
           <div
             style={{
               flex: 1,
@@ -711,7 +726,12 @@ export default function ActionHotbar({ character }) {
               const lockedByTurn = !isReaction && !isMyTurn;
               const spentSlot = isReaction ? reactionUsed : actionUsed;
               const disabled =
-                castCooldown || isSelfDead || costMeta.insufficient || lockedByTurn || spentSlot;
+                castCooldown ||
+                isMyCastAnimating ||
+                isSelfDead ||
+                costMeta.insufficient ||
+                lockedByTurn ||
+                spentSlot;
               const isArmed = armedAbility?.id === ab.id || pendingReaction?.id === ab.id;
               const isBurstReady = isBurst && !disabled && burstPct >= 100;
               const accent = ab.vfxColor || roleMeta.color || '#F2C679';
@@ -966,17 +986,19 @@ export default function ActionHotbar({ character }) {
             })}
           </div>
 
-          {/* ฝั่งขวา: ปุ่ม "จบเทิร์น" ขนาดใหญ่เด่นชัด เต็มความสูงแถบสกิล */}
+          {/* ฝั่งขวา: ปุ่ม "จบเทิร์น" ขนาดใหญ่ (ล็อกอัตโนมัติขณะกำลังร่ายสกิล) */}
           <button
             type="button"
             disabled={!canEndTurn}
             onClick={handleEndTurn}
             title={
-              !isMyTurn
-                ? `กำลังรอเทิร์นของ ${currentEntry?.name || 'ผู้อื่น'}`
-                : actionUsed
-                  ? 'กดเพื่อส่งต่อเทิร์นให้ผู้เล่นคนถัดไป'
-                  : 'กดเพื่อจบเทิร์นนี้ (ยังเหลือ 1 Action)'
+              isMyCastAnimating
+                ? 'รอเอฟเฟกต์สกิลทำงานจบก่อนส่งเทิร์น'
+                : !isMyTurn
+                  ? `กำลังรอเทิร์นของ ${currentEntry?.name || 'ผู้อื่น'}`
+                  : actionUsed
+                    ? 'กดเพื่อส่งต่อเทิร์นให้ผู้เล่นคนถัดไป'
+                    : 'กดเพื่อจบเทิร์นนี้ (ยังเหลือ 1 Action)'
             }
             style={{
               flexShrink: 0,
@@ -994,7 +1016,9 @@ export default function ActionHotbar({ character }) {
                 ? actionUsed
                   ? '2px solid #FFFBEB'
                   : '1.5px solid rgba(242, 198, 121, 0.82)'
-                : '1.5px solid rgba(255, 255, 255, 0.12)',
+                : isMyCastAnimating
+                  ? '1.5px solid rgba(242, 198, 121, 0.45)'
+                  : '1.5px solid rgba(255, 255, 255, 0.12)',
               background: canEndTurn
                 ? actionUsed
                   ? 'linear-gradient(135deg, #FACC15 0%, #F59E0B 55%, #EA580C 100%)'
@@ -1004,19 +1028,25 @@ export default function ActionHotbar({ character }) {
                 ? actionUsed
                   ? '#14100A'
                   : '#FFFBEB'
-                : 'var(--text-muted)',
+                : isMyCastAnimating
+                  ? 'var(--gold)'
+                  : 'var(--text-muted)',
               boxShadow: canEndTurn
                 ? actionUsed
                   ? '0 0 24px rgba(250, 204, 21, 0.55)'
                   : '0 0 14px rgba(242, 198, 121, 0.2)'
                 : 'none',
-              opacity: canEndTurn ? 1 : 0.52,
+              opacity: canEndTurn ? 1 : isMyCastAnimating ? 0.82 : 0.52,
               transition: 'transform 0.12s ease, box-shadow 0.2s ease, filter 0.15s ease',
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.92rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
-              <span>{isMyTurn ? 'จบเทิร์น' : 'รอเทิร์น'}</span>
-              <SkipForward size={17} />
+              <span>{isMyCastAnimating ? 'กำลังร่าย' : isMyTurn ? 'จบเทิร์น' : 'รอเทิร์น'}</span>
+              {isMyCastAnimating ? (
+                <Loader2 size={16} className="dice-orb-spinning" />
+              ) : (
+                <SkipForward size={17} />
+              )}
             </div>
             <span
               style={{
@@ -1028,11 +1058,13 @@ export default function ActionHotbar({ character }) {
             >
               {isSelfDead
                 ? 'สิ้นชีพแล้ว'
-                : !isMyTurn
-                  ? currentEntry?.name || 'ยังไม่ถึงคิว'
-                  : actionUsed
-                    ? 'พร้อมส่งเทิร์น'
-                    : 'เหลือ 1 Action'}
+                : isMyCastAnimating
+                  ? 'รอเอฟเฟกต์จบ'
+                  : !isMyTurn
+                    ? currentEntry?.name || 'ยังไม่ถึงคิว'
+                    : actionUsed
+                      ? 'พร้อมส่งเทิร์น'
+                      : 'เหลือ 1 Action'}
             </span>
           </button>
         </div>

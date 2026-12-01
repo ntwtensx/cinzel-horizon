@@ -358,13 +358,13 @@ export function setSfxMuted(next) {
     try {
       localStorage.setItem(VOLUME_STORAGE_KEY, String(sfxVolume));
     } catch {
-      // ข้ามเมื่อปิดการใช้งาน localStorage
+      // ignore storage error
     }
   }
   try {
     localStorage.setItem(MUTE_STORAGE_KEY, isMuted ? '1' : '0');
   } catch {
-    // ข้ามเมื่อปิดการใช้งาน localStorage
+    // ignore storage error
   }
   applyMasterGain();
   return isMuted;
@@ -379,14 +379,14 @@ export function setSfxVolume(nextVolume) {
     try {
       localStorage.setItem(MUTE_STORAGE_KEY, '0');
     } catch {
-      // ข้ามเมื่อปิดการใช้งาน localStorage
+      // ignore storage error
     }
   }
 
   try {
     localStorage.setItem(VOLUME_STORAGE_KEY, String(sfxVolume));
   } catch {
-    // ข้ามเมื่อปิดการใช้งาน localStorage
+    // ignore storage error
   }
 
   applyMasterGain();
@@ -398,7 +398,7 @@ export function unlockAudio() {
     ensureAudioEngine();
     applyMasterGain();
   } catch {
-    // ข้ามกรณีอุปกรณ์ไม่รองรับ Web Audio
+    // ignore unsupported audio context
   }
 }
 
@@ -606,7 +606,6 @@ export function playSfx(name) {
 
       // ==================== เสียงประกอบขั้นอนิเมชั่น & ระบบทั่วไป ====================
       case 'cast_charge': {
-        // เสียงรวบพลังงานเวทไต่ระดับตอนสร้างวงแหวนเวทใต้เท้าก่อนปล่อยสกิล
         playFMVoice(engine, {
           freq: 260,
           endFreq: 780,
@@ -632,15 +631,66 @@ export function playSfx(name) {
         break;
       }
 
+      case 'fumble_fizzle': {
+        // เสียงวงเวทแตกฟ่อ + ควันพ่นเมื่อออก Nat 1
+        playFilteredNoise(engine, {
+          filterType: 'bandpass',
+          freq: 1400,
+          endFreq: 220,
+          q: 1.4,
+          start: 0,
+          duration: 0.38,
+          gain: 0.2,
+          wet: 0.45,
+        });
+        playFMVoice(engine, {
+          freq: 310,
+          endFreq: 95,
+          ratio: 2.75,
+          modIndex: 280,
+          type: 'sawtooth',
+          start: 0,
+          duration: 0.32,
+          gain: 0.11,
+          wet: 0.4,
+        });
+        break;
+      }
+
+      case 'defeat': {
+        // เสียงทุ้มวิญญาณสลายเมื่อโทเคนสิ้นชีพ (HP -> 0)
+        playSubImpact(engine, { startFreq: 92, endFreq: 26, duration: 0.68, gain: 0.36, wet: 0.55 });
+        playFilteredNoise(engine, {
+          filterType: 'lowpass',
+          freq: 920,
+          endFreq: 160,
+          q: 1.2,
+          start: 0.02,
+          duration: 0.56,
+          gain: 0.2,
+          wet: 0.65,
+        });
+        playFMVoice(engine, {
+          freq: 329.63,
+          endFreq: 146.83,
+          ratio: 2.0,
+          modIndex: 120,
+          type: 'triangle',
+          start: 0.05,
+          duration: 0.65,
+          gain: 0.11,
+          wet: 0.78,
+        });
+        break;
+      }
+
       case 'roll_success': {
-        // กระดิ่งเขียวทองใสสั้นๆ เมื่อทอยผ่าน
         playFMVoice(engine, { freq: 659.25, ratio: 2.0, modIndex: 85, start: 0, duration: 0.28, gain: 0.095, wet: 0.65 });
         playFMVoice(engine, { freq: 987.77, ratio: 2.0, modIndex: 95, start: 0.07, duration: 0.34, gain: 0.1, wet: 0.7 });
         break;
       }
 
       case 'roll_fail': {
-        // เสียงทุ้มหม่นสั้นๆ เมื่อทอยไม่ผ่าน
         playFMVoice(engine, { freq: 245, endFreq: 165, ratio: 1.45, modIndex: 130, type: 'triangle', start: 0, duration: 0.28, gain: 0.1, wet: 0.42 });
         break;
       }
@@ -661,7 +711,6 @@ export function playSfx(name) {
       }
 
       case 'nat20': {
-        // คอร์ดสีรุ้งเรืองรองเมื่อได้ Nat 20 / Crit
         playSubImpact(engine, { startFreq: 140, endFreq: 68, duration: 0.44, gain: 0.26, wet: 0.55 });
         [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
           playFMVoice(engine, { freq: f, ratio: 2.0, modIndex: 135, start: i * 0.055, duration: 0.82, gain: 0.115, wet: 0.78 });
@@ -670,7 +719,6 @@ export function playSfx(name) {
       }
 
       case 'nat1': {
-        // เสียงทุ้มตกฮวบพร้อมหางเสียงออร่าแดงเมื่อออก Nat 1
         playSubImpact(engine, { startFreq: 118, endFreq: 36, duration: 0.56, gain: 0.34, wet: 0.55 });
         playFMVoice(engine, { freq: 196, endFreq: 76, ratio: 1.41, modIndex: 260, type: 'sawtooth', start: 0, duration: 0.54, gain: 0.13, wet: 0.58 });
         playFMVoice(engine, { freq: 146.83, endFreq: 62, ratio: 1.5, modIndex: 190, type: 'triangle', start: 0.08, duration: 0.48, gain: 0.1, wet: 0.55 });
@@ -715,6 +763,6 @@ export function playSfx(name) {
       }
     }
   } catch {
-    // ข้ามกรณี AudioContext ยังไม่พร้อม
+    // ignore audio engine error
   }
 }

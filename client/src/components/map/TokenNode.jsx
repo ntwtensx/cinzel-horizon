@@ -3,6 +3,13 @@ import { Group, Circle, Text, Rect, Line, Image as KonvaImage } from 'react-konv
 import Konva from 'konva';
 import { BOARD_CONFIG, gridToCenterPx, snapToGrid } from '@shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
+import {
+  easeOutExpo,
+  getGlowSprite,
+  getSmokeSprite,
+  getSparkSprite,
+  rand,
+} from './vfx/vfxPrimitives.js';
 
 const RIM_TEXTURE_CACHE = new Map();
 const AURA_MIST_CACHE = new Map();
@@ -196,7 +203,7 @@ function FloatingTurnArrow({ baseY, color }) {
   );
 }
 
-// ออร่าสถานะเคลื่อนไหวรอบตัวโทเคน (สายฟ้า / เถาวัลย์ / โน้ตดนตรี / หมอกเงา / ดาวมึนงง / แสงผู้กล้า)
+// ออร่าสถานะเคลื่อนไหวรอบตัวโทเคน
 function LiveStatusAura({ statusKey, radius, isDead }) {
   const rootRef = useRef(null);
 
@@ -224,7 +231,6 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
 
     const updaters = [];
 
-    // 1. 🌿 เถาวัลย์พันธนาการ: เส้นเถาวัลย์สีมรกตพันโอบขอบเหรียญ + ใบหนามเรืองแสง
     if (isEnsnared) {
       const vineGroup = new Konva.Group();
       for (let k = 0; k < 2; k++) {
@@ -255,7 +261,6 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       });
     }
 
-    // 2. ⚡ นำไฟฟ้า / อัสนีจองจำ: ประกายสายฟ้าสีทองช็อตเปรี๊ยะรอบขอบเหรียญ
     if (hasElectric) {
       const bolts = [];
       const count = isShackled ? 3 : 2;
@@ -310,7 +315,6 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       });
     }
 
-    // 3. 🎵 บรรเลงต่อเนื่อง: วงคลื่นเสียงสีทองขยายตัว + โน้ตดนตรีลอยวน
     if (isChanneling) {
       const wave = new Konva.Circle({
         radius: radius + 2,
@@ -354,7 +358,6 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       });
     }
 
-    // 4. 🌑 เร้นเงา: หมอกเงาสีคราม-ฟ้าลอยพรางรอบขอบเหรียญ
     if (isStealth) {
       const mistSprite = getAuraMistSprite('#548CA6');
       if (mistSprite) {
@@ -385,7 +388,6 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       }
     }
 
-    // 5. ✨ ลำนำผู้กล้า (AVS): วงแหวนแสงทองเรืองนุ่ม
     if (isValor) {
       const glowRing = new Konva.Circle({
         radius: radius + 3.5,
@@ -400,7 +402,6 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       });
     }
 
-    // 6. 💫 สับสน / มึนงง: ดาว 3 ดวงหมุนวนเหนือขอบเหรียญ
     if (isDazed) {
       const stars = [];
       for (let i = 0; i < 3; i++) {
@@ -459,6 +460,7 @@ export default function TokenNode({
   const groupRef = useRef(null);
   const recoilRef = useRef(null);
   const flashRef = useRef(null);
+  const defeatFxRef = useRef(null);
   const lastEmitRef = useRef(0);
   const tileSize = BOARD_CONFIG.TILE_SIZE;
 
@@ -478,6 +480,8 @@ export default function TokenNode({
   const hpRatio = Math.max(0, Math.min(1, hp / maxHp));
   const hpColor = hpRatio > 0.5 ? '#6EE7B7' : hpRatio > 0.25 ? '#F2C679' : '#FB7185';
   const isDead = hp <= 0;
+
+  const wasAliveRef = useRef(hp > 0);
 
   const palette = useMemo(() => {
     if (isDead) return ['#475569', '#94A3B8', '#334155'];
@@ -525,6 +529,152 @@ export default function TokenNode({
     node.position(basePos);
   }, [basePos.x, basePos.y, positionSyncNonce, dragPreview]);
 
+  // อนิเมชั่น Defeat Dissolve เมื่อ HP ลดจาก > 0 เหลือ 0 ตรงจังหวะปะทะ
+  useEffect(() => {
+    const prevAlive = wasAliveRef.current;
+    const nowDead = hp <= 0;
+    wasAliveRef.current = hp > 0;
+
+    if (!prevAlive || !nowDead) return;
+    const fxRoot = defeatFxRef.current;
+    if (!fxRoot) return;
+
+    fxRoot.destroyChildren();
+    const layer = fxRoot.getLayer();
+    const duration = 980;
+
+    const ring = new Konva.Circle({
+      radius: outerRadius * 0.7,
+      stroke: '#FB7185',
+      strokeWidth: 4,
+      opacity: 0.95,
+      globalCompositeOperation: 'lighter',
+    });
+    fxRoot.add(ring);
+
+    const glowSprite = getGlowSprite('#E11D48');
+    let flashBurst = null;
+    if (glowSprite) {
+      flashBurst = new Konva.Image({
+        image: glowSprite,
+        width: 48,
+        height: 48,
+        offsetX: 24,
+        offsetY: 24,
+        opacity: 0.9,
+        globalCompositeOperation: 'lighter',
+      });
+      fxRoot.add(flashBurst);
+    }
+
+    const smokeColors = ['#4C0519', '#881337', '#1E293B'];
+    const sparkColors = ['#FB7185', '#FDA4AF', '#E2E8F0'];
+    const motes = [];
+
+    for (let i = 0; i < 8; i++) {
+      const sp = getSmokeSprite(smokeColors[i % smokeColors.length]);
+      if (!sp) continue;
+      const sz = rand(34, 62);
+      const ang = (i / 8) * Math.PI * 2 + rand(-0.25, 0.25);
+      const spd = rand(24, 68);
+      const n = new Konva.Image({
+        image: sp,
+        x: rand(-6, 6),
+        y: rand(-6, 6),
+        width: sz,
+        height: sz,
+        offsetX: sz / 2,
+        offsetY: sz / 2,
+        opacity: 0.75,
+      });
+      fxRoot.add(n);
+      motes.push({
+        node: n,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 16,
+        rotSpd: rand(-90, 90),
+        isSmoke: true,
+      });
+    }
+
+    for (let i = 0; i < 12; i++) {
+      const sp = getSparkSprite(sparkColors[i % sparkColors.length]);
+      if (!sp) continue;
+      const w = rand(18, 30);
+      const h = w * 0.38;
+      const ang = rand(0, Math.PI * 2);
+      const spd = rand(65, 165);
+      const n = new Konva.Image({
+        image: sp,
+        x: rand(-8, 8),
+        y: rand(-8, 8),
+        width: w,
+        height: h,
+        offsetX: w / 2,
+        offsetY: h / 2,
+        rotation: (ang * 180) / Math.PI,
+        opacity: 0.95,
+        globalCompositeOperation: 'lighter',
+      });
+      fxRoot.add(n);
+      motes.push({
+        node: n,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 36,
+        rotSpd: 0,
+        isSmoke: false,
+      });
+    }
+
+    const anim = new Konva.Animation((frame) => {
+      if (!frame) return;
+      const t = frame.time;
+      const dt = Math.min(0.05, (frame.timeDiff || 16) / 1000);
+      const p = Math.min(1, t / duration);
+
+      ring.radius(outerRadius * 0.7 + easeOutExpo(p) * 54);
+      ring.strokeWidth(Math.max(0.8, 4 * (1 - p)));
+      ring.opacity(Math.pow(1 - p, 1.4));
+
+      if (flashBurst) {
+        const sz = 44 + easeOutExpo(Math.min(1, p * 1.4)) * 96;
+        flashBurst.width(sz);
+        flashBurst.height(sz);
+        flashBurst.offsetX(sz / 2);
+        flashBurst.offsetY(sz / 2);
+        flashBurst.opacity(Math.max(0, (1 - p * 1.35) * 0.85));
+      }
+
+      for (const m of motes) {
+        m.node.x(m.node.x() + m.vx * dt);
+        m.node.y(m.node.y() + m.vy * dt);
+        m.vx *= 0.94;
+        m.vy *= 0.94;
+        if (m.isSmoke) {
+          const sc = 0.7 + p * 0.9;
+          m.node.scale({ x: sc, y: sc });
+          m.node.rotation(m.node.rotation() + m.rotSpd * dt);
+          m.node.opacity(Math.pow(1 - p, 1.2) * 0.72);
+        } else {
+          m.node.rotation((Math.atan2(m.vy, m.vx) * 180) / Math.PI);
+          m.node.opacity(Math.pow(1 - p, 1.45) * 0.96);
+        }
+      }
+
+      if (p >= 1) {
+        fxRoot.destroyChildren();
+        anim.stop();
+      }
+    }, layer);
+
+    anim.start();
+    return () => {
+      anim.stop();
+      fxRoot.destroyChildren();
+    };
+  }, [hp, outerRadius]);
+
+  // แรงกระตุกและแฟลชเมื่อโดนดาเมจหรือรับการรักษา
   useEffect(() => {
     if (!hitEvent?.id) return;
     const recoilNode = recoilRef.current;
@@ -633,7 +783,6 @@ export default function TokenNode({
       ref={groupRef}
       x={renderX}
       y={renderY}
-      opacity={isDead ? 0.46 : isStealth ? 0.64 : 1}
       draggable={canDrag}
       onClick={(e) => {
         e.cancelBubble = true;
@@ -647,7 +796,7 @@ export default function TokenNode({
       onDragMove={handleDragMove}
       onDragEnd={handleDragEnd}
     >
-      <Group ref={recoilRef}>
+      <Group ref={recoilRef} opacity={isDead ? 0.46 : isStealth ? 0.64 : 1}>
         {isActiveTurn && !isDead && (
           <FloatingTurnArrow baseY={arrowBaseY} color={accentColor} />
         )}
@@ -802,10 +951,8 @@ export default function TokenNode({
           />
         )}
 
-        {/* ออร่าสถานะเคลื่อนไหวรอบขอบเหรียญ (สายฟ้า/เถาวัลย์/โน้ต/หมอกเงา/ดาว) */}
         <LiveStatusAura statusKey={statusKey} radius={outerRadius} isDead={isDead} />
 
-        {/* แสงแฟลชจังหวะโดนดาเมจหรือรับการรักษา */}
         <Circle
           ref={flashRef}
           radius={outerRadius + 1}
@@ -829,6 +976,9 @@ export default function TokenNode({
           listening={false}
         />
       </Group>
+
+      {/* เลเยอร์เอฟเฟกต์ Defeat Dissolve แยกนอกความโปร่งใสเพื่อให้ควันและประกายสว่างเต็มที่ */}
+      <Group ref={defeatFxRef} listening={false} />
     </Group>
   );
 }
