@@ -133,7 +133,6 @@ export default function App() {
     };
   }, []);
 
-  // ปิดแผงปรับเสียงอัตโนมัติเมื่อแตะนอกกรอบ
   useEffect(() => {
     if (!audioOpen) return;
     const handleOutside = (e) => {
@@ -313,13 +312,6 @@ export default function App() {
           color={myBlueprint?.color || '#F2C679'}
           characterName={myBlueprint?.nameTh || ''}
           round={combatRound}
-        />
-      )}
-
-      {!isGM && (
-        <ReactionPromptModal
-          myCharacterId={myBlueprint?.id || ''}
-          myTokenId={myToken?.id || ''}
         />
       )}
 
@@ -598,8 +590,15 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง: แถบสกิล + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
+        {/* ส่วนล่าง: แจ้งเตือน Reaction (ชิดเหนือปุ่มสกิล) + แถบสกิล + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {!isGM && (
+            <ReactionPromptModal
+              myCharacterId={myBlueprint?.id || ''}
+              myTokenId={myToken?.id || ''}
+            />
+          )}
+
           {session.mode === 'player' && combatPhase === 'active' && (
             <ActionHotbar character={liveCharacter} />
           )}

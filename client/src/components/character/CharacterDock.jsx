@@ -1,20 +1,99 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { BookOpen, UserPlus, X, Swords, Sparkles, Shield, Dices } from 'lucide-react';
+import {
+  BookOpen,
+  UserPlus,
+  X,
+  Swords,
+  Sparkles,
+  Shield,
+  Dices,
+  Heart,
+  Wind,
+  Lock,
+  Flame,
+  Zap,
+  ShieldAlert,
+  Footprints,
+  HelpCircle,
+} from 'lucide-react';
 import { ABILITY_META, SKILLS_18, STAT_KEYS } from '@shared/skillsAndStats.js';
 import { getCharacterBlueprint } from '@shared/characters/index.js';
 import { formatMod } from '@shared/gameRules.js';
+import {
+  COMBAT_GLOSSARY,
+  formatAbilityCost,
+  formatAbilityRange,
+  formatAbilityRoll,
+  getAbilityActionType,
+  getAbilityRoleMeta,
+  getAbilitySpecialNotes,
+} from '../../utils/abilityMeta.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
 import { useMapStore } from '../../store/useMapStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import CharacterAvatar from './CharacterAvatar.jsx';
 
-const CATEGORY_LABELS = {
-  basic: { label: 'Basic', color: '#A5A8BC' },
-  skill: { label: 'Skill', color: '#38BDF8' },
-  reaction: { label: 'Reaction', color: '#FB923C' },
-  burst: { label: 'Burst 100%', color: '#F2C679' },
+const STAT_ROLE_DESC = {
+  STR: 'เพิ่มพลังโจมตีกายภาพระยะประชิด และใช้ทอยสลัดสถานะถูกเถาวัลย์รัด/ตรึงขา',
+  DEX: 'เพิ่มค่า AC หลบหลีก, ลำดับเทิร์น Initiative, ท่าลอบเร้น และความแม่นยำอาวุธคล่องแคล่ว',
+  CON: 'เพิ่มพลังชีวิตสูงสุด (Max HP) และความอึดในการต้านทานเอฟเฟกต์กายภาพ',
+  INT: 'เพิ่มความแม่นยำและดาเมจเวทมนตร์สายปัญญา รวมถึงการสืบสวน/ความรู้เวท',
+  WIS: 'เพิ่มประสาทสัมผัส (Perception), การหยั่งรู้ และต้านทานเวทสะกดจิต',
+  CHA: 'เพิ่มพลังร่ายเวทและดาเมจสายเสน่ห์/ดนตรี/พันธสัญญา รวมถึงการเจรจาโน้มน้าว',
 };
+
+function SheetRoleIcon({ roleKey, size = 14, color }) {
+  switch (roleKey) {
+    case 'shield':
+      return <Shield size={size} color={color} />;
+    case 'heal':
+      return <Heart size={size} color={color} />;
+    case 'buff':
+      return <Sparkles size={size} color={color} />;
+    case 'control':
+      return <Lock size={size} color={color} />;
+    case 'mobility':
+      return <Wind size={size} color={color} />;
+    case 'burst':
+      return <Flame size={size} color={color} />;
+    case 'action':
+      return <Zap size={size} color={color} />;
+    case 'reaction':
+      return <ShieldAlert size={size} color={color} />;
+    case 'energy':
+      return <Zap size={size} color={color} />;
+    case 'attack':
+    default:
+      return <Swords size={size} color={color} />;
+  }
+}
+
+function SegmentedEnergyBar({ current, max, color, compact = false }) {
+  const safeMax = Math.max(1, Number(max || 1));
+  const safeCur = Math.max(0, Math.min(safeMax, Number(current || 0)));
+
+  return (
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: compact ? 3 : 4 }}>
+      {Array.from({ length: safeMax }).map((_, idx) => {
+        const filled = idx < safeCur;
+        return (
+          <span
+            key={idx}
+            style={{
+              width: compact ? (safeMax > 8 ? 6 : 9) : safeMax > 8 ? 10 : 14,
+              height: compact ? 6 : 8,
+              borderRadius: 3,
+              background: filled ? color : 'rgba(255, 255, 255, 0.1)',
+              border: filled ? `1px solid ${color}` : '1px solid rgba(255, 255, 255, 0.16)',
+              boxShadow: filled ? `0 0 6px ${color}88` : 'none',
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+}
 
 export default function CharacterDock({ character }) {
   const [sheetOpen, setSheetOpen] = useState(false);
@@ -25,7 +104,6 @@ export default function CharacterDock({ character }) {
 
   if (!character) return null;
 
-  // ผสานข้อมูลสดจาก shared/characters เพื่อให้สี 3 เฉดและรูปอัปเดตทันทีแม้เซสชันเดิมยังค้างอยู่
   const liveBlueprint = getCharacterBlueprint(character.blueprint?.id) || character.blueprint;
   const blueprint = { ...character.blueprint, ...liveBlueprint };
   const { state, computed } = character;
@@ -36,8 +114,25 @@ export default function CharacterDock({ character }) {
   const alreadyOnBoard = Boolean(liveToken);
 
   const curHp = liveToken ? liveToken.hp : state.currentHp ?? computed.maxHp;
-  const curEnergy = liveToken ? liveToken.energy : state.currentEnergy ?? computed.maxEnergy;
-  const curBurst = liveToken ? liveToken.burstGauge ?? 0 : state.burstGauge ?? 0;
+  const maxHp = Math.max(1, Number(computed.maxHp || 1));
+  const hpPct = Math.max(0, Math.min(100, Math.round((curHp / maxHp) * 100)));
+  const hpColor = hpPct > 50 ? '#6EE7B7' : hpPct > 25 ? '#F2C679' : '#FB7185';
+
+  const maxEnergy = Math.max(1, Number(liveToken?.maxEnergy ?? computed.maxEnergy ?? blueprint.resource?.max ?? 6));
+  const curEnergy = Math.max(0, Math.min(maxEnergy, Number(liveToken ? liveToken.energy : state.currentEnergy ?? maxEnergy)));
+  const energyColor = blueprint.resource?.color || '#38BDF8';
+  const curBurst = Math.max(0, Math.min(100, Number(liveToken ? liveToken.burstGauge ?? 0 : state.burstGauge ?? 0)));
+
+  const raceStatBonuses = Object.entries(blueprint.race?.statBonuses || {}).filter(
+    ([, val]) => Number(val) !== 0
+  );
+  const freeSkillNames = (blueprint.skillRules?.freeSkills || []).map((id) => {
+    const sk = SKILLS_18.find((s) => s.id === id);
+    return sk ? `${sk.name} (${sk.th})` : id;
+  });
+  const initBonus = Number(blueprint.combatBase?.initiativeBonus || 0);
+  const totalInitMod = Number(computed.modifiers?.DEX || 0) + initBonus;
+  const activeStatuses = liveToken?.statuses || [];
 
   const handleDeployToken = () => {
     if (!room?.code || alreadyOnBoard) return;
@@ -61,7 +156,7 @@ export default function CharacterDock({ character }) {
         maxHp: computed.maxHp,
         ac: computed.ac,
         speedFt: computed.speedFt,
-        dexMod: computed.modifiers.DEX,
+        dexMod: totalInitMod,
         energy: state.currentEnergy ?? computed.maxEnergy,
         maxEnergy: computed.maxEnergy,
         burstGauge: state.burstGauge ?? 0,
@@ -88,6 +183,7 @@ export default function CharacterDock({ character }) {
 
   return (
     <>
+      {/* การ์ดตัวละครมุมล่างซ้าย (แสดง HP + แถบพลังงานแบบช่องบาร์) */}
       <div
         className="glass-panel hud-interactive dock-card"
         style={{
@@ -106,7 +202,7 @@ export default function CharacterDock({ character }) {
             glow={curHp > 0}
           />
 
-          <div style={{ minWidth: 0 }}>
+          <div style={{ minWidth: 0, display: 'grid', gap: 3 }}>
             <div
               style={{
                 fontWeight: 700,
@@ -119,8 +215,18 @@ export default function CharacterDock({ character }) {
             >
               {blueprint.nameTh}
             </div>
-            <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', whiteSpace: 'nowrap' }}>
-              HP {curHp}/{computed.maxHp} · พลัง {curEnergy}/{computed.maxEnergy} · Burst {curBurst}%
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: '0.72rem' }}>
+              <span style={{ color: hpColor, fontWeight: 700 }}>
+                HP {curHp}/{maxHp}
+                {(liveToken?.shield || 0) > 0 && ` · 🛡️${liveToken.shield}`}
+              </span>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: energyColor }}>
+                <Zap size={11} />
+                <SegmentedEnergyBar current={curEnergy} max={maxEnergy} color={energyColor} compact />
+                <span className="font-display" style={{ fontWeight: 700, color: '#FFFBEB' }}>
+                  {curEnergy}/{maxEnergy}
+                </span>
+              </span>
             </div>
           </div>
         </div>
@@ -140,7 +246,7 @@ export default function CharacterDock({ character }) {
           <button
             className="btn-ghost hud-icon-btn"
             onClick={() => setSheetOpen(!sheetOpen)}
-            title="เปิดชีตทักษะ 18 ข้อ และคลังท่า"
+            title="เปิดชีตทักษะ 18 ข้อ, บัฟติดตัว, คลังท่า และคู่มือกติกา"
           >
             <BookOpen size={15} color="var(--gold)" />
             <span>ชีต</span>
@@ -148,6 +254,7 @@ export default function CharacterDock({ character }) {
         </div>
       </div>
 
+      {/* ลิ้นชักชีตตัวละคร */}
       <AnimatePresence>
         {sheetOpen && (
           <>
@@ -167,7 +274,8 @@ export default function CharacterDock({ character }) {
               className="glass-panel hud-interactive sheet-drawer"
               style={{ borderColor: `${blueprint.color}66` }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 12 }}>
+              {/* หัวชีต: รูปตัวละคร, ชื่อ, อาชีพ, เผ่า */}
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                   <CharacterAvatar
                     src={blueprint.avatar}
@@ -179,11 +287,14 @@ export default function CharacterDock({ character }) {
                     glow
                   />
                   <div style={{ minWidth: 0 }}>
-                    <div className="font-display" style={{ color: blueprint.color, fontWeight: 700, fontSize: '1rem' }}>
+                    <div className="font-display" style={{ color: blueprint.color, fontWeight: 700, fontSize: '0.98rem' }}>
                       {blueprint.name}
                     </div>
-                    <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)' }}>
-                      {blueprint.className} · AC {computed.ac} · เดิน {computed.speedFt} ft · Burst {curBurst}%
+                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
+                      {blueprint.classArchetype || blueprint.className} · เผ่า {blueprint.race?.nameTh || blueprint.race?.name}
+                    </div>
+                    <div style={{ fontSize: '0.72rem', color: 'var(--gold)', marginTop: 1 }}>
+                      AC {computed.ac} · เดิน {computed.speedFt} ft · Init {formatMod(totalInitMod)}
                     </div>
                   </div>
                 </div>
@@ -192,13 +303,62 @@ export default function CharacterDock({ character }) {
                 </button>
               </div>
 
+              {/* แถบ HP + แถบพลังงานแบบช่องบาร์ในหัวชีต */}
+              <div
+                style={{
+                  display: 'grid',
+                  gap: 7,
+                  padding: '9px 11px',
+                  borderRadius: 12,
+                  background: 'rgba(10, 12, 20, 0.72)',
+                  border: '1px solid var(--border-subtle)',
+                  marginBottom: 12,
+                }}
+              >
+                <div style={{ display: 'grid', gap: 4 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.74rem' }}>
+                    <span style={{ color: hpColor, fontWeight: 700 }}>พลังชีวิต (HP)</span>
+                    <span className="font-display" style={{ fontWeight: 700, color: '#FFFBEB' }}>
+                      {curHp}/{maxHp}
+                      {(liveToken?.shield || 0) > 0 && ` (+🛡️${liveToken.shield})`}
+                    </span>
+                  </div>
+                  <div style={{ width: '100%', height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
+                    <div
+                      style={{
+                        width: `${hpPct}%`,
+                        height: '100%',
+                        borderRadius: 999,
+                        background: hpColor,
+                        transition: 'width 0.25s ease',
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.74rem', fontWeight: 700, color: energyColor, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Zap size={12} /> {blueprint.resource?.nameTh || 'พลังงาน'}
+                  </span>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+                    <SegmentedEnergyBar current={curEnergy} max={maxEnergy} color={energyColor} />
+                    <span className="font-display" style={{ fontSize: '0.76rem', fontWeight: 700, color: '#FFFBEB' }}>
+                      {curEnergy}/{maxEnergy}
+                    </span>
+                  </div>
+                </div>
+              </div>
+
+              {/* ตารางค่าพลัง 6 ด้าน พร้อมป้ายโบนัสจากเผ่า */}
               <div className="sheet-stats-mini">
                 {STAT_KEYS.map((key) => {
                   const meta = ABILITY_META[key];
                   const isPrimary = blueprint.primaryStats.includes(key);
+                  const raceBonus = Number(blueprint.race?.statBonuses?.[key] || 0);
                   return (
                     <div
                       key={key}
+                      title={STAT_ROLE_DESC[key]}
                       style={{
                         padding: '7px 4px',
                         borderRadius: 10,
@@ -216,64 +376,54 @@ export default function CharacterDock({ character }) {
                       <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
                         {computed.finalStats[key]}
                       </div>
+                      {raceBonus !== 0 && (
+                        <div style={{ fontSize: '0.6rem', color: '#6EE7B7', fontWeight: 700, marginTop: 1 }}>
+                          +{raceBonus} เผ่า
+                        </div>
+                      )}
                     </div>
                   );
                 })}
               </div>
 
-              <div style={{ display: 'flex', gap: 6, marginBottom: 12 }}>
+              {/* แถบเลือก 4 หมวด: 18 ทักษะ / บัฟติดตัว & เผ่า / คลังท่า / กติกา */}
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 5, marginBottom: 12 }}>
                 <button
+                  type="button"
                   className={tab === 'skills' ? 'btn-gold' : 'btn-ghost'}
                   onClick={() => setTab('skills')}
-                  style={{ flex: 1, padding: '9px 10px', fontSize: '0.82rem', display: 'flex', justifyContent: 'center', gap: 5, alignItems: 'center' }}
+                  style={{ padding: '8px 4px', fontSize: '0.73rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
                 >
-                  <Shield size={14} /> ทอย 18 ทักษะ & เผ่า
+                  <Dices size={13} /> ทักษะ
                 </button>
                 <button
+                  type="button"
+                  className={tab === 'passives' ? 'btn-gold' : 'btn-ghost'}
+                  onClick={() => setTab('passives')}
+                  style={{ padding: '8px 4px', fontSize: '0.73rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
+                >
+                  <Sparkles size={13} /> บัฟ/เผ่า
+                </button>
+                <button
+                  type="button"
                   className={tab === 'abilities' ? 'btn-gold' : 'btn-ghost'}
                   onClick={() => setTab('abilities')}
-                  style={{ flex: 1, padding: '9px 10px', fontSize: '0.82rem', display: 'flex', justifyContent: 'center', gap: 5, alignItems: 'center' }}
+                  style={{ padding: '8px 4px', fontSize: '0.73rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
                 >
-                  <Swords size={14} /> คลังท่า ({blueprint.abilities.length})
+                  <Swords size={13} /> ท่า ({blueprint.abilities.length})
+                </button>
+                <button
+                  type="button"
+                  className={tab === 'guide' ? 'btn-gold' : 'btn-ghost'}
+                  onClick={() => setTab('guide')}
+                  style={{ padding: '8px 4px', fontSize: '0.73rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
+                >
+                  <HelpCircle size={13} /> กติกา
                 </button>
               </div>
 
-              {tab === 'abilities' ? (
-                <div style={{ display: 'grid', gap: 8 }}>
-                  {blueprint.abilities.map((ab) => {
-                    const cat = CATEGORY_LABELS[ab.category] || CATEGORY_LABELS.skill;
-                    return (
-                      <div
-                        key={ab.id}
-                        style={{
-                          padding: 11,
-                          borderRadius: 11,
-                          background: 'rgba(12, 14, 22, 0.72)',
-                          borderLeft: `3px solid ${ab.vfxColor || cat.color}`,
-                        }}
-                      >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                          <strong style={{ fontSize: '0.86rem' }}>
-                            [{ab.tier}] {ab.nameTh}{' '}
-                            <span style={{ fontWeight: 400, fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                              ({ab.name})
-                            </span>
-                          </strong>
-                          <span
-                            className="badge-pill"
-                            style={{ fontSize: '0.68rem', color: cat.color, borderColor: `${cat.color}55` }}
-                          >
-                            {cat.label}
-                          </span>
-                        </div>
-                        <p style={{ fontSize: '0.78rem', color: 'var(--text-muted)', marginTop: 4, lineHeight: 1.48 }}>
-                          {ab.desc}
-                        </p>
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
+              {/* แท็บ 1: ทอย 18 ทักษะ */}
+              {tab === 'skills' && (
                 <div style={{ display: 'grid', gap: 10 }}>
                   <div style={{ fontSize: '0.74rem', color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 5 }}>
                     <Dices size={13} /> แตะทักษะใดก็ได้เพื่อทอย Skill Check (1D20) โชว์ทั้งห้องทันที
@@ -283,6 +433,7 @@ export default function CharacterDock({ character }) {
                     {SKILLS_18.map((skill) => {
                       const meta = ABILITY_META[skill.stat];
                       const bonus = computed.skillBonuses[skill.id];
+                      const isFree = (blueprint.skillRules?.freeSkills || []).includes(skill.id);
                       return (
                         <button
                           key={skill.id}
@@ -305,7 +456,10 @@ export default function CharacterDock({ character }) {
                         >
                           <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                             <span style={{ color: meta.color }}>●</span> {skill.name}{' '}
-                            <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>{skill.th}</span>
+                            <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>
+                              {skill.th}
+                              {isFree ? ' ★' : ''}
+                            </span>
                           </span>
                           <strong className="font-display" style={{ color: bonus.proficient ? meta.color : 'var(--text-muted)', marginLeft: 6, flexShrink: 0 }}>
                             {formatMod(bonus.mod)}
@@ -314,24 +468,299 @@ export default function CharacterDock({ character }) {
                       );
                     })}
                   </div>
+                </div>
+              )}
 
-                  <div style={{ display: 'grid', gap: 5 }}>
-                    {blueprint.race.traits.map((t) => (
+              {/* แท็บ 2: บัฟประจำตัว, โบนัสค่าพลังจากเผ่า และสถานะปัจจุบัน */}
+              {tab === 'passives' && (
+                <div style={{ display: 'grid', gap: 10 }}>
+                  {/* 1. บัฟ/สถานะที่กำลังทำงานอยู่บนกระดานตอนนี้ */}
+                  {activeStatuses.length > 0 && (
+                    <div
+                      style={{
+                        padding: '10px 12px',
+                        borderRadius: 11,
+                        background: 'rgba(167, 139, 250, 0.12)',
+                        border: '1px solid rgba(167, 139, 250, 0.45)',
+                        display: 'grid',
+                        gap: 6,
+                      }}
+                    >
+                      <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#C084FC' }}>
+                        สถานะที่กำลังมีผลอยู่ตอนนี้ ({activeStatuses.length})
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                        {activeStatuses.map((st) => (
+                          <span
+                            key={st.id}
+                            className="badge-pill"
+                            style={{ fontSize: '0.72rem', color: st.color, borderColor: `${st.color}66` }}
+                          >
+                            {st.icon} {st.label}
+                            {!st.untilCasterNextTurn && st.remainingTurns > 0 && ` (${st.remainingTurns}T)`}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+                  {/* 2. โบนัสค่าพลังประจำตัวจากเผ่าและสายอาชีพ */}
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: 11,
+                      background: 'rgba(10, 12, 20, 0.74)',
+                      border: `1px solid ${blueprint.color}44`,
+                      display: 'grid',
+                      gap: 7,
+                    }}
+                  >
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: blueprint.color }}>
+                      โบนัสค่าพลังประจำเผ่า ({blueprint.race?.nameTh || blueprint.race?.name})
+                    </div>
+                    {raceStatBonuses.map(([statKey, val]) => {
+                      const meta = ABILITY_META[statKey];
+                      return (
+                        <div
+                          key={statKey}
+                          style={{
+                            padding: '7px 9px',
+                            borderRadius: 8,
+                            background: `${meta.color}14`,
+                            border: `1px solid ${meta.color}44`,
+                            fontSize: '0.75rem',
+                            lineHeight: 1.45,
+                          }}
+                        >
+                          <strong className="font-display" style={{ color: meta.color }}>
+                            {statKey} +{val}
+                          </strong>{' '}
+                          <span style={{ color: '#FFFBEB', fontWeight: 600 }}>({meta.th})</span>
+                          <div style={{ color: 'var(--text-muted)', fontSize: '0.72rem', marginTop: 2 }}>
+                            {STAT_ROLE_DESC[statKey]}
+                          </div>
+                        </div>
+                      );
+                    })}
+
+                    <div
+                      style={{
+                        display: 'grid',
+                        gridTemplateColumns: 'repeat(2, minmax(0, 1fr))',
+                        gap: 6,
+                        marginTop: 2,
+                      }}
+                    >
+                      <div style={{ padding: '7px 9px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', fontSize: '0.73rem' }}>
+                        <div style={{ color: '#6EE7B7', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <Footprints size={12} /> ระยะเดิน {computed.speedFt} ft
+                        </div>
+                        <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', marginTop: 2 }}>
+                          เดินได้สูงสุด {computed.speedFt} ช่องต่อเทิร์น
+                        </div>
+                      </div>
+                      <div style={{ padding: '7px 9px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', fontSize: '0.73rem' }}>
+                        <div style={{ color: '#FACC15', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
+                          <Zap size={12} /> Init {formatMod(totalInitMod)}
+                        </div>
+                        <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', marginTop: 2 }}>
+                          DEX {formatMod(computed.modifiers.DEX)}
+                          {initBonus > 0 ? ` + โบนัสเผ่า +${initBonus}` : ' (ลำดับเปิดเทิร์น)'}
+                        </div>
+                      </div>
+                    </div>
+
+                    {freeSkillNames.length > 0 && (
+                      <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', paddingTop: 2 }}>
+                        <strong style={{ color: 'var(--gold)' }}>ทักษะชำนาญฟรีประจำตัว:</strong>{' '}
+                        {freeSkillNames.join(', ')} (บวก Proficiency โบนัสอัตโนมัติ)
+                      </div>
+                    )}
+                  </div>
+
+                  {/* 3. พลังติดตัวและความสามารถพิเศษประจำเผ่า */}
+                  <div style={{ display: 'grid', gap: 6 }}>
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <Sparkles size={13} /> บัฟและพลังติดตัวประจำตัว
+                    </div>
+                    {(blueprint.race?.traits || []).map((t) => (
                       <div
                         key={t.id}
                         style={{
-                          padding: '8px 10px',
-                          borderRadius: 9,
+                          padding: '9px 11px',
+                          borderRadius: 10,
                           background: 'rgba(242, 198, 121, 0.08)',
-                          fontSize: '0.76rem',
-                          lineHeight: 1.4,
+                          border: '1px solid rgba(242, 198, 121, 0.25)',
+                          fontSize: '0.77rem',
+                          lineHeight: 1.48,
                         }}
                       >
-                        <Sparkles size={12} color="var(--gold)" style={{ marginRight: 5 }} />
-                        <strong>{t.name}:</strong> <span style={{ color: 'var(--text-muted)' }}>{t.desc}</span>
+                        <div style={{ fontWeight: 700, color: '#FFFBEB', marginBottom: 2 }}>
+                          ✦ {t.name}
+                        </div>
+                        <div style={{ color: 'var(--text-muted)' }}>{t.desc}</div>
                       </div>
                     ))}
                   </div>
+                </div>
+              )}
+
+              {/* แท็บ 3: คลังท่าทั้งหมดพร้อมไอคอน, ป้าย Action/Reaction, รายละเอียดครบ และแถบ Burst ในการ์ดไม้ตาย */}
+              {tab === 'abilities' && (
+                <div style={{ display: 'grid', gap: 9 }}>
+                  {blueprint.abilities.map((ab) => {
+                    const roleMeta = getAbilityRoleMeta(ab);
+                    const actionMeta = getAbilityActionType(ab);
+                    const costMeta = formatAbilityCost(ab, liveToken);
+                    const notes = getAbilitySpecialNotes(ab);
+                    const accent = ab.vfxColor || roleMeta.color || '#F2C679';
+                    const isBurst = costMeta.type === 'burst';
+
+                    return (
+                      <div
+                        key={ab.id}
+                        style={{
+                          padding: '10px 12px',
+                          borderRadius: 11,
+                          background: 'rgba(12, 14, 22, 0.78)',
+                          border: `1px solid ${accent}44`,
+                          borderLeft: `3.5px solid ${accent}`,
+                          display: 'grid',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                            <span
+                              style={{
+                                width: 26,
+                                height: 26,
+                                borderRadius: 7,
+                                flexShrink: 0,
+                                display: 'grid',
+                                placeItems: 'center',
+                                background: `${accent}24`,
+                                border: `1px solid ${accent}66`,
+                              }}
+                            >
+                              <SheetRoleIcon roleKey={roleMeta.key} size={14} color={accent} />
+                            </span>
+                            <div style={{ minWidth: 0 }}>
+                              <strong style={{ fontSize: '0.85rem', color: '#FFFBEB' }}>
+                                [{ab.tier}] {ab.nameTh}
+                              </strong>
+                              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                                {ab.name} · {roleMeta.label}
+                              </div>
+                            </div>
+                          </div>
+
+                          <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 4, flexShrink: 0 }}>
+                            <span
+                              className="badge-pill"
+                              style={{
+                                padding: '2px 7px',
+                                fontSize: '0.65rem',
+                                fontWeight: 700,
+                                color: actionMeta.color,
+                                background: actionMeta.bg,
+                                borderColor: actionMeta.border,
+                              }}
+                            >
+                              {actionMeta.slot}
+                            </span>
+                            <span
+                              className="badge-pill font-display"
+                              style={{ padding: '2px 7px', fontSize: '0.66rem', color: 'var(--gold)' }}
+                            >
+                              {isBurst ? `${curBurst}%` : costMeta.shortText}
+                            </span>
+                          </div>
+                        </div>
+
+                        {/* แถบ Progress Bar ของเกจ Burst อยู่ภายในการ์ดท่าไม้ตาย */}
+                        {isBurst && (
+                          <div style={{ display: 'grid', gap: 3 }}>
+                            <div style={{ width: '100%', height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.12)', overflow: 'hidden' }}>
+                              <div
+                                style={{
+                                  width: `${curBurst}%`,
+                                  height: '100%',
+                                  borderRadius: 999,
+                                  background: curBurst >= 100
+                                    ? 'linear-gradient(90deg, #FACC15, #FFFBEB)'
+                                    : `linear-gradient(90deg, ${accent}, #FACC15)`,
+                                }}
+                              />
+                            </div>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.68rem', color: curBurst >= 100 ? '#FACC15' : 'var(--text-muted)' }}>
+                              <span>ความพร้อมเกจ Burst</span>
+                              <strong className="font-display">{curBurst}/100%</strong>
+                            </div>
+                          </div>
+                        )}
+
+                        <div style={{ fontSize: '0.73rem', color: '#E2E8F0', display: 'grid', gap: 2 }}>
+                          <div>
+                            <span style={{ color: 'var(--text-muted)' }}>ระยะ: </span>
+                            {formatAbilityRange(ab)}
+                          </div>
+                          <div>
+                            <span style={{ color: 'var(--text-muted)' }}>การทอย: </span>
+                            <span style={{ color: '#6EE7B7' }}>{formatAbilityRoll(ab)}</span>
+                          </div>
+                        </div>
+
+                        <p style={{ fontSize: '0.76rem', color: 'var(--text-muted)', lineHeight: 1.48 }}>
+                          {ab.desc}
+                        </p>
+
+                        {notes.length > 0 && (
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                            {notes.map((n, idx) => (
+                              <span
+                                key={idx}
+                                className="badge-pill"
+                                style={{ fontSize: '0.67rem', padding: '2px 7px', borderColor: `${accent}44`, whiteSpace: 'normal' }}
+                              >
+                                ✦ {n}
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+
+              {/* แท็บ 4: คู่มือกติกา Action, Reaction, ระยะเดิน, พลังงาน และ Burst */}
+              {tab === 'guide' && (
+                <div style={{ display: 'grid', gap: 8 }}>
+                  {COMBAT_GLOSSARY.map((item) => (
+                    <div
+                      key={item.id}
+                      style={{
+                        padding: '9px 11px',
+                        borderRadius: 10,
+                        background: 'rgba(10, 12, 20, 0.74)',
+                        border: `1px solid ${item.color}44`,
+                        display: 'grid',
+                        gap: 3,
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', fontWeight: 700, color: item.color }}>
+                        <SheetRoleIcon roleKey={item.iconKey} size={13} color={item.color} />
+                        <span>{item.title}</span>
+                      </div>
+                      <div style={{ fontSize: '0.74rem', fontWeight: 600, color: '#FFFBEB' }}>
+                        {item.summary}
+                      </div>
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', lineHeight: 1.48 }}>
+                        {item.details}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               )}
             </motion.div>

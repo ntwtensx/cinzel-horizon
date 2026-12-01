@@ -1,0 +1,308 @@
+// คำอธิบายสั้นกระชับสำหรับแสดงทันทีเมื่อกดเลือกสกิลบน Action Bar
+export const ABILITY_SHORT_SUMMARIES = {
+  // เดเมียน (Demian Maestro)
+  vicious_chord: 'ดีดสายพิณส่งคลื่นเสียงเชือดเฉือนศัตรูเดี่ยวในระยะ 4 ft และเก็บเกจ Burst',
+  symphony_of_healing: 'บรรเลงเพลงรักษาฟื้นฟู HP ให้พันธมิตรทุกคนรอบตัว 3×3 (1 ft)',
+  ballad_of_valor: 'ปลุกใจพันธมิตรรอบตัว 5×5 (2 ft) ให้ทอยได้เปรียบ AVS (บรรเลงต่อเนื่อง)',
+  melody_of_mesmerism: 'สะกดจิตศัตรูรอบตัว 3×3 ให้สับสน ห้ามออกแอ็กชัน (ตื่นเมื่อโดนตี)',
+  epic_tale_of_resilience: 'กางโล่เสียงกังวานรอบตัว 3×3 ดูดซับดาเมจให้เพื่อน (ใช้เป็น Reaction ได้)',
+  grand_finale: 'ฮีลเพื่อน+มอบ AVS พร้อมคลื่นเสียงผลักศัตรูรอบตัว 7×7 (3 ft) ถอยออก 1 ft',
+
+  // นาเดีย (Nadia Flosarest)
+  thorn_whip: 'ฟาดแส้หนามทำดาเมจศัตรูระยะ 3 ft พร้อมดึงเข้าหาตัว 1 ft และเก็บเกจ Burst',
+  natures_wrath: 'ยิงหอกเวทมรกตพุ่งทะลวงเป้าหมายเดี่ยวระยะไกล 6 ft ทำดาเมจสูง',
+  vine_ensnarement: 'เสกรากไม้รัดกลุ่มศัตรูในพื้นที่ 3×3 (ล็อกขาห้ามเดินจนถึงเทิร์นหน้า)',
+  sylvan_shield: 'กางโล่พฤกษารอบตัว 3×3 อัตโนมัติ ลดดาเมจ 1D8 (รับดาเมจแล้วโล่แตก)',
+  blossom_of_benevolence: 'ปลุกบุปผารอบตัว 5×5 (2 ft) บานสะพรั่ง ฟื้นฟู HP ให้พันธมิตรในวง',
+  wrath_of_the_ancient_tree: 'เปิดอาณาเขตมหาพฤกษา 5×5 ค้าง 3 เทิร์น ฮีลเพื่อนและตรึงขาทุกศัตรูในวง',
+
+  // เมเปิ้ล (Maple Nightshade)
+  razor_dash: 'พุ่งเข้าช่องประชิดศัตรูในระยะ 4 ft แล้วฟันคมมีด พร้อมเก็บเกจ Burst',
+  vanish_strike: 'ลอบฟันเป้าหมายระยะประชิด 1 ft แล้วหายตัวเข้าสู่สถานะเร้นเงาทันที',
+  shadow_evasion: 'ทอย 1D20+DEX หลบการโจมตีประชิด พร้อมดีดตัวถอยหลัง 1 ft ออกจากศัตรู',
+  blink_step: 'วาร์ปพริบตาไปยังช่องพื้นว่างในระยะ 4 ft แล้วเข้าสู่สถานะเร้นเงาทันที',
+  phantom_eclipse: 'กางจันทรุปราคา 5×5 รอบตัว ฟันศัตรูทุกตัวในวงพร้อมพรางตัวเข้าเงา',
+
+  // เอลรันโด (Elrando Tempertia)
+  luminous_bolt: 'ยิงหอกแสงสุริยะระยะ 6 ft ทำดาเมจพร้อมติดสถานะนำไฟฟ้าและเก็บเกจ Burst',
+  forked_lightning: 'ฟาดสายฟ้าชิ่งข้ามศัตรูสูงสุด 3 ตัว (ชิ่งเพิ่มหากเป้าหมายติดนำไฟฟ้า)',
+  lightning_shackles: 'สร้างกรงสายฟ้าตรึงขาเป้าหมายระยะ 5 ft และช็อตดาเมจต่อเนื่องต้นเทิร์น',
+  wrath_of_lightning: 'เรียกฟ้าผ่าสวนกลับศัตรูระยะ 4 ft (ระเบิดประจุนำไฟฟ้าเพิ่มดาเมจและสตั๊น)',
+  cataclysmic_horizon: 'เรียกพายุสายฟ้า 5×5 ค้างบนกระดาน 2 เทิร์น ผ่าดาเมจและติดนำไฟฟ้าต่อเนื่อง',
+
+  // มอนสเตอร์
+  monster_strike: 'กรงเล็บจู่โจมเป้าหมายเดี่ยวในระยะ 2 ft',
+};
+
+// คู่มือกติกาการต่อสู้สำหรับปุ่ม "? กติกา"
+export const COMBAT_GLOSSARY = [
+  {
+    id: 'action',
+    iconKey: 'action',
+    title: 'Action (แอ็กชันหลัก · 1/เทิร์น)',
+    color: '#FACC15',
+    summary: 'ใช้ได้เฉพาะเมื่อถึงเทิร์นของตัวเองเท่านั้น ได้ 1 ครั้งต่อเทิร์น (รีเซ็ตทุกต้นเทิร์น)',
+    details:
+      'ใช้สำหรับโจมตีปกติ (Basic), ร่ายสกิล (Skill), ปล่อยท่าไม้ตาย (Burst) หรือทอยสลัดสถานะที่ถูกตรึง หากใช้ไปแล้วจะยังเดินต่อให้ครบระยะหรือกดจบเทิร์นได้',
+  },
+  {
+    id: 'reaction',
+    iconKey: 'reaction',
+    title: 'Reaction (แอ็กชันสวนกลับ · 1/รอบ)',
+    color: '#FB923C',
+    summary: 'แทรกจังหวะใช้ได้แม้นอกเทิร์นตัวเอง ได้ 1 ครั้งต่อรอบ (รีเซ็ตเมื่อวนมาถึงเทิร์นหน้า)',
+    details:
+      'ออกแบบมาเพื่อโต้ตอบจังหวะสำคัญ เช่น กางโล่รับดาเมจ, หลบถอย, วาร์ปหนี หรือยิงฟ้าผ่าสวนกลับตอนมอนสเตอร์เริ่มเทิร์น/สั่งโจมตี ควรเก็บไว้ใช้ยามจำเป็นเพราะหักพลังงานและมีเพียง 1 ครั้งต่อรอบ',
+  },
+  {
+    id: 'movement',
+    iconKey: 'mobility',
+    title: 'Movement (ระยะเดิน · 1 ช่อง = 1 ft)',
+    color: '#6EE7B7',
+    summary: 'ลากตัวละครเดินบนกระดานได้ตามค่า Speed ประจำตัว (แบ่งเดินก่อน-หลังโจมตีได้)',
+    details:
+      'กติกา Cinzel Horizon นับ 1 ช่องกริด = 1 ft (รอบตัว 8 ทิศ 3×3 = รัศมี 1 ft) หากติดสถานะเถาวัลย์รัดหรืออัสนีจองจำจะถูกล็อกขาจนกว่าจะสลัดหลุดหรือหมดเทิร์น',
+  },
+  {
+    id: 'energy',
+    iconKey: 'energy',
+    title: 'แถบพลังงานประจำอาชีพ (Energy)',
+    color: '#38BDF8',
+    summary: 'ทรัพยากรสำหรับร่ายสกิลระดับ Ⅰ–Ⅲ และท่า Reaction บางท่า',
+    details:
+      'แสดงเป็นช่องบาร์ตามพลังงานสูงสุดของตัวละคร ท่า Basic (ระดับ 0) ใช้ฟรีไม่เสียพลังงาน และพลังงานจะฟื้นฟูเต็มเมื่อ GM กดตั้งแคมป์พักผ่อน (Short / Long Rest)',
+  },
+  {
+    id: 'burst',
+    iconKey: 'burst',
+    title: 'เกจท่าไม้ตาย Burst (0–100%)',
+    color: '#E879F9',
+    summary: 'สะสมเกจให้เต็ม 100% เพื่อปลดล็อกท่าไม้ตายประจำตัวระดับ ★',
+    details:
+      'เกจเพิ่มขึ้นเมื่อโจมตีโดนเป้าหมาย (ท่า Basic เก็บเกจไวสุด), ได้ Critical Nat 20 (+20%) หรือเมื่อโดนศัตรูทำดาเมจ (+10%) เมื่อกดปล่อยจะใช้เกจทั้งหมด 100% และใช้ 1 Action',
+  },
+  {
+    id: 'avs_dis',
+    iconKey: 'buff',
+    title: 'โหมดทอย ปกติ / AVS / DIS',
+    color: '#A78BFA',
+    summary: 'AVS (ได้เปรียบ) ทอย D20 สองลูกเลือกค่าสูง · DIS (เสียเปรียบ) เลือกค่าต่ำ',
+    details:
+      'บางบัฟหรือคอมโบสกิล (เช่น ลำนำผู้กล้าของเดเมียน หรือยิงเป้าหมายที่ติดนำไฟฟ้า) จะเปิดโหมด AVS ให้โดยอัตโนมัติ และผู้เล่นสามารถกดสลับเองได้ตามดุลยพินิจของ GM',
+  },
+  {
+    id: 'escape',
+    iconKey: 'control',
+    title: 'การทอยสลัดสถานะ & พื้นอาณาเขต',
+    color: '#F4DDA7',
+    summary: 'เมื่อโดนรากไม้ตรึงหรือโซ่สายฟ้า สามารถใช้ 1 Action ทอย D20+Stat เพื่อสลัดหลุด',
+    details:
+      'พื้นอาณาเขตจากท่า Burst (เช่น มหาพฤกษาพิพากษา หรือ พายุอัสนี) จะค้างบนกระดานตามจำนวนเทิร์น และส่งผลฮีล/ทำดาเมจ/ตรึงขาอัตโนมัติเมื่อผู้เข้าศึกเริ่มเทิร์นในวง',
+  },
+];
+
+export function getAbilityShortSummary(ability) {
+  if (!ability) return '';
+  if (ABILITY_SHORT_SUMMARIES[ability.id]) {
+    return ABILITY_SHORT_SUMMARIES[ability.id];
+  }
+  const raw = String(ability.desc || '').trim();
+  return raw.length > 78 ? `${raw.slice(0, 75)}...` : raw;
+}
+
+// จำแนกบทบาทสกิลเพื่อแสดงไอคอนและสีป้ายให้เข้าใจทันที
+export function getAbilityRoleMeta(ability) {
+  const id = ability?.id || '';
+  const eff = ability?.roll?.effectType || '';
+  const cat = ability?.category || '';
+  const shape = ability?.targeting?.shape || '';
+
+  if (cat === 'burst') {
+    return { key: 'burst', label: 'ท่าไม้ตาย Burst', color: ability?.vfxColor || '#FACC15' };
+  }
+  if (eff === 'shield') {
+    return { key: 'shield', label: 'เกราะป้องกัน', color: '#6EE7B7' };
+  }
+  if (eff === 'heal' || eff === 'heal_and_push') {
+    return { key: 'heal', label: 'ฟื้นฟูพลังชีวิต', color: '#34D399' };
+  }
+  if (
+    shape === 'tile' ||
+    eff === 'negate' ||
+    ability?.flags?.movement === 'teleport' ||
+    id === 'blink_step' ||
+    id === 'shadow_evasion'
+  ) {
+    return { key: 'mobility', label: 'วาร์ป / หลบหลีก', color: '#90C4DA' };
+  }
+  if (eff === 'buff' || ability?.flags?.grantAvs) {
+    return { key: 'buff', label: 'บัฟเสริมพลัง', color: '#ECC35A' };
+  }
+  if (eff === 'debuff' || (!eff && ability?.statusApplied)) {
+    return { key: 'control', label: 'ควบคุม / ดีบัฟ', color: '#C084FC' };
+  }
+  if (ability?.flags?.movement === 'dash_to_target') {
+    return { key: 'attack', label: 'พุ่งโจมตี', color: ability?.vfxColor || '#38BDF8' };
+  }
+  return { key: 'attack', label: 'โจมตี', color: ability?.vfxColor || '#FB7185' };
+}
+
+export function getAbilityActionType(ability) {
+  const isReaction = ability?.category === 'reaction';
+  if (isReaction) {
+    return {
+      isReaction: true,
+      slot: 'Reaction',
+      labelTh: 'Reaction (แทรกนอกเทิร์นได้)',
+      color: '#FB923C',
+      bg: 'rgba(251, 146, 60, 0.16)',
+      border: 'rgba(251, 146, 60, 0.55)',
+    };
+  }
+  return {
+    isReaction: false,
+    slot: 'Action',
+    labelTh: 'Action (ใช้ในเทิร์นตัวเอง)',
+    color: '#FACC15',
+    bg: 'rgba(250, 204, 21, 0.14)',
+    border: 'rgba(250, 204, 21, 0.45)',
+  };
+}
+
+export function formatAbilityCost(ability, token = null) {
+  const cost = ability?.cost || { type: 'free', amount: 0 };
+  const currentEnergy = Number(token?.energy ?? 0);
+  const currentBurst = Number(token?.burstGauge ?? 0);
+
+  if (cost.type === 'energy') {
+    return {
+      type: 'energy',
+      amount: cost.amount,
+      shortText: `⚡${cost.amount}`,
+      detailText: `ใช้พลังงาน ${cost.amount} ช่อง`,
+      insufficient: token ? currentEnergy < cost.amount : false,
+      afterEnergy: Math.max(0, currentEnergy - cost.amount),
+    };
+  }
+  if (cost.type === 'burst') {
+    return {
+      type: 'burst',
+      amount: cost.amount,
+      shortText: `${currentBurst}%`,
+      detailText: `ใช้เกจ Burst เต็ม ${cost.amount}%`,
+      insufficient: token ? currentBurst < cost.amount : false,
+      afterEnergy: currentEnergy,
+    };
+  }
+  if (cost.type === 'per_combat' || cost.type === 'short_rest') {
+    const left = token?.usesRemaining?.[ability.id] ?? cost.amount;
+    const cycleLabel = cost.type === 'per_combat' ? 'ต่อการต่อสู้' : 'ต่อการพักสั้น';
+    return {
+      type: cost.type,
+      amount: cost.amount,
+      remainingUses: left,
+      maxUses: cost.amount,
+      shortText: `${left}/${cost.amount}`,
+      detailText: `โควต้า ${left}/${cost.amount} ครั้ง (${cycleLabel})`,
+      insufficient: token ? left <= 0 : false,
+      afterEnergy: currentEnergy,
+    };
+  }
+  return {
+    type: 'free',
+    amount: 0,
+    shortText: 'ฟรี',
+    detailText: 'ไม่เสียพลังงาน (ฟรี)',
+    insufficient: false,
+    afterEnergy: currentEnergy,
+  };
+}
+
+export function formatAbilityRange(ability) {
+  const spec = ability?.targeting || { shape: 'single' };
+  const shape = spec.shape || 'single';
+  const rangeFt = spec.rangeFt ?? 0;
+  const radiusFt = spec.radiusFt ?? 1;
+  const dim = radiusFt * 2 + 1;
+
+  if (shape === 'tile') {
+    return `วาร์ปลงช่องว่าง · ระยะ ${rangeFt} ft`;
+  }
+  if (shape === 'self') {
+    return 'ส่งผลกับตัวเองทันที';
+  }
+  if (shape === 'self_aura') {
+    return `ออร่ารอบตัว ${dim}×${dim} (รัศมี ${radiusFt} ft)`;
+  }
+  if (shape === 'circle') {
+    return `ระยะร่าย ${rangeFt} ft · พื้นที่ ${dim}×${dim} (รัศมี ${radiusFt} ft)`;
+  }
+  if (shape === 'chain') {
+    return `เป้าหมายเดี่ยวระยะ ${rangeFt} ft · ชิ่งต่อรัศมี ${spec.chainRadiusFt ?? 2} ft (สูงสุด ${spec.maxTargets ?? 3} เป้า)`;
+  }
+  return `เป้าหมายเดี่ยว · ระยะ ${rangeFt} ft`;
+}
+
+export function formatAbilityRoll(ability) {
+  const roll = ability?.roll || {};
+  const flags = ability?.flags || {};
+  const parts = [];
+
+  if (flags.autoSuccess || flags.autoHit) {
+    parts.push('ทำงานทันที (Auto)');
+  } else if (roll.casterStat) {
+    parts.push(`ทอยแม่นยำ 1D20 + ${roll.casterStat}`);
+  }
+
+  if (roll.contestedStat) {
+    parts.push(
+      flags.halfOnSave
+        ? `ศัตรูต้านด้วย ${roll.contestedStat} (รอดโดนครึ่ง)`
+        : `ศัตรูต้านด้วย ${roll.contestedStat}`
+    );
+  }
+
+  if (roll.effectDice) {
+    const typeMap = {
+      damage: 'ดาเมจ',
+      heal: 'ฟื้นฟู HP',
+      heal_and_push: 'ฟื้นฟู HP',
+      shield: 'ค่าโล่',
+      domain: 'ดาเมจอาณาเขต',
+    };
+    const label = typeMap[roll.effectType] || 'ผลลัพธ์';
+    parts.push(`${label} ${String(roll.effectDice).toUpperCase()}`);
+  }
+
+  if (roll.escapeStat) {
+    parts.push(`สลัดหลุดด้วย 1D20 + ${roll.escapeStat}`);
+  }
+
+  return parts.join(' · ') || 'ไม่มีการทอยเต๋า';
+}
+
+export function getAbilitySpecialNotes(ability) {
+  const flags = ability?.flags || {};
+  const notes = [];
+
+  if (flags.movement === 'dash_to_target') notes.push('พุ่งเข้าช่องประชิดเป้าหมายอัตโนมัติ');
+  if (flags.movement === 'teleport') notes.push('วาร์ปข้ามสิ่งกีดขวางไปยังช่องว่าง');
+  if (flags.pullFt) notes.push(`ดึงเป้าหมายเข้าหาตัว ${flags.pullFt} ft`);
+  if (flags.pushFt) notes.push(`ผลักศัตรูรอบตัวถอยออก ${flags.pushFt} ft`);
+  if (flags.selfDisplaceFt < 0) notes.push(`ดีดตัวถอยหลัง ${Math.abs(flags.selfDisplaceFt)} ft`);
+  if (flags.grantAvs) notes.push('มอบสถานะได้เปรียบ AVS ให้พันธมิตร');
+  if (flags.channeling) notes.push('บรรเลงต่อเนื่อง (หยุดเมื่อใช้ท่าอื่น)');
+  if (flags.stealth || flags.stealthAfterCast) notes.push('เข้าสู่สถานะเร้นเงา (1 รอบเต็ม)');
+  if (flags.applyConductive) notes.push('ติดสถานะนำไฟฟ้า (คอมโบสายฟ้า)');
+  if (flags.synergyExtraTargets) notes.push(`เป้าหมายติดนำไฟฟ้า: ชิ่งเพิ่ม +${flags.synergyExtraTargets} ตัว`);
+  if (flags.detonateStatus === 'conductive') {
+    notes.push(`ระเบิดนำไฟฟ้า: ดาเมจเพิ่ม +${String(flags.detonateBonusDice || '1d6').toUpperCase()}${flags.stunOnConductive ? ' & สตั๊น 1 เทิร์น' : ''}`);
+  }
+  if (flags.charges === 1 && flags.breakOnHit) notes.push('โล่รับดาเมจได้ 1 ครั้งแล้วแตก');
+  if (ability?.duration?.type === 'ground_zone') {
+    notes.push(`วางพื้นอาณาเขตค้างบนกระดาน ${ability.duration.value} เทิร์น`);
+  }
+  if (ability?.burstGain) notes.push(`โจมตีโดนเก็บเกจ Burst +${ability.burstGain}%`);
+
+  return notes;
+}
