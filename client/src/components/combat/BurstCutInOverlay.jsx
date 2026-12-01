@@ -65,10 +65,11 @@ export default function BurstCutInOverlay() {
       palette,
     });
 
+    // ค้างคัตอิน 1.0 วินาที แล้วสไลด์หายไปก่อนเอฟเฟกต์ Burst จะลงกระดานที่ 1.35 วินาที
     clearTimeout(timerRef.current);
     timerRef.current = setTimeout(() => {
       setCutIn(null);
-    }, 1150);
+    }, 1000);
   }, [vfxList]);
 
   useEffect(() => () => clearTimeout(timerRef.current), []);
@@ -81,7 +82,7 @@ export default function BurstCutInOverlay() {
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
-          transition={{ duration: 0.18 }}
+          transition={{ duration: 0.2 }}
           style={{
             position: 'fixed',
             inset: 0,
@@ -93,12 +94,11 @@ export default function BurstCutInOverlay() {
             background: 'radial-gradient(circle at 50% 50%, rgba(5, 7, 14, 0.25) 0%, rgba(5, 7, 14, 0.72) 100%)',
           }}
         >
-          {/* แถบคัตอินเฉียงพาดกลางหน้าจอ */}
           <motion.div
             initial={{ x: '-22%', scaleY: 0.35, opacity: 0 }}
             animate={{ x: '0%', scaleY: 1, opacity: 1 }}
             exit={{ x: '18%', scaleY: 0.25, opacity: 0 }}
-            transition={{ duration: 0.24, ease: [0.16, 1, 0.3, 1] }}
+            transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
             style={{
               width: '112vw',
               transform: 'rotate(-3.2deg)',
@@ -111,7 +111,6 @@ export default function BurstCutInOverlay() {
               padding: 'clamp(14px, 2.8vh, 26px) clamp(24px, 7vw, 96px)',
             }}
           >
-            {/* เส้นแสงความเร็ว + แสงวูบพาดผ่าน */}
             <div className="burst-cutin-lines" style={{ position: 'absolute', inset: 0, opacity: 0.65 }} />
             <div className="burst-cutin-glint" />
 
@@ -127,11 +126,10 @@ export default function BurstCutInOverlay() {
                 gap: 'clamp(14px, 3.2vw, 34px)',
               }}
             >
-              {/* กรอบภาพตัวละครซูมคมชัดพร้อมวงแสงสีประจำตัว */}
               <motion.div
                 initial={{ scale: 1.28, x: -30 }}
                 animate={{ scale: 1.04, x: 0 }}
-                transition={{ duration: 0.78, ease: [0.16, 1, 0.3, 1] }}
+                transition={{ duration: 0.72, ease: [0.16, 1, 0.3, 1] }}
                 style={{
                   width: 'clamp(92px, 18vw, 152px)',
                   height: 'clamp(92px, 18vw, 152px)',
@@ -172,11 +170,10 @@ export default function BurstCutInOverlay() {
                 </div>
               </motion.div>
 
-              {/* ข้อความชื่อท่าไม้ตายฟอนต์ Cinzel เรืองแสง */}
               <motion.div
                 initial={{ x: 42, opacity: 0 }}
                 animate={{ x: 0, opacity: 1 }}
-                transition={{ duration: 0.28, delay: 0.05, ease: [0.16, 1, 0.3, 1] }}
+                transition={{ duration: 0.25, delay: 0.04, ease: [0.16, 1, 0.3, 1] }}
                 style={{ minWidth: 0, textAlign: 'left' }}
               >
                 <div

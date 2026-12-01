@@ -54,7 +54,7 @@ const INSTANT_STYLES = new Set([
 
 function getImpactDelayMs(vfx) {
   const style = vfx?.style || vfx?.abilityId || '';
-  if (BURST_STYLES.has(style)) return 520;
+  if (BURST_STYLES.has(style)) return 1350;
   if (INSTANT_STYLES.has(style)) return 0;
   if (style === 'razor_dash') return 140;
   return vfx?.casterRoll && !vfx.casterRoll.auto ? 240 : 190;
@@ -126,7 +126,7 @@ function PingRipple({ ping }) {
   );
 }
 
-function OverheadDiceVfx({ x, y, roll, color }) {
+function OverheadDiceVfx({ x, y, roll, color, delayMs = 0 }) {
   const rootRef = useRef(null);
   const polyRef = useRef(null);
   const burstRef = useRef(null);
@@ -145,57 +145,69 @@ function OverheadDiceVfx({ x, y, roll, color }) {
     const burst = burstRef.current;
     if (!root || !poly) return;
 
-    const layer = root.getLayer();
-    let lastFlip = 0;
-    let burstTriggered = false;
+    root.opacity(delayMs > 0 ? 0 : 1);
+    let anim = null;
 
-    const anim = new Konva.Animation((frame) => {
-      if (!frame) return;
-      const t = frame.time;
+    const timer = setTimeout(() => {
+      if (!rootRef.current || !polyRef.current) return;
+      root.opacity(1);
 
-      if (t < 600) {
-        poly.rotation(t * 0.95);
-        const pulse = 1 + Math.sin(t * 0.024) * 0.1;
-        poly.scale({ x: pulse, y: pulse });
-        if (t - lastFlip > 55) {
-          lastFlip = t;
-          setDisplayText(String(1 + Math.floor(Math.random() * 20)));
-        }
-      } else {
-        if (!burstTriggered) {
-          burstTriggered = true;
-          setPhase('burst');
-          setDisplayText(String(roll?.total ?? '★'));
-          poly.rotation(0);
-        }
+      const layer = root.getLayer();
+      let lastFlip = 0;
+      let burstTriggered = false;
 
-        const dt = t - 600;
-        if (burst && dt < 520) {
-          const p = dt / 520;
-          burst.radius(14 + p * 46);
-          burst.opacity(1 - p);
-        } else if (burst) {
-          burst.opacity(0);
-        }
+      anim = new Konva.Animation((frame) => {
+        if (!frame) return;
+        const t = frame.time;
 
-        if (dt < 220) {
-          const s = 1.42 - (dt / 220) * 0.34;
-          poly.scale({ x: s, y: s });
+        if (t < 600) {
+          poly.rotation(t * 0.95);
+          const pulse = 1 + Math.sin(t * 0.024) * 0.1;
+          poly.scale({ x: pulse, y: pulse });
+          if (t - lastFlip > 55) {
+            lastFlip = t;
+            setDisplayText(String(1 + Math.floor(Math.random() * 20)));
+          }
         } else {
-          poly.scale({ x: 1.08, y: 1.08 });
-        }
+          if (!burstTriggered) {
+            burstTriggered = true;
+            setPhase('burst');
+            setDisplayText(String(roll?.total ?? '★'));
+            poly.rotation(0);
+          }
 
-        if (dt > 700) {
-          const fade = Math.max(0, 1 - (dt - 700) / 480);
-          root.opacity(fade);
-          root.y(y - (dt - 700) * 0.045);
-        }
-      }
-    }, layer);
+          const dt = t - 600;
+          if (burst && dt < 520) {
+            const p = dt / 520;
+            burst.radius(14 + p * 46);
+            burst.opacity(1 - p);
+          } else if (burst) {
+            burst.opacity(0);
+          }
 
-    anim.start();
-    return () => anim.stop();
-  }, [roll, y]);
+          if (dt < 220) {
+            const s = 1.42 - (dt / 220) * 0.34;
+            poly.scale({ x: s, y: s });
+          } else {
+            poly.scale({ x: 1.08, y: 1.08 });
+          }
+
+          if (dt > 700) {
+            const fade = Math.max(0, 1 - (dt - 700) / 480);
+            root.opacity(fade);
+            root.y(y - (dt - 700) * 0.045);
+          }
+        }
+      }, layer);
+
+      anim.start();
+    }, delayMs);
+
+    return () => {
+      clearTimeout(timer);
+      anim?.stop();
+    };
+  }, [roll, y, delayMs]);
 
   const modLabel =
     phase === 'burst' && !roll?.auto && roll?.mod
@@ -417,7 +429,7 @@ export default function BattleCanvas({ stageRef }) {
     });
   }, [stageRef, boardW, boardH]);
 
-  // Impact Juice: หรี่ฉาก Burst + สั่นหน้าจอ + แฟลชวาบซิงค์ตรงจังหวะหลังวงเวทร่าย/คัตอิน
+  // Impact Juice: หรี่ฉากหลังคัตอิน + สั่นหน้าจอ + แฟลชวาบตอนเอฟเฟกต์ Burst ลงกระดาน
   useEffect(() => {
     const latest = vfxList[vfxList.length - 1];
     if (!latest || latest.id === lastProcessedVfxIdRef.current) return;
@@ -438,16 +450,18 @@ export default function BattleCanvas({ stageRef }) {
     const flashNode = flashOverlayRef.current;
 
     const shakePower = isBurst ? 11.5 : isCrit ? 8.5 : isHeavy ? 5.5 : hasDamage ? 3 : 0;
-    const shakeMs = isBurst ? 600 : isCrit ? 420 : isHeavy ? 320 : 220;
+    const shakeMs = isBurst ? 620 : isCrit ? 420 : isHeavy ? 320 : 220;
     const impactDelay = getImpactDelayMs(latest);
+    const dimStartDelay = isBurst ? 1020 : 0;
 
     let shakeAnim = null;
     let dimAnim = null;
 
-    if ((isBurst || isCrit || style === 'wrath_of_lightning') && dimNode) {
+    const dimTimer = setTimeout(() => {
+      if (!(isBurst || isCrit || style === 'wrath_of_lightning') || !dimNode) return;
       const dimLayer = dimNode.getLayer();
-      const dimDur = isBurst ? 1950 : 860;
-      const peakOpacity = isBurst ? 0.58 : 0.34;
+      const dimDur = isBurst ? 2150 : 860;
+      const peakOpacity = isBurst ? 0.56 : 0.34;
 
       dimAnim = new Konva.Animation((frame) => {
         if (!frame) return;
@@ -455,9 +469,9 @@ export default function BattleCanvas({ stageRef }) {
         const op =
           p < 0.14
             ? (p / 0.14) * peakOpacity
-            : p < 0.68
+            : p < 0.72
               ? peakOpacity
-              : (1 - (p - 0.68) / 0.32) * peakOpacity;
+              : (1 - (p - 0.72) / 0.28) * peakOpacity;
         dimNode.opacity(Math.max(0, op));
         if (p >= 1) {
           dimNode.opacity(0);
@@ -465,7 +479,7 @@ export default function BattleCanvas({ stageRef }) {
         }
       }, dimLayer);
       dimAnim.start();
-    }
+    }, dimStartDelay);
 
     const timer = setTimeout(() => {
       if (shakePower <= 0 || layers.length === 0) return;
@@ -504,6 +518,7 @@ export default function BattleCanvas({ stageRef }) {
     }, impactDelay);
 
     return () => {
+      clearTimeout(dimTimer);
       clearTimeout(timer);
       shakeAnim?.stop();
       dimAnim?.stop();
@@ -1087,7 +1102,6 @@ export default function BattleCanvas({ stageRef }) {
           />
         ))}
 
-        {/* บรรยากาศแสงอุ่นกลางโต๊ะ & ละอองแสงเทียน/หิ่งห้อยลอยช้าๆ */}
         <AmbientBoardLayer boardW={boardW} boardH={boardH} />
 
         <AnimatedGroundZones zones={zones} cols={cols} rows={rows} tileSize={tileSize} />
@@ -1334,6 +1348,7 @@ export default function BattleCanvas({ stageRef }) {
           const caster = tokens.find((tok) => tok.id === vfx.casterId);
           if (!caster) return null;
           const pos = gridToCenterPx(caster.col, caster.row, tileSize);
+          const isBurst = BURST_STYLES.has(vfx.style || vfx.abilityId || '');
           return (
             <OverheadDiceVfx
               key={`dice-${vfx.id}`}
@@ -1341,15 +1356,19 @@ export default function BattleCanvas({ stageRef }) {
               y={pos.y - 72}
               roll={vfx.casterRoll}
               color={vfx.color}
+              delayMs={isBurst ? 850 : 0}
             />
           );
         })}
 
         {vfxList.map((vfx) => {
-          const baseDelay = Math.max(
-            getImpactDelayMs(vfx),
-            vfx.casterRoll && !vfx.casterRoll.auto ? 460 : 0
-          );
+          const isBurst = BURST_STYLES.has(vfx.style || vfx.abilityId || '');
+          const baseDelay = isBurst
+            ? 1450
+            : Math.max(
+                getImpactDelayMs(vfx),
+                vfx.casterRoll && !vfx.casterRoll.auto ? 460 : 0
+              );
           return (vfx.targets || []).map((t, idx) => {
             const targetToken = tokens.find((tok) => tok.id === t.tokenId);
             if (!targetToken) return null;

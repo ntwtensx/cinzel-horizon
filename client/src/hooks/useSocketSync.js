@@ -7,6 +7,13 @@ import { useMapStore } from '../store/useMapStore.js';
 import { useCombatStore } from '../store/useCombatStore.js';
 import { playSfx } from '../utils/sfxEngine.js';
 
+const BURST_STYLES = new Set([
+  'grand_finale',
+  'wrath_of_the_ancient_tree',
+  'phantom_eclipse',
+  'cataclysmic_horizon',
+]);
+
 let spotlightTimer = null;
 let errorTimer = null;
 let reactionTimer = null;
@@ -131,24 +138,42 @@ export function useSocketSync() {
     const onCombatVfx = (vfx) => {
       useMapStore.getState().addVfx(vfx);
 
+      const styleKey = vfx?.abilityId || vfx?.style || '';
+      const isBurst = BURST_STYLES.has(styleKey);
       const hasRollSpin = Boolean(vfx?.casterRoll && !vfx.casterRoll.auto);
-      if (hasRollSpin) {
-        playSfx('dice');
-      }
 
-      const impactDelay = hasRollSpin ? 180 : 0;
-      if (vfx?.sfx && vfx.sfx !== 'dice') {
-        setTimeout(() => playSfx(vfx.sfx), impactDelay);
-      }
-      if (vfx?.casterRoll?.isNat20) {
-        setTimeout(() => playSfx('nat20'), 540);
-      } else if (vfx?.casterRoll?.isNat1) {
-        setTimeout(() => playSfx('nat1'), 540);
+      if (isBurst) {
+        // เล่นเสียงเปิดคัตอินตอนแบนเนอร์เข้า แล้วค่อยระเบิดเสียงสกิลหลักหลังคัตอินหาย
+        playSfx('warp');
+        if (hasRollSpin) {
+          setTimeout(() => playSfx('dice'), 850);
+        }
+        if (vfx?.sfx && vfx.sfx !== 'dice') {
+          setTimeout(() => playSfx(vfx.sfx), 1320);
+        }
+        if (vfx?.casterRoll?.isNat20) {
+          setTimeout(() => playSfx('nat20'), 1520);
+        } else if (vfx?.casterRoll?.isNat1) {
+          setTimeout(() => playSfx('nat1'), 1520);
+        }
+      } else {
+        if (hasRollSpin) {
+          playSfx('dice');
+        }
+        const impactDelay = hasRollSpin ? 180 : 0;
+        if (vfx?.sfx && vfx.sfx !== 'dice') {
+          setTimeout(() => playSfx(vfx.sfx), impactDelay);
+        }
+        if (vfx?.casterRoll?.isNat20) {
+          setTimeout(() => playSfx('nat20'), 540);
+        } else if (vfx?.casterRoll?.isNat1) {
+          setTimeout(() => playSfx('nat1'), 540);
+        }
       }
 
       setTimeout(() => {
         useMapStore.getState().removeVfx(vfx.id);
-      }, 2800);
+      }, isBurst ? 4200 : 2800);
     };
 
     const onReactionPrompt = (prompt) => {

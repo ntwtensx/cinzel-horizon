@@ -3,7 +3,6 @@ import { Group } from 'react-konva';
 import Konva from 'konva';
 import { gridToCenterPx } from '@shared/gameRules.js';
 
-// ==================== แคช Texture Offscreen (สร้างครั้งเดียวต่อสี ลื่น 60fps บนมือถือ) ====================
 const SPRITE_CACHE = new Map();
 
 const BURST_STYLES = new Set([
@@ -177,7 +176,6 @@ function getScorchSprite(emberHex = '#FFD758') {
   });
 }
 
-// ==================== ตัวช่วยสร้างเส้นและรูปทรง Organic ====================
 function buildJaggedPoints(p1, p2, segments = 7, jitter = 18) {
   const pts = [p1.x, p1.y];
   const dx = p2.x - p1.x;
@@ -505,7 +503,7 @@ function createConcaveRiftNode(x, y, outerHex, coreHex = '#FFFFFF', scaleBase = 
   return g;
 }
 
-// ==================== ตัววาด Organic VFX 2.0 + วงเวทร่ายใต้เท้าก่อนยิง ====================
+// ==================== ตัววาด Organic VFX 2.0 + วงเวทร่ายใต้เท้าหลังคัตอิน ====================
 function SingleVfxEffect({ vfx, tokens, tileSize }) {
   const groupRef = useRef(null);
   const snapshotRef = useRef({ vfx, tokens, tileSize });
@@ -524,8 +522,9 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     const isBurst = BURST_STYLES.has(style);
     const isInstant = INSTANT_STYLES.has(style);
 
-    // กำหนดจังหวะง้างร่ายก่อนยิง (Burst รอคัตอินพาดจอ 500ms / สกิลทั่วไป 190ms / วาร์ปและมอนตี 0ms)
-    const launchDelay = isBurst ? 500 : isInstant ? 0 : style === 'razor_dash' ? 90 : 190;
+    // Burst: รอคัตอินสไลด์หายก่อน (1.02s เริ่มวงเวทร่ายใต้เท้า -> 1.35s ระเบิดเอฟเฟกต์เต็มกระดาน)
+    const castStart = isBurst ? 1020 : 0;
+    const launchDelay = isBurst ? 1350 : isInstant ? 0 : style === 'razor_dash' ? 90 : 190;
 
     const casterTok = curTokens.find((t) => t.id === data.casterId);
     const origin = data.origin
@@ -555,8 +554,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     const hitPoints = pathPts.length > 0 ? pathPts : [fxCenter];
     const areaR = Math.max(ts * 0.95, ((data.radiusFt ?? 1) + 0.55) * ts);
 
-    // แยก 2 เลเยอร์ย่อย: castGroup (วงเวทร่ายใต้เท้าตอนง้าง) และ mainGroup (เอฟเฟกต์หลักหลังปล่อย)
-    const castGroup = new Konva.Group({ listening: false });
+    const castGroup = new Konva.Group({ listening: false, visible: castStart === 0 });
     const mainGroup = new Konva.Group({ listening: false, visible: launchDelay === 0 });
     root.add(castGroup, mainGroup);
 
@@ -565,7 +563,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     let castCoreGlow = null;
     const gatherMotes = [];
 
-    if (launchDelay > 0 && fxOrigin) {
+    if (launchDelay > castStart && fxOrigin) {
       const castRadius = isBurst ? 58 : 40;
       const castSides = isBurst ? 8 : 6;
       castCircle = createArcaneCircleGroup(
@@ -580,7 +578,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
 
       const coreSprite = getGlowSprite(color);
       if (coreSprite) {
-        const s = isBurst ? 92 : 62;
+        const s = isBurst ? 96 : 62;
         castCoreGlow = new Konva.Image({
           image: coreSprite,
           x: fxOrigin.x,
@@ -595,7 +593,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         castGroup.add(castCoreGlow);
       }
 
-      // ละอองพลังงานดูดรวบเข้ากลางตัวผู้ร่ายก่อนระเบิดออก
       const sparkSprite = getGlowSprite('#FFFBEB');
       if (sparkSprite) {
         const moteCount = isBurst ? 14 : 7;
@@ -620,7 +617,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       }
     }
 
-    // คลังวัตถุของเอฟเฟกต์หลัก (ทำงานเมื่อ mt = t - launchDelay >= 0)
     const rings = [];
     const glowBursts = [];
     const decals = [];
@@ -868,9 +864,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
 
     let mainDuration = 1380;
 
-    // =========================================================================
-    // 1. เดเมียน (Demian Maestro) — #7C3B4F / #ECC35A / #4F374F
-    // =========================================================================
+    // 1. เดเมียน (Demian Maestro)
     if (style === 'vicious_chord') {
       const p1 = fxOrigin;
       const p2 = hitPoints[0] || fxCenter;
@@ -1035,9 +1029,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       });
     }
 
-    // =========================================================================
-    // 2. นาเดีย (Nadia Flosarest) — #979ABA / #F4DDA7 / #A4D0C1
-    // =========================================================================
+    // 2. นาเดีย (Nadia Flosarest)
     else if (style === 'thorn_whip') {
       const p1 = fxOrigin;
       const p2 = hitPoints[0] || fxCenter;
@@ -1299,9 +1291,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       });
     }
 
-    // =========================================================================
-    // 3. เมเปิ้ล (Maple Nightshade) — #548CA6 / #CFF0FE / #90C4DA
-    // =========================================================================
+    // 3. เมเปิ้ล (Maple Nightshade)
     else if (style === 'razor_dash') {
       const p1 = fxOrigin;
       const pDest = fxDest;
@@ -1486,9 +1476,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       });
     }
 
-    // =========================================================================
-    // 4. เอลรันโด (Elrando Tempertia) — #FFD758 / #FFEDB9 / #FCE59A
-    // =========================================================================
+    // 4. เอลรันโด (Elrando Tempertia)
     else if (style === 'luminous_bolt') {
       const p1 = fxOrigin;
       const p2 = hitPoints[0] || fxCenter;
@@ -1628,9 +1616,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       });
     }
 
-    // =========================================================================
     // 5. มอนสเตอร์ (Monster Strike)
-    // =========================================================================
     else if (style === 'monster_strike') {
       const hitPt = hitPoints[0] || fxCenter;
       const clawG = new Konva.Group({ x: hitPt.x, y: hitPt.y, rotation: -32, scaleX: 0.25, scaleY: 0.25, opacity: 0 });
@@ -1657,26 +1643,30 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       spawnSprites(fxCenter.x, fxCenter.y, 18, [color, '#FFFBEB'], { kind: 'spark' });
     }
 
-    // ==================== ลูปอนิเมชั่น 60fps (ง้างร่าย -> ปล่อยเอฟเฟกต์หลัก) ====================
+    // ==================== ลูปอนิเมชั่น 60fps ====================
     const anim = new Konva.Animation((frame) => {
       if (!frame) return;
       const t = frame.time;
       const dtSec = Math.min(0.05, (frame.timeDiff || 16) / 1000);
 
-      // เฟส 1: วงเวทร่ายใต้เท้าผู้ร่าย (Cast Anticipation)
-      if (launchDelay > 0 && castCircle) {
-        const castEnd = launchDelay + 260;
-        if (t <= castEnd) {
-          const chargeP = Math.min(1, t / launchDelay);
+      // เฟส 1: วงเวทร่ายใต้เท้าผู้ร่าย (เริ่มตอน t >= castStart เพื่อรอคัตอินหายก่อน)
+      if (launchDelay > castStart && castCircle) {
+        const castEnd = launchDelay + 280;
+        if (t >= castStart && t <= castEnd) {
+          if (!castGroup.visible()) castGroup.visible(true);
+          const ct = t - castStart;
+          const chargeSpan = Math.max(1, launchDelay - castStart);
+          const chargeP = Math.min(1, ct / chargeSpan);
+
           const sc = 0.25 + easeOutExpo(chargeP) * 0.85;
           castCircle.container.scale({ x: sc, y: sc });
-          castCircle.outer.rotation((t / 1000) * (isBurst ? 115 : 85));
-          castCircle.inner.rotation(-(t / 1000) * (isBurst ? 160 : 120));
+          castCircle.outer.rotation((ct / 1000) * (isBurst ? 115 : 85));
+          castCircle.inner.rotation(-(ct / 1000) * (isBurst ? 160 : 120));
 
           const fadeAlpha =
             t < launchDelay
-              ? Math.min(1, t / 85)
-              : Math.max(0, 1 - (t - launchDelay) / 260);
+              ? Math.min(1, ct / 85)
+              : Math.max(0, 1 - (t - launchDelay) / 280);
           castCircle.container.opacity(fadeAlpha * 0.94);
 
           if (castCoreGlow) {
@@ -1687,7 +1677,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
             );
           }
 
-          // ดึงละอองพลังรวบเข้าหาศูนย์กลางผู้ร่าย
           for (const gm of gatherMotes) {
             const dist = gm.startDist * (1 - easeOutCubic(chargeP));
             gm.node.position({
@@ -1696,12 +1685,12 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
             });
             gm.node.opacity(t < launchDelay ? Math.sin(chargeP * Math.PI) * 0.92 : 0);
           }
-        } else {
+        } else if (t > castEnd) {
           castGroup.visible(false);
         }
       }
 
-      // เฟส 2: เอฟเฟกต์หลักหลังครบเวลาจังหวะง้างร่าย
+      // เฟส 2: เอฟเฟกต์หลักลงกระดานหลังครบจังหวะหน่วง
       const mt = t - launchDelay;
       if (mt < 0) return;
 
