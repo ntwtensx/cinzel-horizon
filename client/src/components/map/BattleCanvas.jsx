@@ -27,6 +27,7 @@ import { useRoomStore } from '../../store/useRoomStore.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import TokenNode from './TokenNode.jsx';
+import AmbientBoardLayer from './AmbientBoardLayer.jsx';
 import SkillVfxLayer, { AnimatedGroundZones } from './SkillVfxLayer.jsx';
 
 const BURST_STYLES = new Set([
@@ -44,6 +45,20 @@ const HEAVY_STYLES = new Set([
   'blossom_of_benevolence',
   'monster_strike',
 ]);
+
+const INSTANT_STYLES = new Set([
+  'monster_strike',
+  'blink_step',
+  'shadow_evasion',
+]);
+
+function getImpactDelayMs(vfx) {
+  const style = vfx?.style || vfx?.abilityId || '';
+  if (BURST_STYLES.has(style)) return 520;
+  if (INSTANT_STYLES.has(style)) return 0;
+  if (style === 'razor_dash') return 140;
+  return vfx?.casterRoll && !vfx.casterRoll.auto ? 240 : 190;
+}
 
 function getTouchDistance(t1, t2) {
   return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
@@ -402,7 +417,7 @@ export default function BattleCanvas({ stageRef }) {
     });
   }, [stageRef, boardW, boardH]);
 
-  // ระบบ Impact Juice: สั่นหน้าจอ (Screen Shake) + หรี่ฉาก Burst + แฟลชแรงปะทะ
+  // Impact Juice: หรี่ฉาก Burst + สั่นหน้าจอ + แฟลชวาบซิงค์ตรงจังหวะหลังวงเวทร่าย/คัตอิน
   useEffect(() => {
     const latest = vfxList[vfxList.length - 1];
     if (!latest || latest.id === lastProcessedVfxIdRef.current) return;
@@ -422,18 +437,17 @@ export default function BattleCanvas({ stageRef }) {
     const dimNode = dimOverlayRef.current;
     const flashNode = flashOverlayRef.current;
 
-    const shakePower = isBurst ? 11 : isCrit ? 8.5 : isHeavy ? 5.5 : hasDamage ? 3 : 0;
-    const shakeMs = isBurst ? 560 : isCrit ? 420 : isHeavy ? 320 : 220;
-    const impactDelay = latest.casterRoll && !latest.casterRoll.auto ? 140 : 0;
+    const shakePower = isBurst ? 11.5 : isCrit ? 8.5 : isHeavy ? 5.5 : hasDamage ? 3 : 0;
+    const shakeMs = isBurst ? 600 : isCrit ? 420 : isHeavy ? 320 : 220;
+    const impactDelay = getImpactDelayMs(latest);
 
     let shakeAnim = null;
     let dimAnim = null;
 
-    // 1. หรี่ฉากหลังมืดลงชั่วคราวให้แสง Burst / ท่าใหญ่ตัดเด่นขึ้น
     if ((isBurst || isCrit || style === 'wrath_of_lightning') && dimNode) {
       const dimLayer = dimNode.getLayer();
-      const dimDur = isBurst ? 1350 : 720;
-      const peakOpacity = isBurst ? 0.56 : 0.32;
+      const dimDur = isBurst ? 1950 : 860;
+      const peakOpacity = isBurst ? 0.58 : 0.34;
 
       dimAnim = new Konva.Animation((frame) => {
         if (!frame) return;
@@ -441,9 +455,9 @@ export default function BattleCanvas({ stageRef }) {
         const op =
           p < 0.14
             ? (p / 0.14) * peakOpacity
-            : p < 0.62
+            : p < 0.68
               ? peakOpacity
-              : (1 - (p - 0.62) / 0.38) * peakOpacity;
+              : (1 - (p - 0.68) / 0.32) * peakOpacity;
         dimNode.opacity(Math.max(0, op));
         if (p >= 1) {
           dimNode.opacity(0);
@@ -453,7 +467,6 @@ export default function BattleCanvas({ stageRef }) {
       dimAnim.start();
     }
 
-    // 2. สั่นกล้อง Konva Layers + แฟลชวาบจังหวะปะทะ
     const timer = setTimeout(() => {
       if (shakePower <= 0 || layers.length === 0) return;
 
@@ -474,8 +487,8 @@ export default function BattleCanvas({ stageRef }) {
         }
 
         if (flashNode && (isBurst || isCrit || style === 'wrath_of_lightning')) {
-          const fp = Math.min(1, frame.time / 160);
-          flashNode.opacity(Math.max(0, (1 - fp) * (isBurst ? 0.24 : 0.16)));
+          const fp = Math.min(1, frame.time / 170);
+          flashNode.opacity(Math.max(0, (1 - fp) * (isBurst ? 0.28 : 0.16)));
         }
 
         if (p >= 1) {
@@ -503,11 +516,10 @@ export default function BattleCanvas({ stageRef }) {
     };
   }, [vfxList]);
 
-  // จับคู่สัญญาณ Hit-Recoil ล่าสุดให้โทเคนแต่ละตัว
   const hitEventByToken = useMemo(() => {
     const mapByToken = {};
     for (const vfx of vfxList) {
-      const delayMs = vfx.casterRoll && !vfx.casterRoll.auto ? 220 : 0;
+      const delayMs = getImpactDelayMs(vfx);
       for (const t of vfx.targets || []) {
         if (t.kind === 'damage' || t.kind === 'crit' || t.kind === 'heal' || t.kind === 'shield') {
           mapByToken[t.tokenId] = { id: `${vfx.id}:${t.tokenId}`, kind: t.kind, delayMs };
@@ -1050,7 +1062,7 @@ export default function BattleCanvas({ stageRef }) {
       }}
       style={{ cursor: targetingAbility ? 'crosshair' : 'grab' }}
     >
-      {/* เลเยอร์ 1: พื้นกระดาน, เส้นกริด, พื้นอาณาเขตมีแอนิเมชัน และกรอบเล็งระยะ/AoE */}
+      {/* เลเยอร์ 1: พื้นกระดาน, เส้นกริด, บรรยากาศแสงเทียน, พื้นอาณาเขต และกรอบเล็งระยะ/AoE */}
       <Layer ref={baseLayerRef} listening={false}>
         <Rect
           x={0}
@@ -1074,6 +1086,9 @@ export default function BattleCanvas({ stageRef }) {
             strokeWidth={1}
           />
         ))}
+
+        {/* บรรยากาศแสงอุ่นกลางโต๊ะ & ละอองแสงเทียน/หิ่งห้อยลอยช้าๆ */}
+        <AmbientBoardLayer boardW={boardW} boardH={boardH} />
 
         <AnimatedGroundZones zones={zones} cols={cols} rows={rows} tileSize={tileSize} />
 
@@ -1230,7 +1245,7 @@ export default function BattleCanvas({ stageRef }) {
         )}
       </Layer>
 
-      {/* เลเยอร์ 2: โทเคนทั้งหมดบนกระดาน (พร้อม Hit-Recoil) */}
+      {/* เลเยอร์ 2: โทเคนทั้งหมดบนกระดาน (พร้อมออร่าสถานะ & Hit-Recoil) */}
       <Layer ref={tokenLayerRef}>
         {tokens.map((token) => (
           <TokenNode
@@ -1251,9 +1266,8 @@ export default function BattleCanvas({ stageRef }) {
         ))}
       </Layer>
 
-      {/* เลเยอร์ 3: หรี่ฉาก Burst, แฟลชปะทะ, ไม้บรรทัด, ลำแสง VFX 2.0, ลูกเต๋า และดาเมจ */}
+      {/* เลเยอร์ 3: หรี่ฉาก Burst, แฟลชปะทะ, ไม้บรรทัด, ลำแสง VFX 3.0, ลูกเต๋า และดาเมจ */}
       <Layer ref={vfxLayerRef} listening={false}>
-        {/* หรี่พื้นกระดานลงชั่วคราวตอนปล่อยท่าไม้ตาย/คริติคอล ให้แสงสกิลตัดกับความมืด */}
         <Rect
           ref={dimOverlayRef}
           x={-400}
@@ -1264,7 +1278,6 @@ export default function BattleCanvas({ stageRef }) {
           opacity={0}
         />
 
-        {/* แฟลชแสงปะทะสั้นๆ จังหวะปล่อย Burst / ฟ้าผ่า */}
         <Rect
           ref={flashOverlayRef}
           x={-400}
@@ -1332,8 +1345,12 @@ export default function BattleCanvas({ stageRef }) {
           );
         })}
 
-        {vfxList.map((vfx) =>
-          (vfx.targets || []).map((t, idx) => {
+        {vfxList.map((vfx) => {
+          const baseDelay = Math.max(
+            getImpactDelayMs(vfx),
+            vfx.casterRoll && !vfx.casterRoll.auto ? 460 : 0
+          );
+          return (vfx.targets || []).map((t, idx) => {
             const targetToken = tokens.find((tok) => tok.id === t.tokenId);
             if (!targetToken) return null;
             const pos = gridToCenterPx(targetToken.col, targetToken.row, tileSize);
@@ -1345,11 +1362,11 @@ export default function BattleCanvas({ stageRef }) {
                 text={t.text}
                 color={t.color}
                 kind={t.kind}
-                delayMs={vfx.casterRoll && !vfx.casterRoll.auto ? 460 : 0}
+                delayMs={baseDelay}
               />
             );
-          })
-        )}
+          });
+        })}
       </Layer>
     </Stage>
   );

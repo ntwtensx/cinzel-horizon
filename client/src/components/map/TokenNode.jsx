@@ -5,6 +5,28 @@ import { BOARD_CONFIG, gridToCenterPx, snapToGrid } from '@shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
 
 const RIM_TEXTURE_CACHE = new Map();
+const AURA_MIST_CACHE = new Map();
+
+function getAuraMistSprite(hex) {
+  if (typeof document === 'undefined') return null;
+  if (AURA_MIST_CACHE.has(hex)) return AURA_MIST_CACHE.get(hex);
+
+  const canvas = document.createElement('canvas');
+  canvas.width = 48;
+  canvas.height = 48;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  const grad = ctx.createRadialGradient(24, 24, 2, 24, 24, 22);
+  grad.addColorStop(0, `${hex}88`);
+  grad.addColorStop(0.55, `${hex}33`);
+  grad.addColorStop(1, `${hex}00`);
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 48, 48);
+
+  AURA_MIST_CACHE.set(hex, canvas);
+  return canvas;
+}
 
 function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
   if (typeof document === 'undefined') return null;
@@ -174,6 +196,252 @@ function FloatingTurnArrow({ baseY, color }) {
   );
 }
 
+// ออร่าสถานะเคลื่อนไหวรอบตัวโทเคน (สายฟ้า / เถาวัลย์ / โน้ตดนตรี / หมอกเงา / ดาวมึนงง / แสงผู้กล้า)
+function LiveStatusAura({ statusKey, radius, isDead }) {
+  const rootRef = useRef(null);
+
+  useEffect(() => {
+    const root = rootRef.current;
+    if (!root) return;
+    root.destroyChildren();
+
+    if (isDead || !statusKey) return;
+    const activeSet = new Set(statusKey.split('|').filter(Boolean));
+    if (activeSet.size === 0) return;
+
+    const layer = root.getLayer();
+    const hasElectric = activeSet.has('conductive') || activeSet.has('shackled');
+    const isShackled = activeSet.has('shackled');
+    const isEnsnared = activeSet.has('ensnared');
+    const isChanneling = activeSet.has('channeling');
+    const isStealth = activeSet.has('stealth');
+    const isValor = activeSet.has('valor_avs');
+    const isDazed = activeSet.has('mesmerized') || activeSet.has('stunned');
+
+    if (!hasElectric && !isEnsnared && !isChanneling && !isStealth && !isValor && !isDazed) {
+      return;
+    }
+
+    const updaters = [];
+
+    // 1. 🌿 เถาวัลย์พันธนาการ: เส้นเถาวัลย์สีมรกตพันโอบขอบเหรียญ + ใบหนามเรืองแสง
+    if (isEnsnared) {
+      const vineGroup = new Konva.Group();
+      for (let k = 0; k < 2; k++) {
+        const pts = [];
+        for (let i = 0; i <= 24; i++) {
+          const a = (i / 24) * Math.PI * 2 + k * Math.PI;
+          const wave = Math.sin(i * 1.45) * 2.8;
+          const r = radius + 2 + wave;
+          pts.push(Math.cos(a) * r, Math.sin(a) * r);
+        }
+        vineGroup.add(
+          new Konva.Line({
+            points: pts,
+            closed: true,
+            tension: 0.45,
+            stroke: k === 0 ? '#34D399' : '#A4D0C1',
+            strokeWidth: k === 0 ? 3.2 : 1.8,
+            dash: k === 1 ? [5, 5] : undefined,
+            globalCompositeOperation: 'lighter',
+          })
+        );
+      }
+      root.add(vineGroup);
+      updaters.push((t) => {
+        const pulse = 0.98 + Math.sin(t * 0.004) * 0.04;
+        vineGroup.scale({ x: pulse, y: pulse });
+        vineGroup.rotation((t / 1000) * 14);
+      });
+    }
+
+    // 2. ⚡ นำไฟฟ้า / อัสนีจองจำ: ประกายสายฟ้าสีทองช็อตเปรี๊ยะรอบขอบเหรียญ
+    if (hasElectric) {
+      const bolts = [];
+      const count = isShackled ? 3 : 2;
+      for (let i = 0; i < count; i++) {
+        const arc = new Konva.Line({
+          points: [0, 0, 0, 0],
+          stroke: i === 0 ? '#FFFBEB' : '#FFD758',
+          strokeWidth: i === 0 ? 2 : 2.8,
+          lineCap: 'round',
+          opacity: 0,
+          globalCompositeOperation: 'lighter',
+        });
+        root.add(arc);
+        bolts.push(arc);
+      }
+
+      let lockRing = null;
+      if (isShackled) {
+        lockRing = new Konva.Circle({
+          radius: radius + 4,
+          stroke: '#FFD758',
+          strokeWidth: 2,
+          dash: [6, 5],
+          opacity: 0.85,
+          globalCompositeOperation: 'lighter',
+        });
+        root.add(lockRing);
+      }
+
+      let lastZap = 0;
+      updaters.push((t) => {
+        if (lockRing) lockRing.rotation(-(t / 1000) * 32);
+        if (t - lastZap > (isShackled ? 150 : 240)) {
+          lastZap = t;
+          for (const b of bolts) {
+            const a0 = Math.random() * Math.PI * 2;
+            const span = 0.75 + Math.random() * 0.9;
+            const pts = [];
+            for (let s = 0; s <= 4; s++) {
+              const a = a0 + (span * s) / 4;
+              const rr = radius + 2 + (Math.random() - 0.5) * 8;
+              pts.push(Math.cos(a) * rr, Math.sin(a) * rr);
+            }
+            b.points(pts);
+            b.opacity(0.95);
+          }
+        } else {
+          for (const b of bolts) {
+            b.opacity(Math.max(0, b.opacity() - 0.09));
+          }
+        }
+      });
+    }
+
+    // 3. 🎵 บรรเลงต่อเนื่อง: วงคลื่นเสียงสีทองขยายตัว + โน้ตดนตรีลอยวน
+    if (isChanneling) {
+      const wave = new Konva.Circle({
+        radius: radius + 2,
+        stroke: '#ECC35A',
+        strokeWidth: 2,
+        opacity: 0.7,
+        globalCompositeOperation: 'lighter',
+      });
+      const note1 = new Konva.Text({
+        text: '♪',
+        fontSize: 13,
+        fontStyle: 'bold',
+        fill: '#ECC35A',
+        shadowColor: '#ECC35A',
+        shadowBlur: 8,
+      });
+      const note2 = new Konva.Text({
+        text: '♫',
+        fontSize: 12,
+        fontStyle: 'bold',
+        fill: '#F4DDA7',
+        shadowColor: '#7C3B4F',
+        shadowBlur: 8,
+      });
+      root.add(wave, note1, note2);
+
+      updaters.push((t) => {
+        const p = (t % 1400) / 1400;
+        wave.radius(radius + 2 + p * 18);
+        wave.opacity((1 - p) * 0.75);
+
+        const sec = t / 1000;
+        note1.position({
+          x: Math.cos(sec * 2.2) * (radius + 9) - 5,
+          y: Math.sin(sec * 2.2) * (radius + 6) - 10,
+        });
+        note2.position({
+          x: Math.cos(sec * 2.2 + Math.PI) * (radius + 9) - 5,
+          y: Math.sin(sec * 2.2 + Math.PI) * (radius + 6) - 10,
+        });
+      });
+    }
+
+    // 4. 🌑 เร้นเงา: หมอกเงาสีคราม-ฟ้าลอยพรางรอบขอบเหรียญ
+    if (isStealth) {
+      const mistSprite = getAuraMistSprite('#548CA6');
+      if (mistSprite) {
+        const puffs = [];
+        for (let i = 0; i < 4; i++) {
+          const puff = new Konva.Image({
+            image: mistSprite,
+            width: 34,
+            height: 34,
+            offsetX: 17,
+            offsetY: 17,
+            opacity: 0.45,
+          });
+          root.add(puff);
+          puffs.push({ node: puff, phase: (i / 4) * Math.PI * 2 });
+        }
+        updaters.push((t) => {
+          const sec = t / 1000;
+          for (const pf of puffs) {
+            const ang = sec * 0.85 + pf.phase;
+            pf.node.position({
+              x: Math.cos(ang) * (radius * 0.78),
+              y: Math.sin(ang) * (radius * 0.78),
+            });
+            pf.node.opacity(0.32 + (Math.sin(sec * 2 + pf.phase) + 1) * 0.16);
+          }
+        });
+      }
+    }
+
+    // 5. ✨ ลำนำผู้กล้า (AVS): วงแหวนแสงทองเรืองนุ่ม
+    if (isValor) {
+      const glowRing = new Konva.Circle({
+        radius: radius + 3.5,
+        stroke: '#F2C679',
+        strokeWidth: 2.2,
+        opacity: 0.65,
+        globalCompositeOperation: 'lighter',
+      });
+      root.add(glowRing);
+      updaters.push((t) => {
+        glowRing.opacity(0.35 + (Math.sin(t * 0.005) + 1) * 0.3);
+      });
+    }
+
+    // 6. 💫 สับสน / มึนงง: ดาว 3 ดวงหมุนวนเหนือขอบเหรียญ
+    if (isDazed) {
+      const stars = [];
+      for (let i = 0; i < 3; i++) {
+        const st = new Konva.Star({
+          numPoints: 4,
+          innerRadius: 1.8,
+          outerRadius: 4.8,
+          fill: i % 2 === 0 ? '#FACC15' : '#C084FC',
+          globalCompositeOperation: 'lighter',
+        });
+        root.add(st);
+        stars.push({ node: st, phase: (i / 3) * Math.PI * 2 });
+      }
+      updaters.push((t) => {
+        const sec = t / 1000;
+        for (const st of stars) {
+          const a = sec * 3.4 + st.phase;
+          st.node.position({
+            x: Math.cos(a) * (radius * 0.68),
+            y: -radius * 0.65 + Math.sin(a) * 5,
+          });
+          st.node.rotation(sec * 160);
+        }
+      });
+    }
+
+    const anim = new Konva.Animation((frame) => {
+      if (!frame) return;
+      for (const fn of updaters) fn(frame.time);
+    }, layer);
+    anim.start();
+
+    return () => {
+      anim.stop();
+      root.destroyChildren();
+    };
+  }, [statusKey, radius, isDead]);
+
+  return <Group ref={rootRef} listening={false} />;
+}
+
 export default function TokenNode({
   token,
   dragPreview,
@@ -257,7 +525,6 @@ export default function TokenNode({
     node.position(basePos);
   }, [basePos.x, basePos.y, positionSyncNonce, dragPreview]);
 
-  // อนิเมชั่น Hit-Recoil กระตุกตัว + แสงแฟลชขาว/แดง/เขียวเมื่อโดนตีหรือรับฮีล
   useEffect(() => {
     if (!hitEvent?.id) return;
     const recoilNode = recoilRef.current;
@@ -315,6 +582,15 @@ export default function TokenNode({
   }, [hitEvent?.id]);
 
   const statuses = token.statuses || [];
+  const statusKey = useMemo(
+    () =>
+      statuses
+        .map((s) => s.id)
+        .sort()
+        .join('|'),
+    [statuses]
+  );
+
   const isStealth = statuses.some((s) => s.id === 'stealth');
   const isLocked = statuses.some((s) => s.lockMove);
   const statusIcons = statuses.map((s) => s.icon || '✦').slice(0, 4).join(' ');
@@ -357,7 +633,7 @@ export default function TokenNode({
       ref={groupRef}
       x={renderX}
       y={renderY}
-      opacity={isDead ? 0.46 : isStealth ? 0.6 : 1}
+      opacity={isDead ? 0.46 : isStealth ? 0.64 : 1}
       draggable={canDrag}
       onClick={(e) => {
         e.cancelBubble = true;
@@ -525,6 +801,9 @@ export default function TokenNode({
             listening={false}
           />
         )}
+
+        {/* ออร่าสถานะเคลื่อนไหวรอบขอบเหรียญ (สายฟ้า/เถาวัลย์/โน้ต/หมอกเงา/ดาว) */}
+        <LiveStatusAura statusKey={statusKey} radius={outerRadius} isDead={isDead} />
 
         {/* แสงแฟลชจังหวะโดนดาเมจหรือรับการรักษา */}
         <Circle

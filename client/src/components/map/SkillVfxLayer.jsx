@@ -6,6 +6,19 @@ import { gridToCenterPx } from '@shared/gameRules.js';
 // ==================== แคช Texture Offscreen (สร้างครั้งเดียวต่อสี ลื่น 60fps บนมือถือ) ====================
 const SPRITE_CACHE = new Map();
 
+const BURST_STYLES = new Set([
+  'grand_finale',
+  'wrath_of_the_ancient_tree',
+  'phantom_eclipse',
+  'cataclysmic_horizon',
+]);
+
+const INSTANT_STYLES = new Set([
+  'monster_strike',
+  'blink_step',
+  'shadow_evasion',
+]);
+
 function rand(min, max) {
   return min + Math.random() * (max - min);
 }
@@ -54,7 +67,6 @@ function getCachedCanvas(key, w, h, drawFn) {
   return canvas;
 }
 
-// 1. แสงฟุ้ง Soft Bokeh Glow (ไร้ขอบแข็ง)
 function getGlowSprite(hex) {
   return getCachedCanvas(`glow:${hex}`, 96, 96, (ctx, w, h) => {
     const cx = w / 2;
@@ -69,7 +81,6 @@ function getGlowSprite(hex) {
   });
 }
 
-// 2. กลุ่มควัน/หมอกเงาฟุ้งซ้อนหลายชั้น (ใช้กับเมเปิ้ล, พายุ และรอยไหม้)
 function getSmokeSprite(hex) {
   return getCachedCanvas(`smoke:${hex}`, 96, 96, (ctx, w, h) => {
     const puffs = [
@@ -92,7 +103,6 @@ function getSmokeSprite(hex) {
   });
 }
 
-// 3. สะเก็ดไฟ/ประกายแสงเรียวแหลม (หมุนหันตามทิศทางความเร็ว)
 function getSparkSprite(hex) {
   return getCachedCanvas(`spark:${hex}`, 64, 24, (ctx, w, h) => {
     const cy = h / 2;
@@ -112,7 +122,6 @@ function getSparkSprite(hex) {
   });
 }
 
-// 4. กลีบดอกไม้ทรงโค้ง Bezier ไล่สีโปร่งแสง (ไร้ความแข็งแบบรูปวงรี)
 function getPetalSprite(hex, tipHex = '#FFFBEB') {
   return getCachedCanvas(`petal:${hex}:${tipHex}`, 64, 40, (ctx, w, h) => {
     const cy = h / 2;
@@ -130,7 +139,6 @@ function getPetalSprite(hex, tipHex = '#FFFBEB') {
     ctx.fillStyle = grad;
     ctx.fill();
 
-    // เส้นแกนกลีบอ่อนๆ เพิ่มมิติธรรมชาติ
     ctx.beginPath();
     ctx.moveTo(10, cy);
     ctx.quadraticCurveTo(32, cy - 2, w - 12, cy);
@@ -141,13 +149,11 @@ function getPetalSprite(hex, tipHex = '#FFFBEB') {
   });
 }
 
-// 5. รอยไหม้บนพื้นสำหรับสายฟ้า & พายุอัสนี (Ground Scorch)
 function getScorchSprite(emberHex = '#FFD758') {
   return getCachedCanvas(`scorch:${emberHex}`, 128, 128, (ctx, w, h) => {
     const cx = w / 2;
     const cy = h / 2;
 
-    // วงเขม่าไหม้เข้มตรงกลาง
     const charGrad = ctx.createRadialGradient(cx, cy, 4, cx, cy, 58);
     charGrad.addColorStop(0, 'rgba(6, 7, 12, 0.85)');
     charGrad.addColorStop(0.48, 'rgba(15, 16, 26, 0.52)');
@@ -156,7 +162,6 @@ function getScorchSprite(emberHex = '#FFD758') {
     ctx.fillStyle = charGrad;
     ctx.fillRect(0, 0, w, h);
 
-    // รอยร้าวเรืองแสงถ่านไฟจางๆ จากจุดปะทะ
     ctx.save();
     ctx.strokeStyle = rgba(emberHex, 0.55);
     ctx.lineWidth = 1.6;
@@ -219,7 +224,6 @@ function buildSpiralPoints(cx, cy, startR, endR, turns = 2.6, offsetAng = 0, ste
   return pts;
 }
 
-// สร้างดอกไม้กลีบ Bezier ซ้อนโปร่งแสงพร้อมแกนแสงฟุ้ง
 function createOrganicFlowerNode(x, y, petalHex, coreHex = '#FFFBEB', scaleBase = 1, petals = 5) {
   const flower = new Konva.Group({ x, y, scaleX: 0.01, scaleY: 0.01 });
   const glowCanvas = getGlowSprite(petalHex);
@@ -281,7 +285,6 @@ function createOrganicFlowerNode(x, y, petalHex, coreHex = '#FFFBEB', scaleBase 
   return flower;
 }
 
-// คมมีดเสี้ยวพระจันทร์ปลายแหลม (Tapered Crescent Slash) ด้วย custom sceneFunc
 function createTaperedCrescentNode(radius, sweepRad, thickness, outerHex, coreHex = '#FFFFFF') {
   return new Konva.Shape({
     globalCompositeOperation: 'lighter',
@@ -291,7 +294,6 @@ function createTaperedCrescentNode(radius, sweepRad, thickness, outerHex, coreHe
 
       const drawCrescent = (thickScale, fillStyle) => {
         ctx.beginPath();
-        // ขอบนอกของเสี้ยวพระจันทร์
         for (let i = 0; i <= steps; i++) {
           const t = i / steps;
           const a = -half + sweepRad * t;
@@ -302,7 +304,6 @@ function createTaperedCrescentNode(radius, sweepRad, thickness, outerHex, coreHe
           if (i === 0) ctx.moveTo(px, py);
           else ctx.lineTo(px, py);
         }
-        // ขอบในย้อนกลับเพื่อบรรจบเป็นปลายแหลมกริบทั้งสองด้าน
         for (let i = steps; i >= 0; i--) {
           const t = i / steps;
           const a = -half + sweepRad * t;
@@ -322,7 +323,6 @@ function createTaperedCrescentNode(radius, sweepRad, thickness, outerHex, coreHe
   });
 }
 
-// คมมีดฟันตรงปลายแหลมสองด้าน (Tapered Straight Blade Cut) สำหรับ Vanish Strike / Phantom Eclipse
 function createTaperedCutNode(length, maxWidth, outerHex, coreHex = '#FFFFFF') {
   return new Konva.Shape({
     globalCompositeOperation: 'lighter',
@@ -345,7 +345,6 @@ function createTaperedCutNode(length, maxWidth, outerHex, coreHex = '#FFFFFF') {
   });
 }
 
-// รอยกรงเล็บโค้งปลายแหลม 3 แถบสำหรับมอนสเตอร์
 function createCurvedClawNode(color = '#E11D48', core = '#FFE4E6') {
   return new Konva.Shape({
     globalCompositeOperation: 'lighter',
@@ -375,13 +374,11 @@ function createCurvedClawNode(color = '#E11D48', core = '#FFE4E6') {
   });
 }
 
-// วงเวทอักขระซ้อนหลายชั้นแบบ Dark Fantasy (Arcane Magic Circle) สำหรับเดเมียนและบัฟ
 function createArcaneCircleGroup(x, y, radius, primaryHex, secondaryHex, sides = 8) {
   const container = new Konva.Group({ x, y, scaleX: 0.15, scaleY: 0.15, opacity: 0 });
   const outer = new Konva.Group();
   const inner = new Konva.Group();
 
-  // ชั้นนอก: วงแหวนคู่ + ขีดอักขระรอบวง + หมุดแสง
   outer.add(
     new Konva.Circle({
       radius,
@@ -417,7 +414,6 @@ function createArcaneCircleGroup(x, y, radius, primaryHex, secondaryHex, sides =
     );
   }
 
-  // ชั้นใน: รูปทรงเรขาคณิตอาร์เคนหมุนสวนทางกัน
   inner.add(
     new Konva.RegularPolygon({
       sides,
@@ -466,7 +462,6 @@ function createArcaneCircleGroup(x, y, radius, primaryHex, secondaryHex, sides =
   return { container, outer, inner };
 }
 
-// รอยแยกมิติเว้าโค้งแบบ Bezier สำหรับ Blink Step
 function createConcaveRiftNode(x, y, outerHex, coreHex = '#FFFFFF', scaleBase = 1) {
   const g = new Konva.Group({ x, y, scaleX: 0.01, scaleY: 0.01 });
   const glow = getGlowSprite(outerHex);
@@ -510,7 +505,7 @@ function createConcaveRiftNode(x, y, outerHex, coreHex = '#FFFFFF', scaleBase = 
   return g;
 }
 
-// ==================== ตัววาด Organic VFX 2.0 เฉพาะทั้ง 23 สกิล ====================
+// ==================== ตัววาด Organic VFX 2.0 + วงเวทร่ายใต้เท้าก่อนยิง ====================
 function SingleVfxEffect({ vfx, tokens, tileSize }) {
   const groupRef = useRef(null);
   const snapshotRef = useRef({ vfx, tokens, tileSize });
@@ -526,6 +521,11 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
 
     const layer = root.getLayer();
     const color = data.color || '#F2C679';
+    const isBurst = BURST_STYLES.has(style);
+    const isInstant = INSTANT_STYLES.has(style);
+
+    // กำหนดจังหวะง้างร่ายก่อนยิง (Burst รอคัตอินพาดจอ 500ms / สกิลทั่วไป 190ms / วาร์ปและมอนตี 0ms)
+    const launchDelay = isBurst ? 500 : isInstant ? 0 : style === 'razor_dash' ? 90 : 190;
 
     const casterTok = curTokens.find((t) => t.id === data.casterId);
     const origin = data.origin
@@ -555,7 +555,72 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     const hitPoints = pathPts.length > 0 ? pathPts : [fxCenter];
     const areaR = Math.max(ts * 0.95, ((data.radiusFt ?? 1) + 0.55) * ts);
 
-    // คลังวัตถุอัปเดต 60fps
+    // แยก 2 เลเยอร์ย่อย: castGroup (วงเวทร่ายใต้เท้าตอนง้าง) และ mainGroup (เอฟเฟกต์หลักหลังปล่อย)
+    const castGroup = new Konva.Group({ listening: false });
+    const mainGroup = new Konva.Group({ listening: false, visible: launchDelay === 0 });
+    root.add(castGroup, mainGroup);
+
+    // ==================== วงเวทร่ายใต้เท้าผู้ร่าย (Cast Anticipation) ====================
+    let castCircle = null;
+    let castCoreGlow = null;
+    const gatherMotes = [];
+
+    if (launchDelay > 0 && fxOrigin) {
+      const castRadius = isBurst ? 58 : 40;
+      const castSides = isBurst ? 8 : 6;
+      castCircle = createArcaneCircleGroup(
+        fxOrigin.x,
+        fxOrigin.y,
+        castRadius,
+        color,
+        '#FFFBEB',
+        castSides
+      );
+      castGroup.add(castCircle.container);
+
+      const coreSprite = getGlowSprite(color);
+      if (coreSprite) {
+        const s = isBurst ? 92 : 62;
+        castCoreGlow = new Konva.Image({
+          image: coreSprite,
+          x: fxOrigin.x,
+          y: fxOrigin.y,
+          width: s,
+          height: s,
+          offsetX: s / 2,
+          offsetY: s / 2,
+          opacity: 0,
+          globalCompositeOperation: 'lighter',
+        });
+        castGroup.add(castCoreGlow);
+      }
+
+      // ละอองพลังงานดูดรวบเข้ากลางตัวผู้ร่ายก่อนระเบิดออก
+      const sparkSprite = getGlowSprite('#FFFBEB');
+      if (sparkSprite) {
+        const moteCount = isBurst ? 14 : 7;
+        for (let i = 0; i < moteCount; i++) {
+          const ang = (i / moteCount) * Math.PI * 2 + rand(-0.2, 0.2);
+          const startDist = rand(castRadius * 1.1, castRadius * 1.75);
+          const sz = isBurst ? rand(14, 24) : rand(10, 16);
+          const m = new Konva.Image({
+            image: sparkSprite,
+            x: fxOrigin.x + Math.cos(ang) * startDist,
+            y: fxOrigin.y + Math.sin(ang) * startDist,
+            width: sz,
+            height: sz,
+            offsetX: sz / 2,
+            offsetY: sz / 2,
+            opacity: 0,
+            globalCompositeOperation: 'lighter',
+          });
+          castGroup.add(m);
+          gatherMotes.push({ node: m, ang, startDist });
+        }
+      }
+    }
+
+    // คลังวัตถุของเอฟเฟกต์หลัก (ทำงานเมื่อ mt = t - launchDelay >= 0)
     const rings = [];
     const glowBursts = [];
     const decals = [];
@@ -570,7 +635,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     const pillars = [];
     const customUpdaters = [];
 
-    // 1. แสงวาบนุ่มด้วย Soft Glow Sprite
     const addGlowBurst = (x, y, hex, startSize = 26, endSize = 130, delay = 0, duration = 520, peak = 0.85) => {
       const sprite = getGlowSprite(hex);
       if (!sprite) return;
@@ -585,11 +649,10 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         opacity: 0,
         globalCompositeOperation: 'lighter',
       });
-      root.add(node);
+      mainGroup.add(node);
       glowBursts.push({ node, startSize, endSize, delay, duration, peak });
     };
 
-    // 2. รอยไหม้บนพื้น (Ground Scorch Decal) จางออกช้าๆ
     const addScorchDecal = (x, y, emberHex = '#FFD758', size = 112, delay = 0, duration = 1650) => {
       const sprite = getScorchSprite(emberHex);
       if (!sprite) return;
@@ -604,12 +667,11 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         rotation: rand(0, 360),
         opacity: 0,
       });
-      root.add(node);
+      mainGroup.add(node);
       node.moveToBottom();
       decals.push({ node, delay, duration });
     };
 
-    // 3. วงคลื่นกระแทก (Snap Out ด้วย easeOutExpo)
     const addRing = (x, y, hex, startR, endR, strokeWidth = 3.5, delay = 0, duration = 680, dash = null) => {
       const node = new Konva.Circle({
         x,
@@ -621,11 +683,10 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         opacity: 0,
         globalCompositeOperation: 'lighter',
       });
-      root.add(node);
+      mainGroup.add(node);
       rings.push({ node, startR, endR, strokeWidth, delay, duration });
     };
 
-    // 4. เสาแสงโปร่งแสงไล่ระดับ
     const addPillar = (x, y, hex, width = 32, height = 190, delay = 0, duration = 780, fromTop = false) => {
       const rect = new Konva.Rect({
         x: x - width / 2,
@@ -641,11 +702,10 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         opacity: 0,
         globalCompositeOperation: 'lighter',
       });
-      root.add(rect);
+      mainGroup.add(rect);
       pillars.push({ node: rect, baseW: width, cx: x, delay, duration });
     };
 
-    // 5. สายฟ้าแตกแขนงพร้อมจุดแสงฟุ้งตรงปม
     const addBolt = (p1, p2, hex, jitter = 20, width = 10, delay = 0, duration = 700, withBranches = true) => {
       const pts = buildJaggedPoints(p1, p2, 8, jitter);
       const glow = new Konva.Line({
@@ -674,7 +734,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         lineJoin: 'round',
         opacity: 0,
       });
-      root.add(glow, mid, core);
+      mainGroup.add(glow, mid, core);
 
       const branches = [];
       if (withBranches) {
@@ -687,14 +747,13 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
             opacity: 0,
             globalCompositeOperation: 'lighter',
           });
-          root.add(br);
+          mainGroup.add(br);
           branches.push(br);
         }
       }
       bolts.push({ glow, mid, core, branches, p1, p2, jitter, delay, duration, lastTick: -999 });
     };
 
-    // 6. พาร์ติเคิล Offscreen (spark / petal / smoke / bokeh)
     const spawnSprites = (
       x,
       y,
@@ -757,7 +816,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           opacity: 0,
           globalCompositeOperation: composite,
         });
-        root.add(node);
+        mainGroup.add(node);
 
         particles.push({
           node,
@@ -794,7 +853,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           opacity: 0,
           globalCompositeOperation: 'lighter',
         });
-        root.add(node);
+        mainGroup.add(node);
         floatTexts.push({
           node,
           x0: gx,
@@ -807,13 +866,12 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       }
     };
 
-    let totalDuration = 1380;
+    let mainDuration = 1380;
 
     // =========================================================================
     // 1. เดเมียน (Demian Maestro) — #7C3B4F / #ECC35A / #4F374F
     // =========================================================================
     if (style === 'vicious_chord') {
-      // สายพิณสั่นเป็นคลื่นเสียง + คมดาบเสี้ยวเสียงเฉือน + ประกายทอง
       const p1 = fxOrigin;
       const p2 = hitPoints[0] || fxCenter;
       const strGlow = new Konva.Line({
@@ -836,14 +894,14 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         strokeWidth: 1.4,
         lineCap: 'round',
       });
-      root.add(strGlow, strGold, strCore);
-      customUpdaters.push((t) => {
-        const amp = Math.max(0, 20 * Math.pow(1 - Math.min(1, t / 760), 1.4));
-        const pts = buildSineWavePoints(p1, p2, 3.5, amp, t * 0.044);
+      mainGroup.add(strGlow, strGold, strCore);
+      customUpdaters.push((mt) => {
+        const amp = Math.max(0, 20 * Math.pow(1 - Math.min(1, mt / 760), 1.4));
+        const pts = buildSineWavePoints(p1, p2, 3.5, amp, mt * 0.044);
         strGlow.points(pts);
         strGold.points(pts);
         strCore.points(pts);
-        const alpha = t < 520 ? 0.95 : Math.max(0, 1 - (t - 520) / 340);
+        const alpha = mt < 520 ? 0.95 : Math.max(0, 1 - (mt - 520) / 340);
         strGlow.opacity(alpha * 0.72);
         strGold.opacity(alpha);
         strCore.opacity(alpha * 0.85);
@@ -852,18 +910,17 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       const angle = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
       const slashG = new Konva.Group({ x: p2.x, y: p2.y, rotation: angle - 25, scaleX: 0.25, scaleY: 0.25, opacity: 0 });
       slashG.add(createTaperedCrescentNode(34, Math.PI * 0.85, 11, '#ECC35A', '#FFFBEB'));
-      root.add(slashG);
+      mainGroup.add(slashG);
       slashes.push({ group: slashG, delay: 70, duration: 480, rotSpin: 110 });
 
       addGlowBurst(p2.x, p2.y, '#ECC35A', 22, 112, 70, 480, 0.88);
       spawnFloatGlyphs(p2.x, p2.y, ['♪', '♫', '♯'], ['#ECC35A', '#7C3B4F', '#FFF3D1'], 4, 34, 60);
       spawnSprites(p2.x, p2.y, 16, ['#ECC35A', '#7C3B4F', '#FFFBEB'], { kind: 'spark', delayBase: 70 });
     } else if (style === 'symphony_of_healing') {
-      // วงเวทซิมโฟนีมรกต-ทอง + เสาแสงฟื้นฟู + ละออง Bokeh ลอยขึ้น
-      totalDuration = 1600;
+      mainDuration = 1550;
       const circle = createArcaneCircleGroup(fxCenter.x, fxCenter.y, areaR * 0.92, '#6EE7B7', '#ECC35A', 6);
-      root.add(circle.container);
-      arcaneCircles.push({ ...circle, outerSpeed: 22, innerSpeed: -36, duration: 1450 });
+      mainGroup.add(circle.container);
+      arcaneCircles.push({ ...circle, outerSpeed: 22, innerSpeed: -36, duration: 1420 });
 
       addGlowBurst(fxCenter.x, fxCenter.y, '#6EE7B7', 40, areaR * 1.65, 0, 820, 0.52);
       addRing(fxCenter.x, fxCenter.y, '#6EE7B7', 16, areaR, 3.8, 0, 860);
@@ -883,11 +940,10 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         sizeMax: 28,
       });
     } else if (style === 'ballad_of_valor') {
-      // วงเวทตราผู้กล้า 8 แฉก + เสาแสงสีทองพุ่งสูงรอบเพื่อน
-      totalDuration = 1550;
+      mainDuration = 1520;
       const circle = createArcaneCircleGroup(fxCenter.x, fxCenter.y, areaR * 0.94, '#ECC35A', '#7C3B4F', 8);
-      root.add(circle.container);
-      arcaneCircles.push({ ...circle, outerSpeed: 34, innerSpeed: -52, duration: 1420 });
+      mainGroup.add(circle.container);
+      arcaneCircles.push({ ...circle, outerSpeed: 34, innerSpeed: -52, duration: 1400 });
 
       addGlowBurst(fxCenter.x, fxCenter.y, '#ECC35A', 35, areaR * 1.5, 0, 740, 0.62);
       for (const pt of hitPoints) {
@@ -903,8 +959,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         spread: areaR * 0.5,
       });
     } else if (style === 'melody_of_mesmerism') {
-      // ก้นหอยสะกดจิตสีไวน์-ม่วง + หมอกมนตรา + ดาวมึนงงรอบศัตรู
-      totalDuration = 1600;
+      mainDuration = 1580;
       spawnSprites(fxCenter.x, fxCenter.y, 12, ['#4F374F', '#7C3B4F', '#3B1D3B'], {
         kind: 'smoke',
         speedMin: 14,
@@ -913,7 +968,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         sizeMin: 56,
         sizeMax: 96,
         lifeMin: 950,
-        lifeMax: 1500,
+        lifeMax: 1450,
       });
 
       const hypno = new Konva.Group({ x: fxCenter.x, y: fxCenter.y, scaleX: 0.2, scaleY: 0.2, opacity: 0 });
@@ -929,8 +984,8 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           })
         );
       });
-      root.add(hypno);
-      spinners.push({ node: hypno, rotSpeed: -108, targetScale: 1, duration: 1480 });
+      mainGroup.add(hypno);
+      spinners.push({ node: hypno, rotSpeed: -108, targetScale: 1, duration: 1450 });
 
       for (const pt of hitPoints) {
         addGlowBurst(pt.x, pt.y, '#C084FC', 18, 86, 100, 620, 0.65);
@@ -938,16 +993,15 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         spawnFloatGlyphs(pt.x, pt.y - 16, ['♪', '✦', '♫'], ['#ECC35A', '#C084FC', '#F472B6'], 4, 24, 110);
       }
     } else if (style === 'epic_tale_of_resilience') {
-      // โดมเกราะอักขระหกเหลี่ยมสีทอง-ไวน์หมุนสวนทาง + เกราะหกเหลี่ยมรอบเพื่อน
-      totalDuration = 1500;
+      mainDuration = 1480;
       const circle = createArcaneCircleGroup(fxCenter.x, fxCenter.y, areaR * 0.94, '#ECC35A', '#7C3B4F', 6);
-      root.add(circle.container);
-      arcaneCircles.push({ ...circle, outerSpeed: 28, innerSpeed: -42, duration: 1380 });
+      mainGroup.add(circle.container);
+      arcaneCircles.push({ ...circle, outerSpeed: 28, innerSpeed: -42, duration: 1360 });
 
       addRing(fxCenter.x, fxCenter.y, '#ECC35A', 16, areaR, 4, 0, 740);
       for (const pt of hitPoints) {
         const ward = createArcaneCircleGroup(pt.x, pt.y, 34, '#ECC35A', '#FFFBEB', 6);
-        root.add(ward.container);
+        mainGroup.add(ward.container);
         arcaneCircles.push({ ...ward, outerSpeed: -55, innerSpeed: 72, duration: 1180 });
       }
       spawnSprites(fxCenter.x, fxCenter.y, 20, ['#ECC35A', '#FFFBEB', '#7C3B4F'], {
@@ -958,14 +1012,13 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         spread: areaR * 0.55,
       });
     } else if (style === 'grand_finale') {
-      // ★ ปัจฉิมบทคีตกาล: สปอตไลต์เวที 3 ลำ + วงเวทซิมโฟนีใหญ่ + คลื่นช็อกเวฟ 3 ชั้น + พายุประกายทอง
-      totalDuration = 1850;
+      mainDuration = 1850;
       addPillar(fxCenter.x, fxCenter.y + 26, '#ECC35A', 84, 280, 0, 1150, true);
       addPillar(fxCenter.x - 54, fxCenter.y + 18, '#7C3B4F', 42, 230, 80, 980, true);
       addPillar(fxCenter.x + 54, fxCenter.y + 18, '#7C3B4F', 42, 230, 80, 980, true);
 
       const grandCircle = createArcaneCircleGroup(fxCenter.x, fxCenter.y, areaR * 0.96, '#ECC35A', '#7C3B4F', 8);
-      root.add(grandCircle.container);
+      mainGroup.add(grandCircle.container);
       arcaneCircles.push({ ...grandCircle, outerSpeed: 32, innerSpeed: -48, duration: 1720 });
 
       addGlowBurst(fxCenter.x, fxCenter.y, '#FFFBEB', 40, areaR * 2.1, 30, 780, 0.85);
@@ -986,7 +1039,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     // 2. นาเดีย (Nadia Flosarest) — #979ABA / #F4DDA7 / #A4D0C1
     // =========================================================================
     else if (style === 'thorn_whip') {
-      // แส้เถาวัลย์โค้งสะบัดฟาดแล้วกระตุกดึงกลับ + กลีบดอก Bezier ปลิว
       const p1 = fxOrigin;
       const p2 = hitPoints[0] || fxCenter;
       const mx = (p1.x + p2.x) / 2;
@@ -1013,14 +1065,14 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         dash: [7, 8],
         lineCap: 'round',
       });
-      root.add(whipOuter, whipCore);
-      customUpdaters.push((t) => {
-        const snap = Math.sin(Math.min(1, t / 460) * Math.PI * 1.5);
+      mainGroup.add(whipOuter, whipCore);
+      customUpdaters.push((mt) => {
+        const snap = Math.sin(Math.min(1, mt / 460) * Math.PI * 1.5);
         const bend = Math.min(64, len * 0.38) * snap;
         const pts = [p1.x, p1.y, mx + nx * bend, my + ny * bend, p2.x, p2.y];
         whipOuter.points(pts);
         whipCore.points(pts);
-        const alpha = t < 540 ? 0.96 : Math.max(0, 1 - (t - 540) / 340);
+        const alpha = mt < 540 ? 0.96 : Math.max(0, 1 - (mt - 540) / 340);
         whipOuter.opacity(alpha * 0.85);
         whipCore.opacity(alpha);
       });
@@ -1037,7 +1089,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         sizeMax: 26,
       });
     } else if (style === 'natures_wrath') {
-      // หอกพลังพฤกษาโปร่งแสงพุ่งเร็วจัด + พายุกลีบดอก Bezier ระเบิด
       const p1 = fxOrigin;
       const p2 = hitPoints[0] || fxCenter;
       const deg = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
@@ -1050,20 +1101,20 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         lineCap: 'round',
         globalCompositeOperation: 'lighter',
       });
-      root.add(trail);
-      customUpdaters.push((t) => {
-        trail.opacity(t < 200 ? 0.68 : Math.max(0, 0.68 * (1 - (t - 200) / 380)));
+      mainGroup.add(trail);
+      customUpdaters.push((mt) => {
+        trail.opacity(mt < 200 ? 0.68 : Math.max(0, 0.68 * (1 - (mt - 200) / 380)));
       });
 
       const lance = new Konva.Group({ x: p1.x, y: p1.y, rotation: deg });
       lance.add(createTaperedCutNode(58, 11, '#A4D0C1', '#FFFBEB'));
-      root.add(lance);
+      mainGroup.add(lance);
       projectiles.push({ node: lance, p1, p2, duration: 210 });
 
       addGlowBurst(p2.x, p2.y, '#A4D0C1', 26, 136, 160, 560, 0.9);
       addRing(p2.x, p2.y, '#F4DDA7', 10, 62, 4, 160, 620);
       const impactFl = createOrganicFlowerNode(p2.x, p2.y, '#F4DDA7', '#FFFFFF', 1.15, 5);
-      root.add(impactFl);
+      mainGroup.add(impactFl);
       blooms.push({ node: impactFl, delay: 160, maxScale: 1.18, rotSpeed: 72 });
       spawnSprites(p2.x, p2.y, 24, ['#A4D0C1', '#34D399', '#F4DDA7', '#979ABA'], {
         kind: 'petal',
@@ -1075,8 +1126,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       });
       spawnSprites(p2.x, p2.y, 12, ['#A4D0C1', '#FFFBEB'], { kind: 'spark', delayBase: 160 });
     } else if (style === 'vine_ensnarement') {
-      // รากไม้เลื้อยแผ่จากพื้น 3×3 + เกลียวหนามรัดหมุนแน่น + ดอกตูมบาน
-      totalDuration = 1650;
+      mainDuration = 1600;
       addRing(fxCenter.x, fxCenter.y, '#A4D0C1', 12, areaR, 3.8, 0, 880, [10, 6]);
       spawnSprites(fxCenter.x, fxCenter.y, 10, ['#1F3B36', '#4C4F6B'], {
         kind: 'smoke',
@@ -1087,7 +1137,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         sizeMax: 84,
       });
 
-      // รากไม้ 6 เส้นค่อยๆ เลื้อยยาวออกจากจุดศูนย์กลาง
       for (let i = 0; i < 6; i++) {
         const ang = (i / 6) * Math.PI * 2 + rand(-0.18, 0.18);
         const endPt = {
@@ -1105,11 +1154,11 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           lineCap: 'round',
           globalCompositeOperation: 'lighter',
         });
-        root.add(vine);
-        customUpdaters.push((t) => {
-          const gp = easeOutCubic(Math.min(1, t / 420));
+        mainGroup.add(vine);
+        customUpdaters.push((mt) => {
+          const gp = easeOutCubic(Math.min(1, mt / 420));
           vine.dashOffset(220 * (1 - gp));
-          vine.opacity(t < 1100 ? 0.88 : Math.max(0, 0.88 * (1 - (t - 1100) / 480)));
+          vine.opacity(mt < 1100 ? 0.88 : Math.max(0, 0.88 * (1 - (mt - 1100) / 480)));
         });
       }
 
@@ -1127,10 +1176,10 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
             })
           );
         });
-        root.add(coil);
+        mainGroup.add(coil);
         spinners.push({ node: coil, rotSpeed: 84, targetScale: 1, duration: 1450 });
         const bud = createOrganicFlowerNode(pt.x, pt.y - 12, '#979ABA', '#F4DDA7', 0.95, 5);
-        root.add(bud);
+        mainGroup.add(bud);
         blooms.push({ node: bud, delay: 80 + idx * 65, maxScale: 1.08, rotSpeed: 48 });
         spawnSprites(pt.x, pt.y, 14, ['#A4D0C1', '#979ABA', '#F4DDA7'], {
           kind: 'petal',
@@ -1140,14 +1189,13 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         });
       });
     } else if (style === 'sylvan_shield') {
-      // เกราะดอกบัว 6 กลีบ Bezier หมุนรอบตัว + วงเวทพงไพร
-      totalDuration = 1520;
+      mainDuration = 1500;
       const circle = createArcaneCircleGroup(fxCenter.x, fxCenter.y, areaR * 0.9, '#A4D0C1', '#F4DDA7', 6);
-      root.add(circle.container);
-      arcaneCircles.push({ ...circle, outerSpeed: 42, innerSpeed: -56, duration: 1400 });
+      mainGroup.add(circle.container);
+      arcaneCircles.push({ ...circle, outerSpeed: 42, innerSpeed: -56, duration: 1380 });
 
       const lotus = createOrganicFlowerNode(fxCenter.x, fxCenter.y, '#A4D0C1', '#F4DDA7', 1.85, 6);
-      root.add(lotus);
+      mainGroup.add(lotus);
       blooms.push({ node: lotus, delay: 0, maxScale: 1.15, rotSpeed: 54 });
 
       for (const pt of hitPoints) {
@@ -1164,15 +1212,14 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         sizeMax: 26,
       });
     } else if (style === 'blossom_of_benevolence') {
-      // ดอกไม้ Bezier หลากเฉดบานพรึ่บทั่ววง + กลีบดอกและเกสรหิ่งห้อยลอยพลิ้ว
-      totalDuration = 1750;
+      mainDuration = 1700;
       const petalPalette = ['#F4DDA7', '#A4D0C1', '#F9A8D4', '#979ABA'];
       addGlowBurst(fxCenter.x, fxCenter.y, '#F4DDA7', 42, areaR * 1.9, 0, 840, 0.62);
       addRing(fxCenter.x, fxCenter.y, '#A4D0C1', 16, areaR, 3.6, 0, 980);
       addRing(fxCenter.x, fxCenter.y, '#F4DDA7', 12, areaR * 0.85, 2.4, 150, 920, [10, 6]);
 
       const centerFl = createOrganicFlowerNode(fxCenter.x, fxCenter.y, '#F4DDA7', '#FFFBEB', 1.65, 5);
-      root.add(centerFl);
+      mainGroup.add(centerFl);
       blooms.push({ node: centerFl, delay: 0, maxScale: 1.18, rotSpeed: 32 });
 
       for (let i = 0; i < 8; i++) {
@@ -1186,7 +1233,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           rand(0.95, 1.42),
           5
         );
-        root.add(fl);
+        mainGroup.add(fl);
         blooms.push({ node: fl, delay: 55 + i * 48, maxScale: 1.16, rotSpeed: rand(-55, 55) });
       }
       spawnSprites(fxCenter.x, fxCenter.y, 32, petalPalette, {
@@ -1208,14 +1255,13 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         sizeMax: 24,
       });
     } else if (style === 'wrath_of_the_ancient_tree') {
-      // ★ มหาพฤกษาพิพากษา: วงเวทมันดาลา 8 แฉก + บัวทองยักษ์ 8 กลีบ + ดอกไม้รอบวง + หิ่งห้อยพงไพร
-      totalDuration = 1900;
+      mainDuration = 1880;
       const mandala = createArcaneCircleGroup(fxCenter.x, fxCenter.y, areaR * 0.96, '#F4DDA7', '#A4D0C1', 8);
-      root.add(mandala.container);
-      arcaneCircles.push({ ...mandala, outerSpeed: 20, innerSpeed: -32, duration: 1780 });
+      mainGroup.add(mandala.container);
+      arcaneCircles.push({ ...mandala, outerSpeed: 20, innerSpeed: -32, duration: 1760 });
 
       const giantLotus = createOrganicFlowerNode(fxCenter.x, fxCenter.y, '#F4DDA7', '#FFFFFF', 2.45, 8);
-      root.add(giantLotus);
+      mainGroup.add(giantLotus);
       blooms.push({ node: giantLotus, delay: 30, maxScale: 1.22, rotSpeed: -24 });
 
       for (let i = 0; i < 8; i++) {
@@ -1228,7 +1274,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           1.22,
           5
         );
-        root.add(fl);
+        mainGroup.add(fl);
         blooms.push({ node: fl, delay: 90 + i * 45, maxScale: 1.14, rotSpeed: 42 });
       }
       addGlowBurst(fxCenter.x, fxCenter.y, '#F4DDA7', 50, areaR * 2.2, 0, 880, 0.75);
@@ -1257,7 +1303,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     // 3. เมเปิ้ล (Maple Nightshade) — #548CA6 / #CFF0FE / #90C4DA
     // =========================================================================
     else if (style === 'razor_dash') {
-      // ร่างเงาฟ้าอ่อน 3 ร่างตามทางพุ่ง + คมมีดเสี้ยวพระจันทร์ฟันเฉือนเร็วจัด
       const p1 = fxOrigin;
       const pDest = fxDest;
       const hitPt = hitPoints[0] || fxCenter;
@@ -1277,16 +1322,16 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           opacity: 0.7,
           globalCompositeOperation: 'lighter',
         });
-        root.add(dashLine);
-        customUpdaters.push((t) => {
-          dashLine.opacity(Math.max(0, 0.7 * (1 - t / 420)));
+        mainGroup.add(dashLine);
+        customUpdaters.push((mt) => {
+          dashLine.opacity(Math.max(0, 0.7 * (1 - mt / 420)));
         });
       }
 
       const angle = (Math.atan2(hitPt.y - p1.y, hitPt.x - p1.x) * 180) / Math.PI;
       const arcG = new Konva.Group({ x: hitPt.x, y: hitPt.y, rotation: angle - 48, scaleX: 0.25, scaleY: 0.25, opacity: 0 });
       arcG.add(createTaperedCrescentNode(42, Math.PI * 0.92, 14, '#90C4DA', '#FFFFFF'));
-      root.add(arcG);
+      mainGroup.add(arcG);
       slashes.push({ group: arcG, delay: 65, duration: 480, rotSpin: 145 });
 
       addGlowBurst(hitPt.x, hitPt.y, '#CFF0FE', 22, 118, 65, 440, 0.88);
@@ -1297,7 +1342,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         delayBase: 65,
       });
     } else if (style === 'vanish_strike') {
-      // หมอกเงาครามเนื้อนุ่มจุดเริ่ม + กากบาทคมมีดปลายแหลมลอบสังหารที่เป้าหมาย
       const hitPt = hitPoints[0] || fxCenter;
       spawnSprites(fxOrigin.x, fxOrigin.y, 14, ['#0F172A', '#334155', '#548CA6'], {
         kind: 'smoke',
@@ -1314,7 +1358,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       const cut2 = createTaperedCutNode(94, 11, '#90C4DA', '#FFFFFF');
       cut2.rotation(-40);
       xMark.add(cut1, cut2);
-      root.add(xMark);
+      mainGroup.add(xMark);
       slashes.push({ group: xMark, delay: 130, duration: 580 });
 
       addGlowBurst(hitPt.x, hitPt.y, '#CFF0FE', 26, 138, 130, 500, 0.92);
@@ -1325,7 +1369,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         speedMax: 270,
       });
     } else if (style === 'shadow_evasion') {
-      // ร่างเงาหลอกสลายเป็นหมอกเงิน + แนวลมน้ำแข็งถอยหลบ
       spawnSprites(fxOrigin.x, fxOrigin.y, 14, ['#548CA6', '#90C4DA', '#1E293B'], {
         kind: 'smoke',
         speedMin: 26,
@@ -1343,18 +1386,17 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           lineCap: 'round',
           globalCompositeOperation: 'lighter',
         });
-        root.add(streak);
-        customUpdaters.push((t) => {
-          streak.opacity(Math.max(0, 0.85 * (1 - t / 480)));
+        mainGroup.add(streak);
+        customUpdaters.push((mt) => {
+          streak.opacity(Math.max(0, 0.85 * (1 - mt / 480)));
         });
       }
       addRing(fxDest.x, fxDest.y, '#CFF0FE', 8, 48, 3.2, 80, 580);
       spawnSprites(fxDest.x, fxDest.y, 14, ['#CFF0FE', '#FFFFFF'], { kind: 'spark', delayBase: 80 });
     } else if (style === 'blink_step') {
-      // รอยแยกมิติเว้าโค้ง Bezier 2 จุดเชื่อมด้วยเส้นแฟลชเฉียบคม
       const rift1 = createConcaveRiftNode(fxOrigin.x, fxOrigin.y, '#548CA6', '#CFF0FE', 1.0);
       const rift2 = createConcaveRiftNode(fxDest.x, fxDest.y, '#CFF0FE', '#FFFFFF', 1.25);
-      root.add(rift1, rift2);
+      mainGroup.add(rift1, rift2);
       blooms.push({ node: rift1, delay: 0, maxScale: 1.05, rotSpeed: 0 });
       blooms.push({ node: rift2, delay: 65, maxScale: 1.18, rotSpeed: 0 });
 
@@ -1371,9 +1413,9 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         strokeWidth: 2.8,
         lineCap: 'round',
       });
-      root.add(flashOuter, flashCore);
-      customUpdaters.push((t) => {
-        const a = t < 200 ? 1 : Math.max(0, 1 - (t - 200) / 340);
+      mainGroup.add(flashOuter, flashCore);
+      customUpdaters.push((mt) => {
+        const a = mt < 200 ? 1 : Math.max(0, 1 - (mt - 200) / 340);
         flashOuter.opacity(a * 0.8);
         flashCore.opacity(a);
       });
@@ -1382,8 +1424,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       spawnSprites(fxOrigin.x, fxOrigin.y, 8, ['#334155', '#548CA6'], { kind: 'smoke', sizeMin: 36, sizeMax: 64 });
       spawnSprites(fxDest.x, fxDest.y, 20, ['#CFF0FE', '#90C4DA', '#FFFFFF'], { kind: 'spark', delayBase: 65 });
     } else if (style === 'phantom_eclipse') {
-      // ★ คราสเงาสะบั้นชีพ: วงจันทรุปราคาดำ-ฟ้าครอบ 5×5 + คมมีดปลายแหลม 6 เส้นฟันไขว้รัวทั้งวง
-      totalDuration = 1800;
+      mainDuration = 1800;
       spawnSprites(fxCenter.x, fxCenter.y, 16, ['#090B12', '#1E293B', '#548CA6'], {
         kind: 'smoke',
         speedMin: 24,
@@ -1419,7 +1460,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           strokeWidth: 2.5,
         })
       );
-      root.add(eclipse);
+      mainGroup.add(eclipse);
       spinners.push({ node: eclipse, rotSpeed: -24, targetScale: 1, duration: 1620 });
 
       for (let i = 0; i < 6; i++) {
@@ -1433,7 +1474,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           opacity: 0,
         });
         sg.add(createTaperedCutNode(areaR * 1.95, 13, i % 2 === 0 ? '#CFF0FE' : '#548CA6', '#FFFFFF'));
-        root.add(sg);
+        mainGroup.add(sg);
         slashes.push({ group: sg, delay: 80 + i * 75, duration: 480 });
       }
       addGlowBurst(fxCenter.x, fxCenter.y, '#CFF0FE', 36, areaR * 1.85, 90, 680, 0.72);
@@ -1449,7 +1490,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     // 4. เอลรันโด (Elrando Tempertia) — #FFD758 / #FFEDB9 / #FCE59A
     // =========================================================================
     else if (style === 'luminous_bolt') {
-      // หอกพลาสมาแสงสุริยะพร้อมหางดาวหางพุ่งเร็ว + แตกประกายไฟและรอยไหม้จางๆ
       const p1 = fxOrigin;
       const p2 = hitPoints[0] || fxCenter;
       const deg = (Math.atan2(p2.y - p1.y, p2.x - p1.x) * 180) / Math.PI;
@@ -1462,14 +1502,14 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         lineCap: 'round',
         globalCompositeOperation: 'lighter',
       });
-      root.add(trail);
-      customUpdaters.push((t) => {
-        trail.opacity(t < 190 ? 0.78 : Math.max(0, 0.78 * (1 - (t - 190) / 360)));
+      mainGroup.add(trail);
+      customUpdaters.push((mt) => {
+        trail.opacity(mt < 190 ? 0.78 : Math.max(0, 0.78 * (1 - (mt - 190) / 360)));
       });
 
       const comet = new Konva.Group({ x: p1.x, y: p1.y, rotation: deg });
       comet.add(createTaperedCutNode(66, 9.5, '#FFD758', '#FFFFFF'));
-      root.add(comet);
+      mainGroup.add(comet);
       projectiles.push({ node: comet, p1, p2, duration: 190 });
 
       addScorchDecal(p2.x, p2.y, '#FFD758', 84, 150, 1250);
@@ -1482,8 +1522,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         speedMax: 250,
       });
     } else if (style === 'forked_lightning') {
-      // สายฟ้าแตกแขนงชิ่งต่อเป็นทอดๆ ทีละเป้า + รอยไหม้พื้น + ประกายไฟพุ่งกระจาย
-      totalDuration = 1520;
+      mainDuration = 1520;
       let prev = fxOrigin;
       hitPoints.forEach((pt, idx) => {
         const d = idx * 105;
@@ -1500,17 +1539,16 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         prev = pt;
       });
     } else if (style === 'lightning_shackles') {
-      // โซ่สายฟ้าพุ่งล็อก + กรงอักขระเสาไฟฟ้า 4 มุม + รอยไหม้
-      totalDuration = 1600;
+      mainDuration = 1580;
       const hitPt = hitPoints[0] || fxCenter;
       if (Math.hypot(hitPt.x - fxOrigin.x, hitPt.y - fxOrigin.y) > 16) {
         addBolt(fxOrigin, hitPt, '#FFD758', 16, 8, 0, 560, false);
       }
 
-      addScorchDecal(hitPt.x, hitPt.y, '#FFD758', 104, 60, 1480);
+      addScorchDecal(hitPt.x, hitPt.y, '#FFD758', 104, 60, 1450);
       const circle = createArcaneCircleGroup(hitPt.x, hitPt.y, 40, '#FFD758', '#FCE59A', 4);
-      root.add(circle.container);
-      arcaneCircles.push({ ...circle, outerSpeed: 48, innerSpeed: -68, duration: 1460 });
+      mainGroup.add(circle.container);
+      arcaneCircles.push({ ...circle, outerSpeed: 48, innerSpeed: -68, duration: 1450 });
 
       addBolt({ x: hitPt.x - 26, y: hitPt.y - 24 }, { x: hitPt.x + 26, y: hitPt.y + 24 }, '#FFEDB9', 11, 6, 80, 960, false);
       addBolt({ x: hitPt.x + 26, y: hitPt.y - 24 }, { x: hitPt.x - 26, y: hitPt.y + 24 }, '#FFD758', 11, 6, 120, 960, false);
@@ -1522,12 +1560,11 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         speedMax: 195,
       });
     } else if (style === 'wrath_of_lightning') {
-      // เสาฟ้าผ่าหนาพิเศษฟาดดิ่งจากขอบฟ้า + รอยไหม้ใหญ่ + ควันถ่าน & คลื่นช็อกเวฟ
-      totalDuration = 1580;
+      mainDuration = 1560;
       const hitPt = hitPoints[0] || fxCenter;
       const skyPt = { x: hitPt.x + rand(-18, 18), y: hitPt.y - 270 };
 
-      addScorchDecal(hitPt.x, hitPt.y, '#FFD758', 132, 0, 1520);
+      addScorchDecal(hitPt.x, hitPt.y, '#FFD758', 132, 0, 1500);
       addPillar(hitPt.x, hitPt.y + 12, '#FFD758', 46, 280, 0, 480, true);
       addBolt(skyPt, hitPt, '#FFD758', 24, 16, 0, 780, true);
       addBolt({ x: skyPt.x + 14, y: skyPt.y }, hitPt, '#FFEDB9', 18, 8, 35, 700, false);
@@ -1547,8 +1584,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         speedMax: 290,
       });
     } else if (style === 'cataclysmic_horizon') {
-      // ★ อัสนีบาตทลายนภา: หมอกพายุ + พายุหมุนทองคำ + ฟ้าผ่า 8 สายกระหน่ำลงสลับจังหวะทั่ว 5×5 + รอยไหม้
-      totalDuration = 1950;
+      mainDuration = 1920;
       spawnSprites(fxCenter.x, fxCenter.y, 16, ['#1E1B2E', '#332C44', '#52442A'], {
         kind: 'smoke',
         speedMin: 20,
@@ -1557,12 +1593,12 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         sizeMin: 76,
         sizeMax: 132,
         lifeMin: 1050,
-        lifeMax: 1800,
+        lifeMax: 1750,
       });
 
       const stormCircle = createArcaneCircleGroup(fxCenter.x, fxCenter.y, areaR * 0.96, '#FFD758', '#FCE59A', 8);
-      root.add(stormCircle.container);
-      arcaneCircles.push({ ...stormCircle, outerSpeed: -56, innerSpeed: 84, duration: 1800 });
+      mainGroup.add(stormCircle.container);
+      arcaneCircles.push({ ...stormCircle, outerSpeed: -56, innerSpeed: 84, duration: 1780 });
 
       const strikes = [
         fxCenter,
@@ -1596,11 +1632,10 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     // 5. มอนสเตอร์ (Monster Strike)
     // =========================================================================
     else if (style === 'monster_strike') {
-      // รอยกรงเล็บโค้งปลายแหลม 3 แถบสีแดงฉาน + หมอกเลือดเข้ม + ประกายเพลิง
       const hitPt = hitPoints[0] || fxCenter;
       const clawG = new Konva.Group({ x: hitPt.x, y: hitPt.y, rotation: -32, scaleX: 0.25, scaleY: 0.25, opacity: 0 });
       clawG.add(createCurvedClawNode('#E11D48', '#FFE4E6'));
-      root.add(clawG);
+      mainGroup.add(clawG);
       slashes.push({ group: clawG, delay: 0, duration: 540, rotSpin: 26 });
 
       addGlowBurst(hitPt.x, hitPt.y, '#FB7185', 22, 126, 0, 480, 0.86);
@@ -1617,26 +1652,71 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         speedMax: 240,
       });
     } else {
-      // Fallback สกิลคัสตอม
       addGlowBurst(fxCenter.x, fxCenter.y, color, 24, 128, 0, 520, 0.85);
       addRing(fxCenter.x, fxCenter.y, color, 12, areaR, 3.8, 0, 800);
       spawnSprites(fxCenter.x, fxCenter.y, 18, [color, '#FFFBEB'], { kind: 'spark' });
     }
 
-    // ==================== ลูปอนิเมชั่นรวม 60fps ====================
+    // ==================== ลูปอนิเมชั่น 60fps (ง้างร่าย -> ปล่อยเอฟเฟกต์หลัก) ====================
     const anim = new Konva.Animation((frame) => {
       if (!frame) return;
       const t = frame.time;
       const dtSec = Math.min(0.05, (frame.timeDiff || 16) / 1000);
-      const p = Math.min(1, t / totalDuration);
 
-      for (const fn of customUpdaters) {
-        fn(t, dtSec);
+      // เฟส 1: วงเวทร่ายใต้เท้าผู้ร่าย (Cast Anticipation)
+      if (launchDelay > 0 && castCircle) {
+        const castEnd = launchDelay + 260;
+        if (t <= castEnd) {
+          const chargeP = Math.min(1, t / launchDelay);
+          const sc = 0.25 + easeOutExpo(chargeP) * 0.85;
+          castCircle.container.scale({ x: sc, y: sc });
+          castCircle.outer.rotation((t / 1000) * (isBurst ? 115 : 85));
+          castCircle.inner.rotation(-(t / 1000) * (isBurst ? 160 : 120));
+
+          const fadeAlpha =
+            t < launchDelay
+              ? Math.min(1, t / 85)
+              : Math.max(0, 1 - (t - launchDelay) / 260);
+          castCircle.container.opacity(fadeAlpha * 0.94);
+
+          if (castCoreGlow) {
+            castCoreGlow.opacity(
+              t < launchDelay
+                ? Math.pow(chargeP, 1.4) * (isBurst ? 0.92 : 0.72)
+                : fadeAlpha * 0.75
+            );
+          }
+
+          // ดึงละอองพลังรวบเข้าหาศูนย์กลางผู้ร่าย
+          for (const gm of gatherMotes) {
+            const dist = gm.startDist * (1 - easeOutCubic(chargeP));
+            gm.node.position({
+              x: fxOrigin.x + Math.cos(gm.ang + chargeP * 1.4) * dist,
+              y: fxOrigin.y + Math.sin(gm.ang + chargeP * 1.4) * dist,
+            });
+            gm.node.opacity(t < launchDelay ? Math.sin(chargeP * Math.PI) * 0.92 : 0);
+          }
+        } else {
+          castGroup.visible(false);
+        }
       }
 
-      // 1. สายฟ้าช็อตสุ่มเส้นใหม่ทุก 48ms
+      // เฟส 2: เอฟเฟกต์หลักหลังครบเวลาจังหวะง้างร่าย
+      const mt = t - launchDelay;
+      if (mt < 0) return;
+
+      if (!mainGroup.visible()) {
+        mainGroup.visible(true);
+      }
+
+      const mp = Math.min(1, mt / mainDuration);
+
+      for (const fn of customUpdaters) {
+        fn(mt, dtSec);
+      }
+
       for (const b of bolts) {
-        const lt = t - b.delay;
+        const lt = mt - b.delay;
         if (lt < 0 || lt > b.duration) {
           b.glow.opacity(0);
           b.mid.opacity(0);
@@ -1665,9 +1745,8 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         b.branches.forEach((br) => br.opacity(alpha * 0.72));
       }
 
-      // 2. แสงวาบ Soft Glow Burst
       for (const gb of glowBursts) {
-        const lt = t - gb.delay;
+        const lt = mt - gb.delay;
         if (lt < 0 || lt > gb.duration) {
           gb.node.opacity(0);
           continue;
@@ -1682,9 +1761,8 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         gb.node.opacity(Math.max(0, alpha));
       }
 
-      // 3. รอยไหม้พื้น (Ground Scorch)
       for (const dc of decals) {
-        const lt = t - dc.delay;
+        const lt = mt - dc.delay;
         if (lt < 0 || lt > dc.duration) {
           dc.node.opacity(0);
           continue;
@@ -1693,9 +1771,8 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         dc.node.opacity(dp < 0.1 ? (dp / 0.1) * 0.85 : Math.max(0, (1 - (dp - 0.1) / 0.9) * 0.85));
       }
 
-      // 4. วงคลื่นกระแทก (Snap Out)
       for (const r of rings) {
-        const lt = t - r.delay;
+        const lt = mt - r.delay;
         if (lt < 0 || lt > r.duration) {
           r.node.opacity(0);
           continue;
@@ -1707,9 +1784,8 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         r.node.opacity(Math.pow(1 - rp, 1.35) * 0.92);
       }
 
-      // 5. เสาแสงพุ่งขึ้น/ส่องลง
       for (const pl of pillars) {
-        const lt = t - pl.delay;
+        const lt = mt - pl.delay;
         if (lt < 0 || lt > pl.duration) {
           pl.node.opacity(0);
           continue;
@@ -1722,29 +1798,26 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         pl.node.opacity(alpha * 0.84);
       }
 
-      // 6. วงเวทอักขระซ้อนหลายชั้นหมุนสวนทางกัน
       for (const ac of arcaneCircles) {
-        const ap = Math.min(1, t / ac.duration);
+        const ap = Math.min(1, mt / ac.duration);
         const sc = Math.max(0.05, 0.2 + easeOutExpo(Math.min(1, ap / 0.24)) * 0.8);
         ac.container.scale({ x: sc, y: sc });
-        ac.outer.rotation((t / 1000) * ac.outerSpeed);
-        ac.inner.rotation((t / 1000) * ac.innerSpeed);
+        ac.outer.rotation((mt / 1000) * ac.outerSpeed);
+        ac.inner.rotation((mt / 1000) * ac.innerSpeed);
         const alpha = ap < 0.15 ? ap / 0.15 : ap < 0.65 ? 1 : Math.max(0, 1 - (ap - 0.65) / 0.35);
         ac.container.opacity(alpha * 0.92);
       }
 
-      // 7. วัตถุหมุนเดี่ยว (ก้นหอย / เถาวัลย์รัด / จันทรุปราคา)
       for (const sp of spinners) {
-        const spP = Math.min(1, t / sp.duration);
+        const spP = Math.min(1, mt / sp.duration);
         const sc = Math.max(0.05, (0.2 + easeOutExpo(Math.min(1, spP / 0.22)) * 0.8) * sp.targetScale);
         sp.node.scale({ x: sc, y: sc });
-        sp.node.rotation((t / 1000) * sp.rotSpeed);
+        sp.node.rotation((mt / 1000) * sp.rotSpeed);
         sp.node.opacity(spP < 0.66 ? 0.92 : Math.max(0, (1 - (spP - 0.66) / 0.34) * 0.92));
       }
 
-      // 8. โปรเจกไทล์ความเร็วสูง
       for (const pr of projectiles) {
-        const pp = Math.min(1, t / pr.duration);
+        const pp = Math.min(1, mt / pr.duration);
         const ep = easeOutCubic(pp);
         pr.node.position({
           x: pr.p1.x + (pr.p2.x - pr.p1.x) * ep,
@@ -1753,9 +1826,8 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         pr.node.opacity(pp < 1 ? 1 : 0);
       }
 
-      // 9. ดอกไม้ Bezier บานขยาย / รอยแยกมิติ
       for (const bl of blooms) {
-        const lt = t - bl.delay;
+        const lt = mt - bl.delay;
         if (lt < 0) {
           bl.node.opacity(0);
           continue;
@@ -1768,9 +1840,8 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         bl.node.opacity(bp < 0.65 ? 0.96 : Math.max(0, 1 - (bp - 0.65) / 0.35));
       }
 
-      // 10. โน้ตดนตรีเรืองแสงลอยพลิ้ว
       for (const ft of floatTexts) {
-        const lt = t - ft.delay;
+        const lt = mt - ft.delay;
         if (lt < 0 || lt > ft.duration) {
           ft.node.opacity(0);
           continue;
@@ -1784,9 +1855,8 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         ft.node.opacity(fp < 0.16 ? fp / 0.16 : Math.pow(1 - (fp - 0.16) / 0.84, 1.4));
       }
 
-      // 11. คมมีดฟัน & รอยกรงเล็บ (ฟาดเร็วจัดด้วย easeOutExpo)
       for (const sl of slashes) {
-        const lt = t - sl.delay;
+        const lt = mt - sl.delay;
         if (lt < 0 || lt > sl.duration) {
           sl.group.opacity(0);
           continue;
@@ -1800,9 +1870,8 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         sl.group.opacity(sp < 0.32 ? 1 : Math.pow(1 - (sp - 0.32) / 0.68, 1.4));
       }
 
-      // 12. พาร์ติเคิล Offscreen (spark / petal / smoke / bokeh)
       for (const pt of particles) {
-        const lt = t - pt.delay;
+        const lt = mt - pt.delay;
         if (lt < 0 || lt > pt.maxLife) {
           pt.node.opacity(0);
           continue;
@@ -1832,12 +1901,12 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         pt.node.opacity(fade * maxOp);
       }
 
-      if (p > 0.85) {
-        root.opacity(Math.max(0, 1 - (p - 0.85) / 0.15));
+      if (mp > 0.85) {
+        mainGroup.opacity(Math.max(0, 1 - (mp - 0.85) / 0.15));
       }
 
-      if (p >= 1) {
-        root.opacity(0);
+      if (mp >= 1) {
+        mainGroup.opacity(0);
         anim.stop();
       }
     }, layer);
@@ -1854,7 +1923,7 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
   return <Group ref={groupRef} listening={false} />;
 }
 
-// ==================== แอนิเมชันพื้นอาณาเขตค้างบนแมพ (Organic 2.0) ====================
+// ==================== แอนิเมชันพื้นอาณาเขตค้างบนแมพ ====================
 function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
   const groupRef = useRef(null);
 
@@ -1878,7 +1947,6 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
     const isTree = zone.abilityId === 'wrath_of_the_ancient_tree' || zone.icon === '🌳';
     const color = zone.color || (isTree ? '#A4D0C1' : '#FFD758');
 
-    // พื้นอาณาเขตโปร่งแสง + ขอบเส้นประไหล
     const bgRect = new Konva.Rect({
       x: boxX,
       y: boxY,
@@ -1895,7 +1963,6 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
     });
     root.add(bgRect);
 
-    // วงเวทอักขระกลางอาณาเขตหมุนช้าๆ
     const magic = createArcaneCircleGroup(
       center.x,
       center.y,
@@ -1928,7 +1995,6 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
         ambientFlowers.push({ node: fl, phase: idx * 1.1 });
       });
 
-      // ละอองหิ่งห้อยลอยนุ่มนวลทั่วอาณาเขตพฤกษา
       const moteSprite = getGlowSprite('#F4DDA7');
       if (moteSprite) {
         for (let i = 0; i < 8; i++) {

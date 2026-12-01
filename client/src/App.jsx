@@ -38,6 +38,7 @@ import CharacterAvatar from './components/character/CharacterAvatar.jsx';
 import InitiativeBar from './components/combat/InitiativeBar.jsx';
 import InitiativeRollModal from './components/combat/InitiativeRollModal.jsx';
 import ReactionPromptModal from './components/combat/ReactionPromptModal.jsx';
+import BurstCutInOverlay from './components/combat/BurstCutInOverlay.jsx';
 import TurnEdgeGlow from './components/combat/TurnEdgeGlow.jsx';
 import DiceTray from './components/combat/DiceTray.jsx';
 import ActionHotbar from './components/combat/ActionHotbar.jsx';
@@ -111,7 +112,6 @@ export default function App() {
   const combatOrder = useCombatStore((s) => s.order);
   const combatTurnIndex = useCombatStore((s) => s.turnIndex);
 
-  // ปลดล็อกระบบเสียง Web Audio API บนมือถือและเบราว์เซอร์เมื่อผู้ใช้แตะครั้งแรก
   useEffect(() => {
     const handleFirstInteract = () => unlockAudio();
     window.addEventListener('pointerdown', handleFirstInteract, { once: true });
@@ -269,6 +269,12 @@ export default function App() {
     <div className="canvas-shell">
       <BattleCanvas stageRef={stageRef} />
 
+      {/* ขอบมืดบรรยากาศโต๊ะแสงเทียน */}
+      <div className="tabletop-vignette" />
+
+      {/* คัตอินท่าไม้ตาย Burst 100% พาดเฉียงกลางจอ (เห็นพร้อมกันทั้งห้อง) */}
+      <BurstCutInOverlay />
+
       {!isGM && (
         <TurnEdgeGlow
           active={isMyTurn}
@@ -278,7 +284,6 @@ export default function App() {
         />
       )}
 
-      {/* ป๊อปอัปสวนกลับ Reaction 1 คลิกสำหรับฝั่งผู้เล่น */}
       {!isGM && (
         <ReactionPromptModal
           myCharacterId={myBlueprint?.id || ''}
