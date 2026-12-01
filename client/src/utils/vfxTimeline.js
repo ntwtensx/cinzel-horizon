@@ -36,12 +36,21 @@ export function resolveRollOutcome(vfx) {
   return null;
 }
 
+// คำนวณระยะเวลาจากตอนปล่อยสกิล (launchMs) จนถึงจังหวะปะทะเป้าหมายจริง (impactMs)
+function getImpactOffsetMs(style) {
+  if (style === 'natures_wrath' || style === 'luminous_bolt') return 210;
+  if (style === 'thorn_whip') return 180;
+  if (style === 'vicious_chord' || style === 'forked_lightning') return 130;
+  if (style === 'vanish_strike') return 150;
+  return 90;
+}
+
 /**
  * คำนวณ Master Timeline (หน่วย ms) แยก 4 ขั้นตอนชัดเจน:
- * 1. ทอยลูกเต๋า & โชว์ป้ายผล (0 -> diceEndMs)
+ * 1. ทอยลูกเต๋า & โชว์ป้ายผล (0 -> afterDiceMs)
  * 2. คัตอิน Burst (หากเป็นท่าไม้ตาย)
- * 3. สร้างวงแหวนเวท & รวบแสงพลังงานใต้เท้าผู้ร่าย (castStartMs -> launchMs)
- * 4. ยิงลำแสง/สกิล -> แรงปะทะ & ตัวเลขดาเมจ (launchMs -> impactMs -> cleanupMs)
+ * 3. สร้างวงแหวนเวทเฉพาะตัว & ชาร์จพลังงานใต้เท้าผู้ร่าย (castStartMs -> launchMs)
+ * 4. ยิงลำแสง/สกิล -> แรงปะทะ & อัปเดต HP/ความตาย & ตัวเลขดาเมจ (launchMs -> impactMs -> cleanupMs)
  */
 export function getVfxTimeline(vfx) {
   const style =
@@ -52,12 +61,12 @@ export function getVfxTimeline(vfx) {
   const isBurst = BURST_STYLES.has(style);
   const hasRoll = Boolean(vfx?.casterRoll && !vfx.casterRoll.auto);
 
-  // เฟส 1: อนิเมชั่นทอยลูกเต๋า + หน่วงเวลาอ่านป้ายผล (Success / Failed / Nat 1 / Nat 20 Rainbow)
+  // เฟส 1: อนิเมชั่นทอยลูกเต๋า + หน่วงเวลาอ่านป้ายผล
   const diceStartMs = 0;
   const diceSpinMs = 560;
   const diceLockMs = hasRoll ? diceSpinMs : 0;
-  const diceHoldMs = hasRoll ? 440 : 0;
-  const afterDiceMs = hasRoll ? diceSpinMs + diceHoldMs : 0; // 1000ms
+  const diceHoldMs = hasRoll ? 460 : 0;
+  const afterDiceMs = hasRoll ? diceSpinMs + diceHoldMs : 0; // 1020ms
 
   // กรณีทอยเต๋าอิสระหรือทอยทักษะ 18 ข้อ (ไม่มีลำแสงสกิล)
   if (!hasSkillVfx) {
@@ -81,24 +90,24 @@ export function getVfxTimeline(vfx) {
     };
   }
 
-  // เฟส 2: คัตอินท่าไม้ตาย Burst 100% (เริ่มหลังอ่านผลลูกเต๋าจบ หรือเริ่มทันทีถ้าเป็นท่า Auto)
+  // เฟส 2: คัตอินท่าไม้ตาย Burst 100%
   const cutInStartMs = isBurst ? afterDiceMs : 0;
   const cutInDurationMs = isBurst ? 950 : 0;
-  const cutInExitClearMs = isBurst ? cutInStartMs + cutInDurationMs + 120 : afterDiceMs;
+  const cutInExitClearMs = isBurst ? cutInStartMs + cutInDurationMs + 140 : afterDiceMs;
 
-  // เฟส 3: สร้างวงแหวนเวทและรวบแสงพลังงานใต้เท้าผู้ร่าย + หน่วงเวลาก่อนยิง
+  // เฟส 3: สร้างวงแหวนเวทเฉพาะตัว & ชาร์จพลังงานใต้เท้าผู้ร่าย (นานและชัดเจนขึ้นทุกสกิล)
   const castStartMs = cutInExitClearMs;
   const castDurationMs = isBurst
-    ? 540
+    ? 820
     : FAST_CHARGE_STYLES.has(style)
-      ? 340
-      : 480;
+      ? 520
+      : 740;
 
-  // เฟส 4: ปล่อยลำแสง/สกิล -> ปะทะ -> เด้งตัวเลขดาเมจ
+  // เฟส 4: ปล่อยลำแสง/สกิล -> ปะทะ (ปลดล็อก HP/ความตาย) -> เด้งตัวเลขดาเมจ
   const launchMs = castStartMs + castDurationMs;
-  const impactMs = launchMs + (style === 'luminous_bolt' || style === 'natures_wrath' ? 140 : 50);
-  const floatTextMs = impactMs + 90;
-  const cleanupMs = launchMs + (isBurst ? 2450 : 1950);
+  const impactMs = launchMs + getImpactOffsetMs(style);
+  const floatTextMs = impactMs + 80;
+  const cleanupMs = launchMs + (isBurst ? 2750 : 2200);
 
   return {
     style,

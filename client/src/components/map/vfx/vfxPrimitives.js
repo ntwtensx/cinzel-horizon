@@ -37,6 +37,64 @@ export function rgba(hex, alpha) {
   return `rgba(${r}, ${g}, ${b}, ${alpha})`;
 }
 
+// ระบุลายวงแหวนเวทประจำตัวละครจากชื่อสกิลหรือ characterId
+export function resolveSigilVariant(style = '', characterId = '') {
+  if (
+    characterId === 'nadia' ||
+    [
+      'thorn_whip',
+      'natures_wrath',
+      'vine_ensnarement',
+      'sylvan_shield',
+      'blossom_of_benevolence',
+      'wrath_of_the_ancient_tree',
+    ].includes(style)
+  ) {
+    return 'nadia';
+  }
+  if (
+    characterId === 'demian' ||
+    [
+      'vicious_chord',
+      'symphony_of_healing',
+      'ballad_of_valor',
+      'melody_of_mesmerism',
+      'epic_tale_of_resilience',
+      'grand_finale',
+    ].includes(style)
+  ) {
+    return 'demian';
+  }
+  if (
+    characterId === 'maple' ||
+    [
+      'razor_dash',
+      'vanish_strike',
+      'shadow_evasion',
+      'blink_step',
+      'phantom_eclipse',
+    ].includes(style)
+  ) {
+    return 'maple';
+  }
+  if (
+    characterId === 'elrando' ||
+    [
+      'luminous_bolt',
+      'forked_lightning',
+      'lightning_shackles',
+      'wrath_of_lightning',
+      'cataclysmic_horizon',
+    ].includes(style)
+  ) {
+    return 'elrando';
+  }
+  if (style === 'monster_strike') {
+    return 'monster';
+  }
+  return 'arcane';
+}
+
 function getCachedCanvas(key, w, h, drawFn) {
   if (typeof document === 'undefined') return null;
   if (SPRITE_CACHE.has(key)) return SPRITE_CACHE.get(key);
@@ -133,7 +191,6 @@ export function getPetalSprite(hex, tipHex = '#FFFBEB') {
   });
 }
 
-// เศษกระจก/ผลึกน้ำแข็งปลายแหลม (ใช้กับเมเปิ้ล & โล่แตก)
 export function getShardSprite(hex, coreHex = '#FFFFFF') {
   return getCachedCanvas(`shard:${hex}:${coreHex}`, 48, 28, (ctx, w, h) => {
     const grad = ctx.createLinearGradient(0, 0, w, h);
@@ -155,7 +212,6 @@ export function getShardSprite(hex, coreHex = '#FFFFFF') {
   });
 }
 
-// ดาว 4 แฉกแสงวิบวับ (ใช้กับเดเมียน / เวทศักดิ์สิทธิ์)
 export function getStarSprite(hex) {
   return getCachedCanvas(`star:${hex}`, 64, 64, (ctx, w, h) => {
     const cx = w / 2;
@@ -205,7 +261,7 @@ export function getScorchSprite(emberHex = '#FFD758') {
   });
 }
 
-// ==================== ตัวช่วยสร้างพิกัดเส้น ====================
+// ==================== ตัวช่วยสร้างพิกัดเส้น & เถาวัลย์โค้งพริ้วมีหนาม ====================
 export function buildJaggedPoints(p1, p2, segments = 7, jitter = 18) {
   const pts = [p1.x, p1.y];
   const dx = p2.x - p1.x;
@@ -250,6 +306,153 @@ export function buildSpiralPoints(cx, cy, startR, endR, turns = 2.6, offsetAng =
     pts.push(cx + Math.cos(ang) * r, cy + Math.sin(ang) * r);
   }
   return pts;
+}
+
+// สุ่มจุดเถาวัลย์โค้งพริ้วเป็นคลื่นธรรมชาติ (คืน Array ของ {x, y})
+export function sampleFlowingVinePoints(
+  p1,
+  p2,
+  { bend = 34, waveAmp = 10, waveCycles = 1.8, phase = 0, steps = 24, progress = 1 } = {}
+) {
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+
+  const maxStep = Math.max(2, Math.round(steps * Math.min(1, Math.max(0.05, progress))));
+  const out = [];
+  for (let i = 0; i <= maxStep; i++) {
+    const t = i / steps;
+    const arch = Math.sin(t * Math.PI) * bend;
+    const ripple = Math.sin(t * Math.PI * 2 * waveCycles + phase) * waveAmp * Math.sin(t * Math.PI);
+    const off = arch + ripple;
+    out.push({
+      x: p1.x + dx * t + nx * off,
+      y: p1.y + dy * t + ny * off,
+    });
+  }
+  return out;
+}
+
+// วาดเถาวัลย์โค้งพริ้วพร้อมหนามแหลมจริงเรียงสลับซ้าย-ขวาตามความโค้ง (ใช้ใน Konva.Shape sceneFunc)
+export function drawThornyVine(
+  ctx,
+  points,
+  {
+    width = 6.5,
+    vineHex = '#34D399',
+    glowHex = '#A4D0C1',
+    thornHex = '#F472B6',
+    coreHex = '#F4DDA7',
+    thornEvery = 3,
+    thornLen = 11,
+    alpha = 1,
+    leafTips = true,
+  } = {}
+) {
+  if (!points || points.length < 2 || alpha <= 0.01) return;
+
+  ctx.save();
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+
+  const traceStem = () => {
+    ctx.beginPath();
+    ctx.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length - 1; i++) {
+      const mx = (points[i].x + points[i + 1].x) / 2;
+      const my = (points[i].y + points[i + 1].y) / 2;
+      ctx.quadraticCurveTo(points[i].x, points[i].y, mx, my);
+    }
+    const last = points[points.length - 1];
+    ctx.lineTo(last.x, last.y);
+  };
+
+  // ชั้นแสงฟุ้งนอก
+  traceStem();
+  ctx.strokeStyle = rgba(glowHex, 0.36 * alpha);
+  ctx.lineWidth = width * 2.15;
+  ctx.stroke();
+
+  // ลำต้นเถาวัลย์หลัก
+  traceStem();
+  ctx.strokeStyle = rgba(vineHex, 0.92 * alpha);
+  ctx.lineWidth = width;
+  ctx.stroke();
+
+  // แกนเส้นแสงด้านใน
+  traceStem();
+  ctx.strokeStyle = rgba(coreHex, 0.78 * alpha);
+  ctx.lineWidth = Math.max(1.4, width * 0.3);
+  ctx.stroke();
+
+  // วาดหนามแหลมโค้งงอน + ใบเล็กๆ สลับข้างตามแนวโค้งเถาวัลย์
+  for (let i = 2; i < points.length - 1; i += thornEvery) {
+    const prev = points[i - 1];
+    const cur = points[i];
+    const next = points[i + 1];
+    const tx = next.x - prev.x;
+    const ty = next.y - prev.y;
+    const tLen = Math.hypot(tx, ty) || 1;
+    const ux = tx / tLen;
+    const uy = ty / tLen;
+    const side = (Math.floor(i / thornEvery) % 2 === 0 ? 1 : -1);
+    const nx = -uy * side;
+    const ny = ux * side;
+
+    const taper = 0.65 + Math.sin((i / points.length) * Math.PI) * 0.45;
+    const len = thornLen * taper;
+    const baseHalf = Math.max(2.2, width * 0.42);
+
+    // ฐานหนาม 2 จุดเกาะบนลำต้น แล้วพุ่งโค้งเฉียงย้อนเล็กน้อยแบบหนามกุหลาบ
+    const b1x = cur.x - ux * baseHalf;
+    const b1y = cur.y - uy * baseHalf;
+    const b2x = cur.x + ux * baseHalf;
+    const b2y = cur.y + uy * baseHalf;
+    const tipX = cur.x + nx * len - ux * (len * 0.22);
+    const tipY = cur.y + ny * len - uy * (len * 0.22);
+    const ctrlX = cur.x + nx * (len * 0.55) + ux * (len * 0.16);
+    const ctrlY = cur.y + ny * (len * 0.55) + uy * (len * 0.16);
+
+    ctx.beginPath();
+    ctx.moveTo(b1x, b1y);
+    ctx.quadraticCurveTo(ctrlX, ctrlY, tipX, tipY);
+    ctx.lineTo(b2x, b2y);
+    ctx.closePath();
+    ctx.fillStyle = rgba(thornHex, 0.94 * alpha);
+    ctx.fill();
+    ctx.strokeStyle = rgba('#FFFBEB', 0.65 * alpha);
+    ctx.lineWidth = 0.9;
+    ctx.stroke();
+
+    // ใบอ่อนเล็กๆ โผล่ฝั่งตรงข้ามทุกๆ หนามคู่
+    if (leafTips && i % (thornEvery * 2) === 0) {
+      const lnx = -nx;
+      const lny = -ny;
+      const lTipX = cur.x + lnx * (len * 0.85) + ux * (len * 0.35);
+      const lTipY = cur.y + lny * (len * 0.85) + uy * (len * 0.35);
+      ctx.beginPath();
+      ctx.moveTo(cur.x, cur.y);
+      ctx.quadraticCurveTo(
+        cur.x + lnx * (len * 0.6) - ux * 2,
+        cur.y + lny * (len * 0.6) - uy * 2,
+        lTipX,
+        lTipY
+      );
+      ctx.quadraticCurveTo(
+        cur.x + lnx * (len * 0.25) + ux * (len * 0.45),
+        cur.y + lny * (len * 0.25) + uy * (len * 0.45),
+        cur.x,
+        cur.y
+      );
+      ctx.closePath();
+      ctx.fillStyle = rgba(glowHex, 0.72 * alpha);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
 }
 
 // ==================== ตัวสร้างโหนด Konva รูปทรงเฉพาะ ====================
@@ -314,7 +517,6 @@ export function createOrganicFlowerNode(x, y, petalHex, coreHex = '#FFFBEB', sca
   return flower;
 }
 
-// ผีเสื้อภูตพรายเรืองแสง (ปีกขยับพะเยิบพะยาบได้)
 export function createButterflyNode(wingHex, tipHex = '#FFFBEB', scaleBase = 1) {
   const group = new Konva.Group({ scaleX: scaleBase, scaleY: scaleBase });
   const shape = new Konva.Shape({
@@ -427,6 +629,387 @@ export function createCurvedClawNode(color = '#E11D48', core = '#FFE4E6') {
       }
     },
   });
+}
+
+// ==================== วงแหวนเวทเฉพาะตัว 5 เอกลักษณ์ไม่ซ้ำลาย ====================
+export function createCharacterSigilGroup(
+  variant,
+  x,
+  y,
+  radius,
+  primaryHex,
+  secondaryHex = '#FFFBEB'
+) {
+  const container = new Konva.Group({ x, y, scaleX: 0.15, scaleY: 0.15, opacity: 0 });
+  const outer = new Konva.Group();
+  const inner = new Konva.Group();
+  let updateExtras = null;
+
+  const glowCanvas = getGlowSprite(primaryHex);
+  if (glowCanvas) {
+    const gs = radius * 1.65;
+    container.add(
+      new Konva.Image({
+        image: glowCanvas,
+        x: -gs / 2,
+        y: -gs / 2,
+        width: gs,
+        height: gs,
+        opacity: 0.38,
+        globalCompositeOperation: 'lighter',
+      })
+    );
+  }
+
+  // 1. นาเดีย: Botanical Filigree Ring — วงเถาวัลย์คลื่นโค้ง + กลีบบัว 6 แฉก + จุดเกสรเรืองแสง
+  if (variant === 'nadia') {
+    const vinePts = [];
+    const segs = 48;
+    for (let i = 0; i <= segs; i++) {
+      const a = (i / segs) * Math.PI * 2;
+      const mod = Math.sin(a * 6) * (radius * 0.085);
+      const r = radius * 0.94 + mod;
+      vinePts.push(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    outer.add(
+      new Konva.Line({
+        points: vinePts,
+        closed: true,
+        tension: 0.45,
+        stroke: primaryHex,
+        strokeWidth: 2.8,
+        globalCompositeOperation: 'lighter',
+      }),
+      new Konva.Circle({
+        radius: radius * 0.84,
+        stroke: secondaryHex,
+        strokeWidth: 1.4,
+        dash: [3, 6],
+        opacity: 0.82,
+        globalCompositeOperation: 'lighter',
+      })
+    );
+
+    // ใบอ่อนและดอกตูม 6 ทิศบนขอบวงแหวนเถาวัลย์
+    for (let i = 0; i < 6; i++) {
+      const deg = i * 60;
+      const rad = (deg * Math.PI) / 180;
+      const bx = Math.cos(rad) * (radius * 1.02);
+      const by = Math.sin(rad) * (radius * 1.02);
+      outer.add(
+        new Konva.Circle({
+          x: bx,
+          y: by,
+          radius: Math.max(2.6, radius * 0.06),
+          fill: secondaryHex,
+          globalCompositeOperation: 'lighter',
+        }),
+        new Konva.Ellipse({
+          x: Math.cos(rad + 0.16) * (radius * 0.94),
+          y: Math.sin(rad + 0.16) * (radius * 0.94),
+          radiusX: radius * 0.14,
+          radiusY: radius * 0.06,
+          rotation: deg + 32,
+          fill: rgba(primaryHex, 0.55),
+          stroke: secondaryHex,
+          strokeWidth: 0.8,
+          globalCompositeOperation: 'lighter',
+        })
+      );
+    }
+
+    // ชั้นใน: กลีบดอกบัว Bezier 6 กลีบโปร่งแสง + เกสรวงใน
+    inner.add(
+      new Konva.Shape({
+        globalCompositeOperation: 'lighter',
+        sceneFunc(ctx) {
+          for (let i = 0; i < 6; i++) {
+            ctx.save();
+            ctx.rotate((i * Math.PI) / 3);
+            ctx.beginPath();
+            ctx.moveTo(0, 0);
+            ctx.bezierCurveTo(
+              radius * 0.28,
+              -radius * 0.24,
+              radius * 0.62,
+              -radius * 0.16,
+              radius * 0.78,
+              0
+            );
+            ctx.bezierCurveTo(
+              radius * 0.62,
+              radius * 0.16,
+              radius * 0.28,
+              radius * 0.24,
+              0,
+              0
+            );
+            ctx.closePath();
+            ctx.fillStyle = rgba(primaryHex, 0.18);
+            ctx.fill();
+            ctx.strokeStyle = rgba(secondaryHex, 0.85);
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            ctx.restore();
+          }
+        },
+      }),
+      new Konva.Circle({
+        radius: radius * 0.26,
+        stroke: secondaryHex,
+        strokeWidth: 1.8,
+        fill: rgba(primaryHex, 0.22),
+        globalCompositeOperation: 'lighter',
+      })
+    );
+  }
+  // 2. เดเมียน: Harmonic Rose Seal — บรรทัด 5 เส้นโค้ง + แฉกซิมโฟนี 12 ทิศ + โน้ตดนตรีโคจร
+  else if (variant === 'demian') {
+    // วงบรรทัดดนตรี 3 เส้นซ้อนกัน
+    [1.0, 0.93, 0.86].forEach((scale, idx) => {
+      outer.add(
+        new Konva.Circle({
+          radius: radius * scale,
+          stroke: idx === 1 ? secondaryHex : primaryHex,
+          strokeWidth: idx === 0 ? 2.4 : 1.2,
+          opacity: idx === 1 ? 0.9 : 0.72,
+          globalCompositeOperation: 'lighter',
+        })
+      );
+    });
+
+    // โน้ตดนตรี 4 ตัววางโคจรบนบรรทัด
+    const glyphs = ['♪', '♫', '𝄞', '♬'];
+    glyphs.forEach((g, idx) => {
+      const a = (idx / 4) * Math.PI * 2;
+      outer.add(
+        new Konva.Text({
+          x: Math.cos(a) * (radius * 0.94) - 7,
+          y: Math.sin(a) * (radius * 0.94) - 8,
+          text: g,
+          fontSize: Math.max(12, Math.round(radius * 0.28)),
+          fontStyle: 'bold',
+          fill: idx % 2 === 0 ? secondaryHex : primaryHex,
+          shadowColor: primaryHex,
+          shadowBlur: 10,
+          globalCompositeOperation: 'lighter',
+        })
+      );
+    });
+
+    // ชั้นใน: แฉกดาราซิมโฟนี 12 แฉก + หน้าต่างกุหลาบโค้ง
+    inner.add(
+      new Konva.Star({
+        numPoints: 12,
+        innerRadius: radius * 0.42,
+        outerRadius: radius * 0.78,
+        stroke: primaryHex,
+        strokeWidth: 1.8,
+        fill: rgba(primaryHex, 0.14),
+        globalCompositeOperation: 'lighter',
+      }),
+      new Konva.Circle({
+        radius: radius * 0.48,
+        stroke: secondaryHex,
+        strokeWidth: 1.8,
+        dash: [6, 5],
+        globalCompositeOperation: 'lighter',
+      })
+    );
+  }
+  // 3. เมเปิ้ล: Crescent Blade Sigil — จันทร์เสี้ยวคู่หมุนสวนทาง + คมมีด 4 ทิศ + กระจกมิติข้าวหลามตัด
+  else if (variant === 'maple') {
+    const c1 = createTaperedCrescentNode(radius * 0.94, Math.PI * 0.82, Math.max(6, radius * 0.16), primaryHex, '#FFFFFF');
+    const c2 = createTaperedCrescentNode(radius * 0.94, Math.PI * 0.82, Math.max(6, radius * 0.16), secondaryHex, '#CFF0FE');
+    c2.rotation(180);
+    outer.add(c1, c2);
+
+    // ปลายคมมีด 4 ทิศ
+    for (let i = 0; i < 4; i++) {
+      const blade = createTaperedCutNode(radius * 0.44, Math.max(3, radius * 0.08), secondaryHex, '#FFFFFF');
+      const deg = i * 90 + 45;
+      const rad = (deg * Math.PI) / 180;
+      blade.position({ x: Math.cos(rad) * (radius * 0.94), y: Math.sin(rad) * (radius * 0.94) });
+      blade.rotation(deg);
+      outer.add(blade);
+    }
+
+    // ชั้นใน: ข้าวหลามตัดคู่ไขว้ + เส้นกากบาทเล็งลอบสังหาร
+    inner.add(
+      new Konva.RegularPolygon({
+        sides: 4,
+        radius: radius * 0.68,
+        stroke: primaryHex,
+        strokeWidth: 2.2,
+        fill: rgba('#0F172A', 0.35),
+        globalCompositeOperation: 'lighter',
+      }),
+      new Konva.RegularPolygon({
+        sides: 4,
+        radius: radius * 0.56,
+        rotation: 45,
+        stroke: secondaryHex,
+        strokeWidth: 1.6,
+        dash: [6, 4],
+        globalCompositeOperation: 'lighter',
+      }),
+      new Konva.Line({
+        points: [-radius * 0.48, 0, radius * 0.48, 0],
+        stroke: '#FFFFFF',
+        strokeWidth: 1.2,
+        opacity: 0.72,
+        globalCompositeOperation: 'lighter',
+      }),
+      new Konva.Line({
+        points: [0, -radius * 0.48, 0, radius * 0.48],
+        stroke: '#FFFFFF',
+        strokeWidth: 1.2,
+        opacity: 0.72,
+        globalCompositeOperation: 'lighter',
+      })
+    );
+  }
+  // 4. เอลรันโด: Storm Compass Sigil — เข็มทิศสายฟ้า 8 แฉก + หมุดเทสลา 4 มุม + ประกายสายฟ้าช็อตขอบวง
+  else if (variant === 'elrando') {
+    outer.add(
+      new Konva.RegularPolygon({
+        sides: 8,
+        radius: radius * 0.98,
+        stroke: primaryHex,
+        strokeWidth: 2.5,
+        globalCompositeOperation: 'lighter',
+      }),
+      new Konva.Circle({
+        radius: radius * 0.86,
+        stroke: secondaryHex,
+        strokeWidth: 1.6,
+        dash: [10, 5],
+        globalCompositeOperation: 'lighter',
+      })
+    );
+
+    // 4 หมุดประจุเทสลาตามมุมเฉียง + เข็มชี้ 8 ทิศ
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const isCard = i % 2 === 0;
+      outer.add(
+        new Konva.Line({
+          points: [
+            Math.cos(a) * (radius * 0.72),
+            Math.sin(a) * (radius * 0.72),
+            Math.cos(a) * (radius * (isCard ? 1.12 : 0.98)),
+            Math.sin(a) * (radius * (isCard ? 1.12 : 0.98)),
+          ],
+          stroke: isCard ? '#FFFFFF' : primaryHex,
+          strokeWidth: isCard ? 2.4 : 1.6,
+          lineCap: 'round',
+          globalCompositeOperation: 'lighter',
+        })
+      );
+      if (!isCard) {
+        outer.add(
+          new Konva.Circle({
+            x: Math.cos(a) * (radius * 0.94),
+            y: Math.sin(a) * (radius * 0.94),
+            radius: Math.max(3, radius * 0.07),
+            fill: '#38BDF8',
+            stroke: '#FFFFFF',
+            strokeWidth: 1,
+            globalCompositeOperation: 'lighter',
+          })
+        );
+      }
+    }
+
+    // ชั้นใน: ดาวสายฟ้า 4 แฉกคมกริบ
+    inner.add(
+      new Konva.Star({
+        numPoints: 4,
+        innerRadius: radius * 0.22,
+        outerRadius: radius * 0.78,
+        stroke: primaryHex,
+        strokeWidth: 2.2,
+        fill: rgba(primaryHex, 0.2),
+        globalCompositeOperation: 'lighter',
+      }),
+      new Konva.Star({
+        numPoints: 4,
+        innerRadius: radius * 0.18,
+        outerRadius: radius * 0.56,
+        rotation: 45,
+        stroke: '#38BDF8',
+        strokeWidth: 1.8,
+        globalCompositeOperation: 'lighter',
+      })
+    );
+
+    // สายฟ้าช็อตเปรี๊ยะสุ่มรอบขอบวงแหวนตอนชาร์จ
+    const arcs = [0, 1].map((idx) => {
+      const l = new Konva.Line({
+        points: [0, 0, 0, 0],
+        stroke: idx === 0 ? '#FFFFFF' : '#38BDF8',
+        strokeWidth: idx === 0 ? 2 : 2.6,
+        lineCap: 'round',
+        opacity: 0,
+        globalCompositeOperation: 'lighter',
+      });
+      container.add(l);
+      return l;
+    });
+    let lastSpark = -999;
+    updateExtras = (t) => {
+      if (t - lastSpark > 65) {
+        lastSpark = t;
+        for (const arc of arcs) {
+          const a0 = rand(0, Math.PI * 2);
+          const span = rand(0.7, 1.35);
+          const pts = [];
+          for (let s = 0; s <= 4; s++) {
+            const a = a0 + (span * s) / 4;
+            const rr = radius * 0.92 + rand(-7, 7);
+            pts.push(Math.cos(a) * rr, Math.sin(a) * rr);
+          }
+          arc.points(pts);
+          arc.opacity(0.95);
+        }
+      } else {
+        for (const arc of arcs) {
+          arc.opacity(Math.max(0, arc.opacity() - 0.12));
+        }
+      }
+    };
+  }
+  // 5. มอนสเตอร์: Beast Fang Ring — วงเขี้ยวแหลมสีแดงฉาน + ดาวหนามสีเลือด
+  else if (variant === 'monster') {
+    outer.add(
+      new Konva.Star({
+        numPoints: 10,
+        innerRadius: radius * 0.78,
+        outerRadius: radius * 1.04,
+        stroke: '#FB7185',
+        strokeWidth: 2.4,
+        fill: rgba('#881337', 0.28),
+        globalCompositeOperation: 'lighter',
+      })
+    );
+    inner.add(
+      new Konva.Star({
+        numPoints: 5,
+        innerRadius: radius * 0.34,
+        outerRadius: radius * 0.72,
+        stroke: '#FEF08A',
+        strokeWidth: 1.8,
+        globalCompositeOperation: 'lighter',
+      })
+    );
+  }
+  // Default: วงอักขระมาตรฐาน
+  else {
+    return { ...createArcaneCircleGroup(x, y, radius, primaryHex, secondaryHex, 8), updateExtras: null };
+  }
+
+  container.add(outer, inner);
+  return { container, outer, inner, updateExtras };
 }
 
 export function createArcaneCircleGroup(x, y, radius, primaryHex, secondaryHex, sides = 8) {
@@ -720,8 +1303,15 @@ export function createVfxBuilder(mainGroup) {
     addArcaneCircle(x, y, radius, primaryHex, secondaryHex, sides = 8, outerSpeed = 28, innerSpeed = -42, dur = 1400) {
       const circle = createArcaneCircleGroup(x, y, radius, primaryHex, secondaryHex, sides);
       mainGroup.add(circle.container);
-      arcaneCircles.push({ ...circle, outerSpeed, innerSpeed, duration: dur });
+      arcaneCircles.push({ ...circle, outerSpeed, innerSpeed, duration: dur, updateExtras: null });
       return circle;
+    },
+
+    addCharacterSigil(variant, x, y, radius, primaryHex, secondaryHex, outerSpeed = 28, innerSpeed = -42, dur = 1400) {
+      const sigil = createCharacterSigilGroup(variant, x, y, radius, primaryHex, secondaryHex);
+      mainGroup.add(sigil.container);
+      arcaneCircles.push({ ...sigil, outerSpeed, innerSpeed, duration: dur });
+      return sigil;
     },
 
     addSpinner(node, rotSpeed = 60, targetScale = 1, dur = 1400) {
@@ -754,7 +1344,7 @@ export function createVfxBuilder(mainGroup) {
       count,
       palette,
       {
-        kind = 'spark', // spark | petal | smoke | bokeh | shard | star
+        kind = 'spark',
         speedMin = 60,
         speedMax = 195,
         upDraft = 0,
@@ -962,6 +1552,7 @@ export function createVfxBuilder(mainGroup) {
         ac.container.scale({ x: sc, y: sc });
         ac.outer.rotation((mt / 1000) * ac.outerSpeed);
         ac.inner.rotation((mt / 1000) * ac.innerSpeed);
+        if (ac.updateExtras) ac.updateExtras(mt);
         const alpha = ap < 0.15 ? ap / 0.15 : ap < 0.65 ? 1 : Math.max(0, 1 - (ap - 0.65) / 0.35);
         ac.container.opacity(alpha * 0.92);
       }

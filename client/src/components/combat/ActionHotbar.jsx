@@ -17,6 +17,7 @@ import {
   HelpCircle,
   BookOpen,
   AlertTriangle,
+  SkipForward,
 } from 'lucide-react';
 import { BOARD_CONFIG, getGridDistanceFt } from '@shared/gameRules.js';
 import {
@@ -77,9 +78,9 @@ function getTargetingHint(ability) {
 export default function ActionHotbar({ character }) {
   const [rollMode, setRollMode] = useState('normal');
   const [castCooldown, setCastCooldown] = useState(false);
-  const [pendingReaction, setPendingReaction] = useState(null); // ท่า Reaction ที่รอยืนยันต้นทุนก่อนใช้จริง
-  const [inspectedAbility, setInspectedAbility] = useState(null); // ป๊อปอัปปุ่ม "?" ดูรายละเอียดสกิล
-  const [guideOpen, setGuideOpen] = useState(false); // คู่มือกติกา Action / Reaction / อื่นๆ
+  const [pendingReaction, setPendingReaction] = useState(null);
+  const [inspectedAbility, setInspectedAbility] = useState(null);
+  const [guideOpen, setGuideOpen] = useState(false);
 
   const room = useRoomStore((s) => s.room);
   const selectedTokenId = useRoomStore((s) => s.selectedTokenId);
@@ -93,7 +94,6 @@ export default function ActionHotbar({ character }) {
   const updateTargetingRollMode = useCombatStore((s) => s.updateTargetingRollMode);
   const clearTargeting = useCombatStore((s) => s.clearTargeting);
 
-  // กดปุ่ม ESC เพื่อยกเลิกโหมดเล็ง, ปิดหน้าต่างรายละเอียด, ยืนยัน Reaction หรือคู่มือ
   useEffect(() => {
     const onKeyDown = (e) => {
       if (e.key === 'Escape') {
@@ -107,7 +107,6 @@ export default function ActionHotbar({ character }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [clearTargeting]);
 
-  // ล้างสถานะยืนยันค้างเมื่อออกจากฉากต่อสู้
   useEffect(() => {
     if (combatPhase !== 'active') {
       setPendingReaction(null);
@@ -135,7 +134,6 @@ export default function ActionHotbar({ character }) {
   );
   const moveLeftFt = Number(myEntry?.movementLeftFt ?? maxMoveFt);
 
-  // แถบพลังงานแบบช่องบาร์ + พรีวิวจำนวนช่องที่จะถูกหักเมื่อเล็งสกิลหรือยืนยัน Reaction
   const maxEnergy = Math.max(1, Number(myToken.maxEnergy ?? blueprint.resource?.max ?? 6));
   const currentEnergy = Math.max(0, Math.min(maxEnergy, Number(myToken.energy ?? maxEnergy)));
   const energyColor = blueprint.resource?.color || '#38BDF8';
@@ -168,6 +166,14 @@ export default function ActionHotbar({ character }) {
     setPendingReaction(null);
   };
 
+  const handleEndTurn = () => {
+    if (!isMyTurn || isSelfDead || castCooldown) return;
+    triggerCooldown();
+    clearTargeting();
+    setPendingReaction(null);
+    socketActions.nextTurn(room.code);
+  };
+
   const handleSkillClick = (ability) => {
     if (castCooldown) return;
     if (isSelfDead) {
@@ -193,7 +199,6 @@ export default function ActionHotbar({ character }) {
         useRoomStore.getState().setError('ใช้โควต้า Reaction ในรอบนี้ไปแล้ว (รีเซ็ตเมื่อถึงเทิร์นหน้า)');
         return;
       }
-      // ป้องกันการกด Reaction พร่ำเพรื่อ: แสดงแถบยืนยันต้นทุนด้านล่างก่อนใช้จริงทุกครั้ง
       if (pendingReaction?.id === ability.id) {
         setPendingReaction(null);
       } else {
@@ -203,7 +208,6 @@ export default function ActionHotbar({ character }) {
       return;
     }
 
-    // สกิลประเภท Action ปกติ
     setPendingReaction(null);
     if (!isMyTurn) {
       useRoomStore.getState().setError('ยังไม่ถึงเทิร์นของคุณ (นอกเทิร์นใช้ได้เฉพาะท่า Reaction)');
@@ -212,7 +216,7 @@ export default function ActionHotbar({ character }) {
     if (actionUsed) {
       useRoomStore
         .getState()
-        .setError('ใช้ Main Action ในเทิร์นนี้ไปแล้ว! กรุณาเดินต่อให้ครบระยะ หรือกด "จบเทิร์น"');
+        .setError('ใช้ Main Action ในเทิร์นนี้ไปแล้ว! กรุณาเดินต่อให้ครบระยะ หรือกด "จบเทิร์น" ฝั่งขวา');
       return;
     }
 
@@ -235,7 +239,6 @@ export default function ActionHotbar({ character }) {
     });
   };
 
-  // เมื่อผู้เล่นกดยืนยันในแถบเตือนการใช้ Reaction
   const handleConfirmReaction = () => {
     if (!pendingReaction || castCooldown) return;
     const ab = pendingReaction;
@@ -254,7 +257,6 @@ export default function ActionHotbar({ character }) {
     });
   };
 
-  // เช็กว่าสกิลที่กำลังเล็งสามารถกดปุ่ม "ยืนยันร่าย" จากแถบได้ทันทีหรือไม่
   const armedAbility = targetingAbility?.ability || null;
   const armedShape = armedAbility?.targeting?.shape || '';
   const armedRange = armedAbility?.targeting?.rangeFt ?? 0;
@@ -304,6 +306,7 @@ export default function ActionHotbar({ character }) {
 
   const pendingCost = pendingReaction ? formatAbilityCost(pendingReaction, myToken) : null;
   const pendingShape = pendingReaction?.targeting?.shape || 'single';
+  const canEndTurn = isMyTurn && !isSelfDead && !castCooldown;
 
   return (
     <>
@@ -323,31 +326,31 @@ export default function ActionHotbar({ character }) {
                 : 'var(--border-subtle)',
         }}
       >
-        {/* แผงแจ้งเตือนยืนยันก่อนใช้ Reaction (ติดอยู่ด้านล่างเหนือปุ่มกดสกิล) */}
+        {/* แผงแจ้งเตือนยืนยันก่อนใช้ Reaction (แบบกะทัดรัดชิดมุมซ้ายเหนือแถบสกิล) */}
         {pendingReaction && pendingCost && (
           <div
             style={{
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'space-between',
-              gap: 10,
+              gap: 8,
               flexWrap: 'wrap',
-              padding: '8px 11px',
-              borderRadius: 11,
+              padding: '7px 10px',
+              borderRadius: 10,
               background: 'rgba(251, 146, 60, 0.16)',
               border: '1.5px solid rgba(251, 146, 60, 0.72)',
-              boxShadow: '0 0 20px rgba(251, 146, 60, 0.2)',
+              boxShadow: '0 0 18px rgba(251, 146, 60, 0.18)',
             }}
           >
-            <div style={{ display: 'grid', gap: 3, minWidth: 0, flex: '1 1 240px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.8rem', fontWeight: 700, color: '#FDBA74' }}>
-                <AlertTriangle size={15} color="#FB923C" />
-                <span>ยืนยันการใช้ Reaction: {pendingReaction.nameTh}</span>
+            <div style={{ display: 'grid', gap: 2, minWidth: 0, flex: '1 1 220px' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.76rem', fontWeight: 700, color: '#FDBA74' }}>
+                <AlertTriangle size={14} color="#FB923C" />
+                <span>ยืนยัน Reaction: {pendingReaction.nameTh}</span>
               </div>
-              <div style={{ fontSize: '0.73rem', color: '#FFFBEB', lineHeight: 1.4 }}>
+              <div style={{ fontSize: '0.7rem', color: '#FFFBEB', lineHeight: 1.35 }}>
                 {getAbilityShortSummary(pendingReaction)}
               </div>
-              <div style={{ fontSize: '0.72rem', color: '#FDE68A' }}>
+              <div style={{ fontSize: '0.69rem', color: '#FDE68A' }}>
                 จะเสีย{' '}
                 <strong>
                   {pendingCost.type === 'energy'
@@ -356,40 +359,36 @@ export default function ActionHotbar({ character }) {
                       ? `โควต้าท่านี้ 1 ครั้ง (เหลือ ${Math.max(0, (pendingCost.remainingUses ?? 1) - 1)}/${pendingCost.maxUses})`
                       : 'ไม่เสียพลังงาน'}
                 </strong>{' '}
-                และเสียโควต้า <strong>Reaction (1/1)</strong> ของรอบนี้ — ต้องการใช้จริงหรือไม่?
+                + โควต้า <strong>Reaction (1/1)</strong>
               </div>
             </div>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
               <button
                 type="button"
                 className="btn-gold"
                 disabled={castCooldown}
                 onClick={handleConfirmReaction}
                 style={{
-                  padding: '6px 12px',
-                  fontSize: '0.75rem',
+                  padding: '5px 10px',
+                  fontSize: '0.72rem',
                   display: 'inline-flex',
                   alignItems: 'center',
-                  gap: 5,
+                  gap: 4,
                 }}
               >
-                <ShieldAlert size={13} />
+                <ShieldAlert size={12} />
                 {pendingShape === 'self' || pendingShape === 'self_aura'
-                  ? 'ยืนยันร่ายทันที'
+                  ? 'ยืนยันร่าย'
                   : pendingShape === 'tile'
-                    ? 'ยืนยัน · เลือกช่องวาร์ป'
-                    : 'ยืนยัน · เปิดกรอบเล็ง'}
+                    ? 'เลือกช่องวาร์ป'
+                    : 'เปิดกรอบเล็ง'}
               </button>
               <button
                 type="button"
                 className="btn-ghost"
                 onClick={() => setPendingReaction(null)}
-                style={{
-                  padding: '6px 10px',
-                  fontSize: '0.74rem',
-                  color: '#FDA4AF',
-                }}
+                style={{ padding: '5px 9px', fontSize: '0.71rem', color: '#FDA4AF' }}
               >
                 ยกเลิก
               </button>
@@ -541,7 +540,7 @@ export default function ActionHotbar({ character }) {
             {/* แถบพลังงานแบบช่องบาร์ (Segmented Energy Bar) */}
             <div
               className="badge-pill"
-              title={`${blueprint.resource?.nameTh || 'พลังงาน'} ${currentEnergy}/${maxEnergy}`}
+              title={`${blueprint.resource?.nameTh || 'พลังงาน'} ${currentEnergy}/${maxEnergy} (ฟื้น +1 ทุกต้นเทิร์นตัวเอง)`}
               style={{
                 padding: '3px 9px',
                 gap: 6,
@@ -597,7 +596,7 @@ export default function ActionHotbar({ character }) {
             ) : !isMyTurn ? (
               <span style={{ color: '#FB923C' }}>รอคิว ({currentEntry?.name})</span>
             ) : actionUsed ? (
-              <span style={{ color: '#FACC15', fontWeight: 600 }}>ใช้ Action แล้ว · กดจบเทิร์นได้เลย</span>
+              <span style={{ color: '#FACC15', fontWeight: 600 }}>ใช้ Action แล้ว · กดจบเทิร์นฝั่งขวาได้เลย</span>
             ) : selectedToken && !isTargetDead ? (
               <span style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
                 <Crosshair size={12} color="#6EE7B7" />
@@ -681,284 +680,361 @@ export default function ActionHotbar({ character }) {
           </div>
         </div>
 
-        {/* แถบการ์ดสกิล 4 หมวด (มีไอคอนประเภท, ป้าย Action/Reaction, ปุ่ม ?, และแถบ Burst ในปุ่มไม้ตาย) */}
+        {/* แถวหลัก: ฝั่งซ้าย = การ์ดสกิลเลื่อนแนวนอน | ฝั่งขวา = ปุ่ม "จบเทิร์น" ขนาดใหญ่ */}
         <div
           style={{
             display: 'flex',
-            gap: 7,
-            overflowX: 'auto',
-            paddingBottom: 2,
-            scrollbarWidth: 'none',
+            alignItems: 'stretch',
+            gap: 8,
+            minWidth: 0,
           }}
         >
-          {blueprint.abilities.map((ab) => {
-            const roleMeta = getAbilityRoleMeta(ab);
-            const actionMeta = getAbilityActionType(ab);
-            const costMeta = formatAbilityCost(ab, myToken);
-            const isReaction = actionMeta.isReaction;
-            const isBurst = costMeta.type === 'burst';
+          {/* ฝั่งซ้าย: แถบการ์ดสกิล 4 หมวด */}
+          <div
+            style={{
+              flex: 1,
+              minWidth: 0,
+              display: 'flex',
+              gap: 7,
+              overflowX: 'auto',
+              paddingBottom: 2,
+              scrollbarWidth: 'none',
+            }}
+          >
+            {blueprint.abilities.map((ab) => {
+              const roleMeta = getAbilityRoleMeta(ab);
+              const actionMeta = getAbilityActionType(ab);
+              const costMeta = formatAbilityCost(ab, myToken);
+              const isReaction = actionMeta.isReaction;
+              const isBurst = costMeta.type === 'burst';
 
-            const lockedByTurn = !isReaction && !isMyTurn;
-            const spentSlot = isReaction ? reactionUsed : actionUsed;
-            const disabled =
-              castCooldown || isSelfDead || costMeta.insufficient || lockedByTurn || spentSlot;
-            const isArmed = armedAbility?.id === ab.id || pendingReaction?.id === ab.id;
-            const isBurstReady = isBurst && !disabled && burstPct >= 100;
-            const accent = ab.vfxColor || roleMeta.color || '#F2C679';
+              const lockedByTurn = !isReaction && !isMyTurn;
+              const spentSlot = isReaction ? reactionUsed : actionUsed;
+              const disabled =
+                castCooldown || isSelfDead || costMeta.insufficient || lockedByTurn || spentSlot;
+              const isArmed = armedAbility?.id === ab.id || pendingReaction?.id === ab.id;
+              const isBurstReady = isBurst && !disabled && burstPct >= 100;
+              const accent = ab.vfxColor || roleMeta.color || '#F2C679';
 
-            return (
-              <div
-                key={ab.id}
-                role="button"
-                tabIndex={disabled ? -1 : 0}
-                aria-disabled={disabled}
-                onClick={() => {
-                  if (!disabled) handleSkillClick(ab);
-                }}
-                onKeyDown={(e) => {
-                  if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
-                    e.preventDefault();
-                    handleSkillClick(ab);
-                  }
-                }}
-                style={{
-                  position: 'relative',
-                  overflow: 'hidden',
-                  flexShrink: 0,
-                  padding: '7px 9px',
-                  borderRadius: 12,
-                  textAlign: 'left',
-                  cursor: disabled ? 'not-allowed' : 'pointer',
-                  background: isArmed
-                    ? `${accent}36`
-                    : isBurstReady
-                      ? `linear-gradient(135deg, ${accent}42, rgba(250, 204, 21, 0.24))`
-                      : 'rgba(12, 14, 22, 0.86)',
-                  border: `1.5px solid ${
-                    isArmed
-                      ? '#FFFBEB'
-                      : isBurstReady
-                        ? '#FACC15'
-                        : disabled
-                          ? 'rgba(255, 255, 255, 0.14)'
-                          : `${accent}AA`
-                  }`,
-                  boxShadow: isArmed
-                    ? `0 0 18px ${accent}`
-                    : isBurstReady
-                      ? `0 0 18px ${accent}88`
-                      : 'none',
-                  color: 'var(--text-main)',
-                  minWidth: isBurst ? 158 : 142,
-                  transition: 'transform 0.12s ease, border-color 0.15s ease',
-                }}
-              >
-                {/* พื้นหลังเติมระดับเกจ Burst ด้านหลังการ์ดท่าไม้ตาย */}
-                {isBurst && (
-                  <div
-                    style={{
-                      position: 'absolute',
-                      inset: 0,
-                      width: `${burstPct}%`,
-                      background: isBurstReady
-                        ? `linear-gradient(90deg, ${accent}38, rgba(250, 204, 21, 0.34))`
-                        : `linear-gradient(90deg, ${accent}22, ${accent}14)`,
-                      pointerEvents: 'none',
-                      transition: 'width 0.3s ease',
-                    }}
-                  />
-                )}
-
+              return (
                 <div
+                  key={ab.id}
+                  role="button"
+                  tabIndex={disabled ? -1 : 0}
+                  aria-disabled={disabled}
+                  onClick={() => {
+                    if (!disabled) handleSkillClick(ab);
+                  }}
+                  onKeyDown={(e) => {
+                    if (!disabled && (e.key === 'Enter' || e.key === ' ')) {
+                      e.preventDefault();
+                      handleSkillClick(ab);
+                    }
+                  }}
                   style={{
                     position: 'relative',
-                    zIndex: 1,
-                    display: 'grid',
-                    gap: 4,
+                    overflow: 'hidden',
+                    flexShrink: 0,
+                    padding: '7px 9px',
+                    borderRadius: 12,
+                    textAlign: 'left',
+                    cursor: disabled ? 'not-allowed' : 'pointer',
+                    background: isArmed
+                      ? `${accent}36`
+                      : isBurstReady
+                        ? `linear-gradient(135deg, ${accent}42, rgba(250, 204, 21, 0.24))`
+                        : 'rgba(12, 14, 22, 0.86)',
+                    border: `1.5px solid ${
+                      isArmed
+                        ? '#FFFBEB'
+                        : isBurstReady
+                          ? '#FACC15'
+                          : disabled
+                            ? 'rgba(255, 255, 255, 0.14)'
+                            : `${accent}AA`
+                    }`,
+                    boxShadow: isArmed
+                      ? `0 0 18px ${accent}`
+                      : isBurstReady
+                        ? `0 0 18px ${accent}88`
+                        : 'none',
+                    color: 'var(--text-main)',
+                    minWidth: isBurst ? 158 : 142,
+                    transition: 'transform 0.12s ease, border-color 0.15s ease',
                   }}
                 >
-                  {/* แถวบน: ป้าย Action/Reaction + ระดับขั้น + ต้นทุน + ปุ่ม ? */}
+                  {isBurst && (
+                    <div
+                      style={{
+                        position: 'absolute',
+                        inset: 0,
+                        width: `${burstPct}%`,
+                        background: isBurstReady
+                          ? `linear-gradient(90deg, ${accent}38, rgba(250, 204, 21, 0.34))`
+                          : `linear-gradient(90deg, ${accent}22, ${accent}14)`,
+                        pointerEvents: 'none',
+                        transition: 'width 0.3s ease',
+                      }}
+                    />
+                  )}
+
                   <div
                     style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 5,
+                      position: 'relative',
+                      zIndex: 1,
+                      display: 'grid',
+                      gap: 4,
                     }}
                   >
                     <div
                       style={{
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        opacity: disabled ? 0.45 : 1,
-                      }}
-                    >
-                      <span
-                        style={{
-                          fontSize: '0.62rem',
-                          fontWeight: 800,
-                          padding: '1px 5px',
-                          borderRadius: 5,
-                          color: actionMeta.color,
-                          background: actionMeta.bg,
-                          border: `1px solid ${actionMeta.border}`,
-                          letterSpacing: '0.02em',
-                        }}
-                      >
-                        {actionMeta.slot}
-                      </span>
-                      <span style={{ fontSize: '0.64rem', color: 'var(--text-muted)', fontWeight: 700 }}>
-                        {ab.tier}
-                      </span>
-                    </div>
-
-                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                      <span
-                        className="font-display"
-                        style={{
-                          fontSize: '0.67rem',
-                          fontWeight: 700,
-                          color: spentSlot
-                            ? 'var(--text-muted)'
-                            : isBurstReady
-                              ? '#FACC15'
-                              : 'var(--gold)',
-                          opacity: disabled ? 0.55 : 1,
-                        }}
-                      >
-                        {spentSlot
-                          ? 'ใช้แล้ว'
-                          : isBurst
-                            ? isBurstReady
-                              ? 'READY'
-                              : `${burstPct}%`
-                            : costMeta.shortText}
-                      </span>
-
-                      {/* ปุ่ม "?" ดูรายละเอียดสกิล (กดได้ตลอดแม้สกิลจะล็อกหรืออยู่นอกเทิร์น) */}
-                      <button
-                        type="button"
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          setInspectedAbility(ab);
-                        }}
-                        title={`ดูรายละเอียดของ ${ab.nameTh}`}
-                        style={{
-                          width: 19,
-                          height: 19,
-                          borderRadius: '50%',
-                          border: '1px solid rgba(242, 198, 121, 0.45)',
-                          background: 'rgba(18, 20, 32, 0.92)',
-                          color: 'var(--gold)',
-                          fontSize: '0.68rem',
-                          fontWeight: 800,
-                          display: 'grid',
-                          placeItems: 'center',
-                          cursor: 'pointer',
-                          padding: 0,
-                          lineHeight: 1,
-                        }}
-                      >
-                        ?
-                      </button>
-                    </div>
-                  </div>
-
-                  {/* แถวกลาง: ไอคอนประเภทสกิล + ชื่อสกิล */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 5,
-                      opacity: disabled ? 0.42 : 1,
-                    }}
-                  >
-                    <span
-                      style={{
-                        width: 21,
-                        height: 21,
-                        borderRadius: 6,
-                        flexShrink: 0,
-                        display: 'grid',
-                        placeItems: 'center',
-                        background: `${accent}24`,
-                        border: `1px solid ${accent}66`,
-                      }}
-                    >
-                      {lockedByTurn || spentSlot ? (
-                        <Lock size={11} color="var(--text-muted)" />
-                      ) : (
-                        <RoleIcon roleKey={roleMeta.key} size={12} color={accent} />
-                      )}
-                    </span>
-                    <span
-                      style={{
-                        fontSize: '0.78rem',
-                        fontWeight: 700,
-                        whiteSpace: 'nowrap',
-                        color: isBurstReady ? '#FFFBEB' : 'var(--text-main)',
-                      }}
-                    >
-                      {ab.nameTh}
-                    </span>
-                  </div>
-
-                  {/* แถวล่าง: แถบ Progress Bar สำหรับ Burst หรือป้ายประเภทสั้นๆ สำหรับสกิลอื่น */}
-                  {isBurst ? (
-                    <div style={{ display: 'grid', gap: 2, marginTop: 1 }}>
-                      <div
-                        style={{
-                          width: '100%',
-                          height: 5,
-                          borderRadius: 999,
-                          background: 'rgba(255, 255, 255, 0.12)',
-                          overflow: 'hidden',
-                        }}
-                      >
-                        <div
-                          style={{
-                            width: `${burstPct}%`,
-                            height: '100%',
-                            borderRadius: 999,
-                            background: isBurstReady
-                              ? 'linear-gradient(90deg, #FACC15, #FFFBEB)'
-                              : `linear-gradient(90deg, ${accent}, #FACC15)`,
-                            boxShadow: isBurstReady ? '0 0 8px #FACC15' : 'none',
-                            transition: 'width 0.3s ease',
-                          }}
-                        />
-                      </div>
-                      <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.62rem', color: isBurstReady ? '#FACC15' : 'var(--text-muted)' }}>
-                        <span>Burst ท่าไม้ตาย</span>
-                        <span className="font-display" style={{ fontWeight: 700 }}>{burstPct}/100%</span>
-                      </div>
-                    </div>
-                  ) : (
-                    <div
-                      style={{
-                        fontSize: '0.64rem',
-                        color: 'var(--text-muted)',
                         display: 'flex',
                         justifyContent: 'space-between',
-                        gap: 6,
-                        opacity: disabled ? 0.48 : 0.9,
+                        alignItems: 'center',
+                        gap: 5,
                       }}
                     >
-                      <span>{roleMeta.label}</span>
-                      <span>
-                        {ab.targeting?.rangeFt > 0
-                          ? `${ab.targeting.rangeFt} ft`
-                          : ab.targeting?.radiusFt > 0
-                            ? `รัศมี ${ab.targeting.radiusFt} ft`
-                            : 'ตัวเอง'}
+                      <div
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          opacity: disabled ? 0.45 : 1,
+                        }}
+                      >
+                        <span
+                          style={{
+                            fontSize: '0.62rem',
+                            fontWeight: 800,
+                            padding: '1px 5px',
+                            borderRadius: 5,
+                            color: actionMeta.color,
+                            background: actionMeta.bg,
+                            border: `1px solid ${actionMeta.border}`,
+                            letterSpacing: '0.02em',
+                          }}
+                        >
+                          {actionMeta.slot}
+                        </span>
+                        <span style={{ fontSize: '0.64rem', color: 'var(--text-muted)', fontWeight: 700 }}>
+                          {ab.tier}
+                        </span>
+                      </div>
+
+                      <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <span
+                          className="font-display"
+                          style={{
+                            fontSize: '0.67rem',
+                            fontWeight: 700,
+                            color: spentSlot
+                              ? 'var(--text-muted)'
+                              : isBurstReady
+                                ? '#FACC15'
+                                : 'var(--gold)',
+                            opacity: disabled ? 0.55 : 1,
+                          }}
+                        >
+                          {spentSlot
+                            ? 'ใช้แล้ว'
+                            : isBurst
+                              ? isBurstReady
+                                ? 'READY'
+                                : `${burstPct}%`
+                              : costMeta.shortText}
+                        </span>
+
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setInspectedAbility(ab);
+                          }}
+                          title={`ดูรายละเอียดของ ${ab.nameTh}`}
+                          style={{
+                            width: 19,
+                            height: 19,
+                            borderRadius: '50%',
+                            border: '1px solid rgba(242, 198, 121, 0.45)',
+                            background: 'rgba(18, 20, 32, 0.92)',
+                            color: 'var(--gold)',
+                            fontSize: '0.68rem',
+                            fontWeight: 800,
+                            display: 'grid',
+                            placeItems: 'center',
+                            cursor: 'pointer',
+                            padding: 0,
+                            lineHeight: 1,
+                          }}
+                        >
+                          ?
+                        </button>
+                      </div>
+                    </div>
+
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 5,
+                        opacity: disabled ? 0.42 : 1,
+                      }}
+                    >
+                      <span
+                        style={{
+                          width: 21,
+                          height: 21,
+                          borderRadius: 6,
+                          flexShrink: 0,
+                          display: 'grid',
+                          placeItems: 'center',
+                          background: `${accent}24`,
+                          border: `1px solid ${accent}66`,
+                        }}
+                      >
+                        {lockedByTurn || spentSlot ? (
+                          <Lock size={11} color="var(--text-muted)" />
+                        ) : (
+                          <RoleIcon roleKey={roleMeta.key} size={12} color={accent} />
+                        )}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: '0.78rem',
+                          fontWeight: 700,
+                          whiteSpace: 'nowrap',
+                          color: isBurstReady ? '#FFFBEB' : 'var(--text-main)',
+                        }}
+                      >
+                        {ab.nameTh}
                       </span>
                     </div>
-                  )}
+
+                    {isBurst ? (
+                      <div style={{ display: 'grid', gap: 2, marginTop: 1 }}>
+                        <div
+                          style={{
+                            width: '100%',
+                            height: 5,
+                            borderRadius: 999,
+                            background: 'rgba(255, 255, 255, 0.12)',
+                            overflow: 'hidden',
+                          }}
+                        >
+                          <div
+                            style={{
+                              width: `${burstPct}%`,
+                              height: '100%',
+                              borderRadius: 999,
+                              background: isBurstReady
+                                ? 'linear-gradient(90deg, #FACC15, #FFFBEB)'
+                                : `linear-gradient(90deg, ${accent}, #FACC15)`,
+                              boxShadow: isBurstReady ? '0 0 8px #FACC15' : 'none',
+                              transition: 'width 0.3s ease',
+                            }}
+                          />
+                        </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.62rem', color: isBurstReady ? '#FACC15' : 'var(--text-muted)' }}>
+                          <span>Burst ท่าไม้ตาย</span>
+                          <span className="font-display" style={{ fontWeight: 700 }}>{burstPct}/100%</span>
+                        </div>
+                      </div>
+                    ) : (
+                      <div
+                        style={{
+                          fontSize: '0.64rem',
+                          color: 'var(--text-muted)',
+                          display: 'flex',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                          opacity: disabled ? 0.48 : 0.9,
+                        }}
+                      >
+                        <span>{roleMeta.label}</span>
+                        <span>
+                          {ab.targeting?.rangeFt > 0
+                            ? `${ab.targeting.rangeFt} ft`
+                            : ab.targeting?.radiusFt > 0
+                              ? `รัศมี ${ab.targeting.radiusFt} ft`
+                              : 'ตัวเอง'}
+                        </span>
+                      </div>
+                    )}
+                  </div>
                 </div>
-              </div>
-            );
-          })}
+              );
+            })}
+          </div>
+
+          {/* ฝั่งขวา: ปุ่ม "จบเทิร์น" ขนาดใหญ่เด่นชัด เต็มความสูงแถบสกิล */}
+          <button
+            type="button"
+            disabled={!canEndTurn}
+            onClick={handleEndTurn}
+            title={
+              !isMyTurn
+                ? `กำลังรอเทิร์นของ ${currentEntry?.name || 'ผู้อื่น'}`
+                : actionUsed
+                  ? 'กดเพื่อส่งต่อเทิร์นให้ผู้เล่นคนถัดไป'
+                  : 'กดเพื่อจบเทิร์นนี้ (ยังเหลือ 1 Action)'
+            }
+            style={{
+              flexShrink: 0,
+              minWidth: 'clamp(96px, 16vw, 138px)',
+              padding: '8px 14px',
+              borderRadius: 13,
+              display: 'flex',
+              flexDirection: 'column',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: 4,
+              fontFamily: 'var(--font-body)',
+              cursor: canEndTurn ? 'pointer' : 'not-allowed',
+              border: canEndTurn
+                ? actionUsed
+                  ? '2px solid #FFFBEB'
+                  : '1.5px solid rgba(242, 198, 121, 0.82)'
+                : '1.5px solid rgba(255, 255, 255, 0.12)',
+              background: canEndTurn
+                ? actionUsed
+                  ? 'linear-gradient(135deg, #FACC15 0%, #F59E0B 55%, #EA580C 100%)'
+                  : 'linear-gradient(135deg, rgba(242, 198, 121, 0.28) 0%, rgba(224, 150, 82, 0.2) 100%)'
+                : 'rgba(14, 16, 26, 0.72)',
+              color: canEndTurn
+                ? actionUsed
+                  ? '#14100A'
+                  : '#FFFBEB'
+                : 'var(--text-muted)',
+              boxShadow: canEndTurn
+                ? actionUsed
+                  ? '0 0 24px rgba(250, 204, 21, 0.55)'
+                  : '0 0 14px rgba(242, 198, 121, 0.2)'
+                : 'none',
+              opacity: canEndTurn ? 1 : 0.52,
+              transition: 'transform 0.12s ease, box-shadow 0.2s ease, filter 0.15s ease',
+            }}
+          >
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.92rem', fontWeight: 800, whiteSpace: 'nowrap' }}>
+              <span>{isMyTurn ? 'จบเทิร์น' : 'รอเทิร์น'}</span>
+              <SkipForward size={17} />
+            </div>
+            <span
+              style={{
+                fontSize: '0.66rem',
+                fontWeight: 700,
+                opacity: canEndTurn ? 0.9 : 0.75,
+                whiteSpace: 'nowrap',
+              }}
+            >
+              {isSelfDead
+                ? 'สิ้นชีพแล้ว'
+                : !isMyTurn
+                  ? currentEntry?.name || 'ยังไม่ถึงคิว'
+                  : actionUsed
+                    ? 'พร้อมส่งเทิร์น'
+                    : 'เหลือ 1 Action'}
+            </span>
+          </button>
         </div>
       </div>
 

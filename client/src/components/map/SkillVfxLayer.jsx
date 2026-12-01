@@ -5,14 +5,17 @@ import { gridToCenterPx } from '@shared/gameRules.js';
 import { getVfxTimeline } from '../../utils/vfxTimeline.js';
 import {
   buildJaggedPoints,
-  createArcaneCircleGroup,
+  createCharacterSigilGroup,
   createOrganicFlowerNode,
   createVfxBuilder,
   easeOutCubic,
   easeOutExpo,
   getGlowSprite,
+  getPetalSprite,
+  getShardSprite,
   getStarSprite,
   rand,
+  resolveSigilVariant,
   rgba,
 } from './vfx/vfxPrimitives.js';
 import { NADIA_VFX_HANDLERS } from './vfx/nadiaVfx.js';
@@ -29,7 +32,7 @@ const VFX_REGISTRY = {
   ...MONSTER_VFX_HANDLERS,
 };
 
-// ==================== ตัวคุมกลาง 1 สกิล (เฟส 3 วงแหวนเวทรวบพลัง -> เฟส 4 ยิงลำแสง/สกิล) ====================
+// ==================== ตัวคุมกลาง 1 สกิล (เฟส 3 วงแหวนเวทเฉพาะตัวชาร์จพลัง -> เฟส 4 ยิงลำแสง/สกิล) ====================
 function SingleVfxEffect({ vfx, tokens, tileSize }) {
   const groupRef = useRef(null);
   const snapshotRef = useRef({ vfx, tokens, tileSize });
@@ -57,6 +60,8 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     const launchDelay = tl.launchMs;
 
     const casterTok = curTokens.find((t) => t.id === data.casterId);
+    const sigilVariant = resolveSigilVariant(style, casterTok?.characterId || '');
+
     const origin = data.origin
       ? gridToCenterPx(data.origin.col, data.origin.row, ts)
       : casterTok
@@ -88,44 +93,67 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     const mainGroup = new Konva.Group({ listening: false, visible: launchDelay === 0 });
     root.add(castGroup, mainGroup);
 
-    // ==================== เฟส 3: สร้างวงแหวนเวท & รวบแสงพลังงานใต้เท้าผู้ร่าย ====================
-    let castCircle = null;
-    let castPulseRing = null;
+    // ==================== เฟส 3: วงแหวนเวทเฉพาะตัว & อนิเมชั่นชาร์จพลังใต้เท้าผู้ร่าย ====================
+    let castSigil = null;
+    let castFocusRing = null;
+    let castReleaseRing = null;
     let castCoreGlow = null;
+    let castChargeOrb = null;
     let castColumn = null;
     const gatherMotes = [];
 
     if (launchDelay > castStart && fxOrigin) {
-      const castRadius = isBurst ? 66 : isCrit ? 52 : 44;
+      const castRadius = isBurst ? 70 : isCrit ? 54 : 46;
       const primaryCastHex = isFumble ? '#94A3B8' : color;
-      const secondaryCastHex = isFumble ? '#EF4444' : isCrit ? '#FACC15' : '#FFFBEB';
+      const secondaryCastHex = isFumble
+        ? '#EF4444'
+        : isCrit
+          ? '#FACC15'
+          : sigilVariant === 'elrando'
+            ? '#38BDF8'
+            : sigilVariant === 'maple'
+              ? '#CFF0FE'
+              : '#F4DDA7';
 
-      castCircle = createArcaneCircleGroup(
+      // 1. วงแหวนเวทเฉพาะตัว (5 เอกลักษณ์ไม่ซ้ำกัน)
+      castSigil = createCharacterSigilGroup(
+        sigilVariant,
         fxOrigin.x,
         fxOrigin.y,
         castRadius,
         primaryCastHex,
-        secondaryCastHex,
-        isBurst ? 8 : 6
+        secondaryCastHex
       );
-      castGroup.add(castCircle.container);
+      castGroup.add(castSigil.container);
 
-      // วงแหวนหดรวบพลังงานเข้าหาศูนย์กลางผู้ร่าย
-      castPulseRing = new Konva.Circle({
+      // 2. วงแหวนหดรวบประจุพลังงานเข้าหาตัวผู้ร่าย
+      castFocusRing = new Konva.Circle({
         x: fxOrigin.x,
         y: fxOrigin.y,
-        radius: castRadius * 1.45,
+        radius: castRadius * 1.65,
         stroke: secondaryCastHex,
-        strokeWidth: isBurst ? 3.5 : 2.4,
-        dash: [8, 6],
+        strokeWidth: isBurst ? 3.6 : 2.5,
+        dash: [9, 6],
         opacity: 0,
         globalCompositeOperation: 'lighter',
       });
-      castGroup.add(castPulseRing);
+      castGroup.add(castFocusRing);
 
-      // เสาพลังงานชาร์จพุ่งขึ้นเบาๆ ใต้ตัวผู้ร่าย
-      const colW = isBurst ? 46 : 26;
-      const colH = isBurst ? 135 : 88;
+      // 3. วงคลื่นระเบิดปลดปล่อยพลังตรงวินาที launchDelay
+      castReleaseRing = new Konva.Circle({
+        x: fxOrigin.x,
+        y: fxOrigin.y,
+        radius: 12,
+        stroke: '#FFFBEB',
+        strokeWidth: isBurst ? 5 : 3.4,
+        opacity: 0,
+        globalCompositeOperation: 'lighter',
+      });
+      castGroup.add(castReleaseRing);
+
+      // 4. เสาแสงชาร์จพลังพุ่งขึ้นรอบผู้ร่าย
+      const colW = isBurst ? 52 : 30;
+      const colH = isBurst ? 155 : 98;
       castColumn = new Konva.Rect({
         x: fxOrigin.x - colW / 2,
         y: fxOrigin.y - colH + 14,
@@ -137,19 +165,20 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         fillLinearGradientColorStops: [
           0,
           rgba(primaryCastHex, 0),
-          0.55,
-          rgba(primaryCastHex, 0.42),
+          0.52,
+          rgba(primaryCastHex, 0.48),
           1,
-          rgba(secondaryCastHex, 0.78),
+          rgba(secondaryCastHex, 0.85),
         ],
         opacity: 0,
         globalCompositeOperation: 'lighter',
       });
       castGroup.add(castColumn);
 
+      // 5. ลูกแก้วแกนพลังงานรวมตัวใจกลางผู้ร่ายก่อนปลดปล่อย
       const coreSprite = getGlowSprite(primaryCastHex);
       if (coreSprite) {
-        const s = isBurst ? 116 : 76;
+        const s = isBurst ? 130 : 84;
         castCoreGlow = new Konva.Image({
           image: coreSprite,
           x: fxOrigin.x,
@@ -164,8 +193,20 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
         castGroup.add(castCoreGlow);
       }
 
-      // ละอองดาวแสงพลังงานหมุนวนถูกดูดเข้าหาตัวผู้ร่ายก่อนปลดปล่อย
-      const moteCount = isBurst ? 16 : isCrit ? 12 : 9;
+      castChargeOrb = new Konva.Circle({
+        x: fxOrigin.x,
+        y: fxOrigin.y,
+        radius: 4,
+        fill: '#FFFFFF',
+        stroke: primaryCastHex,
+        strokeWidth: 3,
+        opacity: 0,
+        globalCompositeOperation: 'lighter',
+      });
+      castGroup.add(castChargeOrb);
+
+      // 6. ละอองพลังงานเฉพาะตัวหมุนวนถูกดูดเข้าหาตัว (นาเดีย=กลีบดอก, เมเปิ้ล=เศษผลึก, อื่นๆ=ดาวแสง)
+      const moteCount = isBurst ? 18 : isCrit ? 14 : 11;
       const rainbowColors = ['#FB7185', '#FACC15', '#34D399', '#38BDF8', '#C084FC'];
       for (let i = 0; i < moteCount; i++) {
         const moteColor = isCrit
@@ -173,24 +214,35 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
           : i % 2 === 0
             ? primaryCastHex
             : secondaryCastHex;
-        const sprite = getStarSprite(moteColor) || getGlowSprite(moteColor);
+
+        let sprite = null;
+        if (sigilVariant === 'nadia') {
+          sprite = getPetalSprite(moteColor, '#FFFBEB');
+        } else if (sigilVariant === 'maple') {
+          sprite = getShardSprite(moteColor, '#FFFFFF');
+        } else {
+          sprite = getStarSprite(moteColor) || getGlowSprite(moteColor);
+        }
         if (!sprite) continue;
+
         const ang = (i / moteCount) * Math.PI * 2 + rand(-0.2, 0.2);
-        const startDist = rand(castRadius * 1.15, castRadius * 1.9);
-        const sz = isBurst ? rand(16, 26) : rand(11, 18);
+        const startDist = rand(castRadius * 1.25, castRadius * 2.05);
+        const sz = isBurst ? rand(17, 27) : rand(12, 20);
+        const w = sigilVariant === 'nadia' ? sz * 1.2 : sz;
+        const h = sigilVariant === 'nadia' ? sz * 0.72 : sz;
         const m = new Konva.Image({
           image: sprite,
           x: fxOrigin.x + Math.cos(ang) * startDist,
           y: fxOrigin.y + Math.sin(ang) * startDist,
-          width: sz,
-          height: sz,
-          offsetX: sz / 2,
-          offsetY: sz / 2,
+          width: w,
+          height: h,
+          offsetX: w / 2,
+          offsetY: h / 2,
           opacity: 0,
           globalCompositeOperation: 'lighter',
         });
         castGroup.add(m);
-        gatherMotes.push({ node: m, ang, startDist });
+        gatherMotes.push({ node: m, ang, startDist, spin: rand(140, 280) });
       }
     }
 
@@ -199,7 +251,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     const handler = VFX_REGISTRY[style] || runFallbackVfx;
     handler(fx, { fxOrigin, fxDest, fxCenter, hitPoints, areaR, ts, color, data });
 
-    // หากทอยได้ Nat 20 เพิ่มประกายดาวสีรุ้งระเบิดซ้อนตอนปล่อยสกิลให้สมศักดิ์ศรีคริติคอล
     if (isCrit) {
       fx.spawnSprites(fxOrigin.x, fxOrigin.y, 18, ['#FB7185', '#FACC15', '#34D399', '#38BDF8', '#C084FC'], {
         kind: 'star',
@@ -215,64 +266,94 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       const t = frame.time;
       const dtSec = Math.min(0.05, (frame.timeDiff || 16) / 1000);
 
-      // เฟส 3: วงแหวนเวท & แสงรวบพลังงานใต้เท้าผู้ร่าย
-      if (launchDelay > castStart && castCircle) {
-        const castEnd = launchDelay + 300;
+      // เฟส 3: วงแหวนเวทเฉพาะตัว + อนิเมชั่นชาร์จพลังงาน -> บีบอัด -> ระเบิดปลดปล่อย
+      if (launchDelay > castStart && castSigil) {
+        const castEnd = launchDelay + 360;
         if (t >= castStart && t <= castEnd) {
           if (!castGroup.visible()) castGroup.visible(true);
           const ct = t - castStart;
           const chargeSpan = Math.max(1, launchDelay - castStart);
           const chargeP = Math.min(1, ct / chargeSpan);
+          const isReleasing = t >= launchDelay;
+          const relP = isReleasing ? Math.min(1, (t - launchDelay) / 360) : 0;
 
-          const sc = 0.2 + easeOutExpo(chargeP) * 0.9;
-          castCircle.container.scale({ x: sc, y: sc });
-          castCircle.outer.rotation((ct / 1000) * (isBurst ? 125 : 95));
-          castCircle.inner.rotation(-(ct / 1000) * (isBurst ? 175 : 135));
-
-          const fadeAlpha =
-            t < launchDelay
-              ? Math.min(1, ct / 90)
-              : Math.max(0, 1 - (t - launchDelay) / 300);
-          castCircle.container.opacity(fadeAlpha * 0.96);
-
-          if (castPulseRing) {
-            const rBase = isBurst ? 66 : isCrit ? 52 : 44;
-            const ringR =
-              t < launchDelay
-                ? rBase * (1.5 - easeOutCubic(chargeP) * 0.85)
-                : rBase * (0.65 + ((t - launchDelay) / 300) * 1.1);
-            castPulseRing.radius(Math.max(4, ringR));
-            castPulseRing.rotation(-(ct / 1000) * 110);
-            if (isCrit) {
-              castPulseRing.stroke(`hsl(${(ct * 0.65) % 360}, 95%, 66%)`);
+          // จังหวะขยาย -> บีบอัดก่อนปล่อย (0.78 -> 1.0) -> ดีดออกตอนปล่อย
+          let sigilScale;
+          if (!isReleasing) {
+            if (chargeP < 0.78) {
+              sigilScale = 0.18 + easeOutExpo(chargeP / 0.78) * 0.92;
+            } else {
+              const squeezeP = (chargeP - 0.78) / 0.22;
+              sigilScale = 1.1 - Math.sin(squeezeP * Math.PI) * 0.16;
             }
-            castPulseRing.opacity(fadeAlpha * 0.85);
+          } else {
+            sigilScale = 1.04 + easeOutExpo(relP) * 0.22;
           }
 
+          castSigil.container.scale({ x: sigilScale, y: sigilScale });
+          castSigil.outer.rotation((ct / 1000) * (isBurst ? 112 : 82));
+          castSigil.inner.rotation(-(ct / 1000) * (isBurst ? 156 : 118));
+          if (castSigil.updateExtras) castSigil.updateExtras(ct);
+
+          const fadeAlpha = !isReleasing
+            ? Math.min(1, ct / 110)
+            : Math.max(0, 1 - relP);
+          castSigil.container.opacity(fadeAlpha * 0.96);
+
+          // วงแหวนหดรวบประจุพลังงาน
+          if (castFocusRing) {
+            const rBase = isBurst ? 70 : isCrit ? 54 : 46;
+            const ringR = !isReleasing
+              ? rBase * (1.65 - easeOutCubic(chargeP) * 1.18)
+              : rBase * 0.47;
+            castFocusRing.radius(Math.max(4, ringR));
+            castFocusRing.rotation(-(ct / 1000) * 125);
+            if (isCrit) {
+              castFocusRing.stroke(`hsl(${(ct * 0.65) % 360}, 95%, 66%)`);
+            }
+            castFocusRing.opacity(!isReleasing ? Math.sin(chargeP * Math.PI) * 0.9 : 0);
+          }
+
+          // วงคลื่นระเบิดปลดปล่อยตรงจังหวะปล่อยลำแสง
+          if (castReleaseRing) {
+            if (isReleasing) {
+              const maxR = isBurst ? 128 : 84;
+              castReleaseRing.radius(14 + easeOutExpo(relP) * maxR);
+              castReleaseRing.opacity(Math.pow(1 - relP, 1.4) * 0.95);
+            } else {
+              castReleaseRing.opacity(0);
+            }
+          }
+
+          // เสาแสงชาร์จพลังเรืองเข้มขึ้นเรื่อยๆ ก่อนปลดปล่อย
           if (castColumn) {
-            const colFade =
-              t < launchDelay
-                ? Math.pow(chargeP, 1.3) * 0.72
-                : fadeAlpha * 0.65;
-            castColumn.opacity(colFade);
+            castColumn.opacity(!isReleasing ? Math.pow(chargeP, 1.25) * 0.78 : (1 - relP) * 0.5);
           }
 
+          // แกนพลังงานใจกลางผู้ร่าย
           if (castCoreGlow) {
-            castCoreGlow.opacity(
-              t < launchDelay
-                ? Math.pow(chargeP, 1.5) * (isBurst ? 0.95 : 0.78)
-                : fadeAlpha * 0.8
-            );
+            const coreScale = !isReleasing ? 0.65 + chargeP * 0.65 : 1.3 + relP * 0.45;
+            castCoreGlow.scale({ x: coreScale, y: coreScale });
+            castCoreGlow.opacity(!isReleasing ? Math.pow(chargeP, 1.35) * (isBurst ? 0.96 : 0.84) : (1 - relP) * 0.85);
           }
 
+          if (castChargeOrb) {
+            const orbR = !isReleasing
+              ? 3 + Math.pow(chargeP, 1.4) * (isBurst ? 16 : 11)
+              : Math.max(1, (isBurst ? 19 : 14) * (1 - relP));
+            castChargeOrb.radius(orbR);
+            castChargeOrb.opacity(!isReleasing ? Math.pow(chargeP, 1.5) * 0.95 : (1 - relP) * 0.8);
+          }
+
+          // ละอองพลังงานหมุนวนถูกดูดเข้าหาจุดศูนย์กลาง
           for (const gm of gatherMotes) {
-            const dist = gm.startDist * (1 - easeOutCubic(chargeP));
+            const dist = gm.startDist * (1 - Math.pow(chargeP, 1.25));
             gm.node.position({
-              x: fxOrigin.x + Math.cos(gm.ang + chargeP * 2.1) * dist,
-              y: fxOrigin.y + Math.sin(gm.ang + chargeP * 2.1) * dist,
+              x: fxOrigin.x + Math.cos(gm.ang + chargeP * 2.6) * dist,
+              y: fxOrigin.y + Math.sin(gm.ang + chargeP * 2.6) * dist,
             });
-            gm.node.rotation((ct / 1000) * 240);
-            gm.node.opacity(t < launchDelay ? Math.sin(chargeP * Math.PI) * 0.95 : 0);
+            gm.node.rotation((ct / 1000) * gm.spin);
+            gm.node.opacity(!isReleasing ? Math.sin(chargeP * Math.PI) * 0.96 : 0);
           }
         } else if (t > castEnd) {
           castGroup.visible(false);
@@ -343,16 +424,17 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
     });
     root.add(bgRect);
 
-    const magic = createArcaneCircleGroup(
+    // ใช้วงแหวนเวทเฉพาะตัวของนาเดีย (พฤกษา) หรือเอลรันโด (เข็มทิศสายฟ้า) กลางพื้นอาณาเขต
+    const magic = createCharacterSigilGroup(
+      isTree ? 'nadia' : 'elrando',
       center.x,
       center.y,
-      Math.min(boxW, boxH) * 0.36,
+      Math.min(boxW, boxH) * 0.38,
       color,
-      isTree ? '#F4DDA7' : '#38BDF8',
-      isTree ? 8 : 6
+      isTree ? '#F4DDA7' : '#38BDF8'
     );
     magic.container.scale({ x: 1, y: 1 });
-    magic.container.opacity(0.72);
+    magic.container.opacity(0.76);
     root.add(magic.container);
 
     const ambientFlowers = [];
@@ -433,6 +515,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
       const sec = t / 1000;
       magic.outer.rotation(sec * (isTree ? 12 : -28));
       magic.inner.rotation(sec * (isTree ? -18 : 40));
+      if (magic.updateExtras) magic.updateExtras(t);
       bgRect.dashOffset(-sec * 18);
 
       if (isTree) {

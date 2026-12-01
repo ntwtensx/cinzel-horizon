@@ -44,6 +44,20 @@ const SIGNATURE_ABILITY_IDS = new Set([
   'monster_strike',
 ]);
 
+function cloneTokenSnapshot(token, includePosition = true) {
+  const snap = {
+    tokenId: token.id,
+    hp: token.hp ?? 0,
+    shield: token.shield ?? 0,
+    statuses: (token.statuses || []).map((s) => ({ ...s })),
+  };
+  if (includePosition) {
+    snap.col = token.col;
+    snap.row = token.row;
+  }
+  return snap;
+}
+
 export function createLogEntry(payload) {
   return {
     id: crypto.randomUUID(),
@@ -291,6 +305,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
 
         const isAlly = candidateToken.role === z.casterRole;
         if (isAlly && z.healAlliesDice) {
+          const preSnap = cloneTokenSnapshot(candidateToken);
           const healRoll = rollFormula(z.healAlliesDice);
           const healed = applyHealToToken(candidateToken, healRoll.total);
           if (healed > 0) {
@@ -313,11 +328,13 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
               center: { col: candidateToken.col, row: candidateToken.row },
               radiusFt: 1,
               casterRoll: { base: healRoll.total, mod: 0, total: healRoll.total, auto: true, outcome: 'auto' },
+              preSnapshots: { casterMove: null, targets: [preSnap] },
               targets: [{ tokenId: candidateToken.id, text: `${z.icon} +${healed} HP`, color: '#6EE7B7', kind: 'heal' }],
             });
           }
         } else if (!isAlly && candidateToken.role !== 'npc') {
           if (z.damageEnemiesDice) {
+            const preSnap = cloneTokenSnapshot(candidateToken);
             const zDmg = rollFormula(z.damageEnemiesDice);
             const dmgRes = applyDamageToToken(candidateToken, zDmg.total);
             logs.push(
@@ -340,6 +357,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
               center: { col: candidateToken.col, row: candidateToken.row },
               path: [{ tokenId: candidateToken.id, col: candidateToken.col, row: candidateToken.row }],
               casterRoll: { base: zDmg.total, mod: 0, total: zDmg.total, auto: true, outcome: 'auto' },
+              preSnapshots: { casterMove: null, targets: [preSnap] },
               targets: [{ tokenId: candidateToken.id, text: `${z.icon} -${dmgRes.finalDamage}`, color: '#FB7185', kind: 'damage' }],
             });
           }
@@ -388,6 +406,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
     if ((candidateToken.hp ?? 0) > 0 && Array.isArray(candidateToken.statuses)) {
       for (const st of candidateToken.statuses) {
         if (!st.dotDice || (candidateToken.hp ?? 0) <= 0) continue;
+        const preSnap = cloneTokenSnapshot(candidateToken);
         const dot = rollFormula(st.dotDice);
         const dmgRes = applyDamageToToken(candidateToken, dot.total);
 
@@ -412,6 +431,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
           center: { col: candidateToken.col, row: candidateToken.row },
           path: [{ tokenId: candidateToken.id, col: candidateToken.col, row: candidateToken.row }],
           casterRoll: { base: dot.total, mod: 0, total: dot.total, auto: true, outcome: 'auto' },
+          preSnapshots: { casterMove: null, targets: [preSnap] },
           targets: [{ tokenId: candidateToken.id, text: `${st.icon} -${dmgRes.finalDamage}`, color: '#FB7185', kind: 'damage' }],
         });
       }
@@ -428,6 +448,17 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
         })
       );
       continue;
+    }
+
+    // ฟื้นฟูพลังงาน +1 ทุกครั้งที่เทิร์นวนมาถึงฮีโร่ (ไม่เกินค่าสูงสุด)
+    let energyRegenText = '';
+    if (candidateToken.role === 'hero') {
+      const maxEn = Math.max(1, Number(candidateToken.maxEnergy || 6));
+      const curEn = Math.max(0, Number(candidateToken.energy ?? 0));
+      if (curEn < maxEn) {
+        candidateToken.energy = Math.min(maxEn, curEn + 1);
+        energyRegenText = ` · ⚡ ฟื้นพลังงาน +1 (${candidateToken.energy}/${maxEn})`;
+      }
     }
 
     const fullSpeed = Number(
@@ -447,7 +478,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
         actorName: candidate.name,
         actorColor: candidate.color,
         title: `⚔️ ถึงเทิร์นของ ${candidate.icon} ${candidate.name}`,
-        detail: `รอบที่ ${combatDoc.round} · ระยะเดิน ${fullSpeed} ft · 1 Action + 1 Reaction`,
+        detail: `รอบที่ ${combatDoc.round} · ระยะเดิน ${fullSpeed} ft · 1 Action + 1 Reaction${energyRegenText}`,
       })
     );
     break;
@@ -598,6 +629,16 @@ export function resolveAbilityCast({
     return {
       error: `ไม่มีเป้าหมายที่ยังมีชีวิตอยู่ในรัศมี ${targeting.radiusFt ?? 1} ft ของสกิลนี้`,
     };
+  }
+
+  // เก็บ Pre-Impact Snapshot ก่อนหักเลือด/ย้ายตำแหน่ง/ใส่สถานะ เพื่อให้ฝั่ง Client หน่วงภาพตรงจังหวะปะทะ
+  const preTargetMap = new Map();
+  for (const t of targets) {
+    // ตำแหน่งของผู้ร่ายแยกคุมผ่าน casterMove เพื่อให้ขยับตอน launchMs ส่วนเป้าหมายขยับ/ตายตอน impactMs
+    preTargetMap.set(t.id, cloneTokenSnapshot(t, t.id !== casterToken.id));
+  }
+  if (!preTargetMap.has(casterToken.id)) {
+    preTargetMap.set(casterToken.id, cloneTokenSnapshot(casterToken, false));
   }
 
   const targetPath = targets.map((t) => ({ tokenId: t.id, col: t.col, row: t.row }));
@@ -932,6 +973,7 @@ export function resolveAbilityCast({
     }
   }
 
+  let spawnedZoneId = '';
   if (spawnsGroundZone && Array.isArray(zones)) {
     const isAncientTree = ability.id === 'wrath_of_the_ancient_tree' || rollSpec.effectType === 'domain';
     const nextZone = {
@@ -959,6 +1001,7 @@ export function resolveAbilityCast({
       }
     }
     zones.push(nextZone);
+    spawnedZoneId = nextZone.id;
     details.push(
       `${nextZone.icon} วางอาณาเขต ${nextZone.name} (${nextZone.remainingTurns} เทิร์น)`
     );
@@ -1019,7 +1062,6 @@ export function resolveAbilityCast({
     targeting.shape !== 'tile' &&
     rollSpec.effectType !== 'negate';
 
-  // กำหนดผลลัพธ์ของเต๋าสำหรับป้าย Success / Failed / Nat 1 / Nat 20 Rainbow
   const rollOutcome = attackRoll
     ? attackRoll.isNat20
       ? 'crit'
@@ -1050,6 +1092,14 @@ export function resolveAbilityCast({
         outcome: 'auto',
       };
 
+  const casterMoved = casterToken.col !== originCol || casterToken.row !== originRow;
+  const preSnapshots = {
+    casterMove: casterMoved
+      ? { tokenId: casterToken.id, col: originCol, row: originRow }
+      : null,
+    targets: Array.from(preTargetMap.values()),
+  };
+
   return {
     ok: true,
     log,
@@ -1067,6 +1117,8 @@ export function resolveAbilityCast({
       dest: { col: casterToken.col, row: casterToken.row },
       center: { col: centerCol, row: centerRow },
       path: targetPath,
+      spawnedZoneId,
+      preSnapshots,
       casterRoll,
       targets: vfxTargets,
     },

@@ -115,7 +115,6 @@ export function useSocketSync() {
     };
 
     const onDiceResult = (result) => {
-      // เสียงทอยเต๋าอิสระ/18 ทักษะ: หมุนทันที -> เล่นเสียง Nat 20/1 ตอนล็อกเลขที่ 560ms
       playSfx('dice');
       if (result?.isNat20) {
         setTimeout(() => playSfx('nat20'), 560);
@@ -131,11 +130,28 @@ export function useSocketSync() {
     };
 
     const onCombatVfx = (vfx) => {
-      useMapStore.getState().addVfx(vfx);
       const tl = getVfxTimeline(vfx);
+      const mapStore = useMapStore.getState();
 
-      // กรณีมีเอฟเฟกต์สกิล ควบคุมเสียงทีละเฟสให้ตรงจังหวะภาพเป๊ะ
-      // (ถ้า style === 'none' จากการทอยเต๋าอิสระ เสียงถูกเล่นผ่าน onDiceResult แล้ว)
+      // หน่วงการลด HP, การตาย และแรงดึง-ผลักบนกระดานไว้จนถึงจังหวะที่เอฟเฟกต์ปะทะเป้าหมายจริง
+      if (tl.hasSkillVfx && tl.impactMs > 0 && (vfx?.preSnapshots || vfx?.spawnedZoneId)) {
+        mapStore.setVfxOverride(vfx.id, {
+          casterMove: vfx.preSnapshots?.casterMove || null,
+          targets: vfx.preSnapshots?.targets || [],
+          hiddenZoneId: vfx.spawnedZoneId || '',
+        });
+
+        setTimeout(() => {
+          useMapStore.getState().releaseVfxLaunch(vfx.id);
+        }, tl.launchMs);
+
+        setTimeout(() => {
+          useMapStore.getState().clearVfxOverride(vfx.id);
+        }, tl.impactMs);
+      }
+
+      mapStore.addVfx(vfx);
+
       if (tl.hasSkillVfx) {
         // เฟส 1: เสียงทอยลูกเต๋า -> เสียงแจ้งผลลัพธ์ตอนล็อกเลข
         if (tl.hasRoll) {

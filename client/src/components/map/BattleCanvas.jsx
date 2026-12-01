@@ -134,7 +134,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
       };
     }
     if (isFumble) {
-      // Nat 1: เทาทั้งผืน + ออร่าสีแดงเข้มชัดเจนรอบขอบ
       return {
         dieFill: '#475569',
         dieStroke: '#94A3B8',
@@ -148,7 +147,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
       };
     }
     if (isSuccess) {
-      // ผ่าน: เขียวทอง
       return {
         dieFill: '#0B2D24',
         dieStroke: '#FACC15',
@@ -162,7 +160,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
       };
     }
     if (isFailed) {
-      // ไม่ผ่าน: เทา-แดง
       return {
         dieFill: '#334155',
         dieStroke: '#EF4444',
@@ -229,7 +226,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
 
       const dt = t - spinMs;
 
-      // 1. แรงดีดลูกเต๋าตอนล็อกเลข (Nat 1 สั่นแรงนิดๆ ให้ดูจังหวะพลาด)
       if (dt < 220) {
         const s = 1.44 - (dt / 220) * 0.34;
         poly.scale({ x: s, y: s });
@@ -244,7 +240,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
         poly.x(0);
       }
 
-      // 2. คลื่นวงระเบิดรอบลูกเต๋า
       if (burst) {
         if (dt < 540) {
           const p = dt / 540;
@@ -255,7 +250,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
         }
       }
 
-      // 3. ป้ายแจ้งเตือนข้างลูกเต๋าเด้งสไลด์ออกด้านขวา
       if (badgeGroup && hasSideBadge) {
         const popP = Math.min(1, dt / 240);
         const overshoot = popP < 0.72 ? (popP / 0.72) * 1.12 : 1.12 - ((popP - 0.72) / 0.28) * 0.12;
@@ -264,9 +258,7 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
         badgeGroup.x(20 + Math.min(1, popP) * 11);
       }
 
-      // 4. เอฟเฟกต์สีพิเศษตามผลลัพธ์
       if (isCrit) {
-        // สีรุ้งไล่เฉด 60fps ทั้งขอบเต๋า, ออร่า, วงระเบิด, ป้ายข้อความ และดาวประกาย
         const hue = (dt * 0.42) % 360;
         const hue2 = (hue + 95) % 360;
         const hue3 = (hue + 210) % 360;
@@ -305,7 +297,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
           starsGroup.scale({ x: sc, y: sc });
         }
       } else if (isFumble) {
-        // Nat 1: หน้าเต๋าเทาทั้งผืน ล้อมด้วยออร่าสีแดงกระเพื่อมเข้มชัดเจน
         const pulse = 0.68 + Math.sin(dt * 0.022) * 0.3;
         if (auraOuter) {
           auraOuter.opacity(pulse);
@@ -316,19 +307,16 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
           auraInner.opacity(0.5 + Math.sin(dt * 0.028) * 0.25);
         }
       } else if (isSuccess) {
-        // Success: ออร่าเขียวทองสว่างนุ่ม
         if (auraOuter) {
           auraOuter.opacity(0.72);
           auraOuter.rotation((dt / 1000) * 55);
         }
       } else if (isFailed) {
-        // Failed: ขอบแดงจางๆ
         if (auraOuter) {
           auraOuter.opacity(0.45);
         }
       }
 
-      // 5. ค้างให้อ่านผลชัดเจนแล้วค่อยลอยจางหาย
       const holdMs = isCrit || isFumble ? 1020 : 840;
       const fadeMs = 460;
       if (dt > holdMs) {
@@ -352,7 +340,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
 
   return (
     <Group ref={rootRef} x={x} y={y} listening={false}>
-      {/* ออร่าวงนอก (Nat 1 แดงเข้มชัดเจน / Nat 20 สีรุ้ง / Success เขียวทอง) */}
       <Circle
         ref={auraInnerRef}
         radius={25}
@@ -378,7 +365,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
         globalCompositeOperation="lighter"
       />
 
-      {/* ดาวประกายสีรุ้งรอบลูกเต๋าสำหรับ Nat 20 */}
       {isCrit && (
         <Group ref={rainbowStarsRef} opacity={0} scaleX={0.5} scaleY={0.5}>
           {['#FB7185', '#FACC15', '#34D399', '#38BDF8', '#C084FC', '#F472B6'].map((hex, i) => {
@@ -401,7 +387,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
         </Group>
       )}
 
-      {/* วงระเบิดขยายตอนล็อกเลข */}
       <Circle
         ref={burstRef}
         radius={16}
@@ -412,7 +397,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
         shadowBlur={26}
       />
 
-      {/* ตัวลูกเต๋า D20 ทรงหกเหลี่ยม */}
       <RegularPolygon
         ref={polyRef}
         sides={6}
@@ -440,7 +424,6 @@ function OverheadDiceVfx({ x, y, roll, color, outcome, spinMs = 560 }) {
         fillAfterStrokeEnabled
       />
 
-      {/* ป้ายผลลัพธ์ขนาดกะทัดรัดเด้งด้านข้างลูกเต๋า */}
       {hasSideBadge && (
         <Group ref={badgeGroupRef} x={20} y={-13} opacity={0} scaleX={0.2} scaleY={0.2}>
           <Rect
@@ -577,6 +560,7 @@ export default function BattleCanvas({ stageRef }) {
   const dragPreviews = useMapStore((s) => s.dragPreviews);
   const pings = useMapStore((s) => s.pings);
   const vfxList = useMapStore((s) => s.vfxList);
+  const vfxOverrides = useMapStore((s) => s.vfxOverrides);
   const positionSyncNonce = useMapStore((s) => s.positionSyncNonce);
   const commitTokenMove = useMapStore((s) => s.commitTokenMove);
 
@@ -619,6 +603,52 @@ export default function BattleCanvas({ stageRef }) {
   const boardW = cols * tileSize;
   const boardH = rows * tileSize;
 
+  // ผสาน Pre-Impact Snapshot เพื่อให้มอนสเตอร์/เป้าหมายคงสภาพเดิมจนกว่าเอฟเฟกต์จะปะทะจริง
+  const displayTokens = useMemo(() => {
+    const entries = Object.values(vfxOverrides || {});
+    if (entries.length === 0) return tokens;
+
+    const patchByToken = {};
+    for (const entry of entries) {
+      if (entry?.casterMove?.tokenId) {
+        const cid = entry.casterMove.tokenId;
+        if (!patchByToken[cid]) patchByToken[cid] = {};
+        if (patchByToken[cid].col === undefined) {
+          patchByToken[cid].col = entry.casterMove.col;
+          patchByToken[cid].row = entry.casterMove.row;
+        }
+      }
+      for (const snap of entry?.targets || []) {
+        if (!snap?.tokenId) continue;
+        if (!patchByToken[snap.tokenId]) patchByToken[snap.tokenId] = {};
+        const dst = patchByToken[snap.tokenId];
+        if (dst.hp === undefined && snap.hp !== undefined) dst.hp = snap.hp;
+        if (dst.shield === undefined && snap.shield !== undefined) dst.shield = snap.shield;
+        if (dst.statuses === undefined && snap.statuses !== undefined) dst.statuses = snap.statuses;
+        if (dst.col === undefined && snap.col !== undefined) {
+          dst.col = snap.col;
+          dst.row = snap.row;
+        }
+      }
+    }
+
+    return tokens.map((tok) => {
+      const patch = patchByToken[tok.id];
+      return patch ? { ...tok, ...patch } : tok;
+    });
+  }, [tokens, vfxOverrides]);
+
+  // ซ่อนอาณาเขตที่เพิ่งเสกไว้จนถึงจังหวะปล่อยสกิล (launchMs)
+  const displayZones = useMemo(() => {
+    const hiddenIds = new Set(
+      Object.values(vfxOverrides || {})
+        .map((e) => e?.hiddenZoneId)
+        .filter(Boolean)
+    );
+    if (hiddenIds.size === 0) return zones;
+    return zones.filter((z) => !hiddenIds.has(z.id));
+  }, [zones, vfxOverrides]);
+
   useEffect(() => {
     const updateSize = () => {
       const vv = window.visualViewport;
@@ -649,7 +679,7 @@ export default function BattleCanvas({ stageRef }) {
     });
   }, [stageRef, boardW, boardH]);
 
-  // Impact Juice: หรี่ฉากช่วงสร้างวงเวท/ท่าใหญ่ + สั่นหน้าจอ + แฟลชวาบตรงจังหวะปะทะจาก vfxTimeline
+  // Impact Juice: หรี่ฉากช่วงสร้างวงเวท + สั่นหน้าจอ + แฟลชวาบตรงจังหวะปะทะ
   useEffect(() => {
     const latest = vfxList[vfxList.length - 1];
     if (!latest || latest.id === lastProcessedVfxIdRef.current) return;
@@ -675,12 +705,11 @@ export default function BattleCanvas({ stageRef }) {
     let shakeAnim = null;
     let dimAnim = null;
 
-    // หรี่ฉากหลังเริ่มพร้อมจังหวะสร้างวงเวทชาร์จสำหรับ Burst / Crit / ฟ้าผ่าใหญ่
     const shouldDim = isBurst || isCrit || tl.style === 'wrath_of_lightning';
     const dimTimer = setTimeout(() => {
       if (!shouldDim || !dimNode) return;
       const dimLayer = dimNode.getLayer();
-      const dimDur = isBurst ? 2250 : 1200;
+      const dimDur = isBurst ? 2500 : 1350;
       const peakOpacity = isBurst ? 0.56 : 0.34;
 
       dimAnim = new Konva.Animation((frame) => {
@@ -701,7 +730,6 @@ export default function BattleCanvas({ stageRef }) {
       dimAnim.start();
     }, tl.castStartMs);
 
-    // สั่นกระดานและแฟลชวาบตรงจังหวะลำแสง/สกิลปะทะเป้า
     const impactTimer = setTimeout(() => {
       if (shakePower <= 0 || layers.length === 0) return;
 
@@ -1325,7 +1353,7 @@ export default function BattleCanvas({ stageRef }) {
 
         <AmbientBoardLayer boardW={boardW} boardH={boardH} />
 
-        <AnimatedGroundZones zones={zones} cols={cols} rows={rows} tileSize={tileSize} />
+        <AnimatedGroundZones zones={displayZones} cols={cols} rows={rows} tileSize={tileSize} />
 
         {targetingVisual && (
           <Group>
@@ -1480,9 +1508,9 @@ export default function BattleCanvas({ stageRef }) {
         )}
       </Layer>
 
-      {/* เลเยอร์ 2: โทเคนทั้งหมดบนกระดาน (พร้อมออร่าสถานะ & Hit-Recoil) */}
+      {/* เลเยอร์ 2: โทเคนทั้งหมดบนกระดาน (ใช้ displayTokens เพื่อหน่วงความตาย/HP ให้ตรงจังหวะปะทะ) */}
       <Layer ref={tokenLayerRef}>
-        {tokens.map((token) => (
+        {displayTokens.map((token) => (
           <TokenNode
             key={token.id}
             token={token}
@@ -1562,15 +1590,17 @@ export default function BattleCanvas({ stageRef }) {
           <PingRipple key={ping.id} ping={ping} />
         ))}
 
-        <SkillVfxLayer vfxList={vfxList} tokens={tokens} tileSize={tileSize} />
+        <SkillVfxLayer vfxList={vfxList} tokens={displayTokens} tileSize={tileSize} />
 
-        {/* เฟส 1: ลูกเต๋าเหนือหัว (แสดงเฉพาะท่าที่มีการทอยเต๋าจริง) */}
+        {/* เฟส 1: ลูกเต๋าเหนือหัว (ยึดช่องเริ่มต้น vfx.origin เพื่อให้ลอยถูกจุดแม้ผู้ร่ายพุ่ง/วาร์ป) */}
         {vfxList.map((vfx) => {
           const tl = getVfxTimeline(vfx);
           if (!vfx.casterId || !tl.hasRoll) return null;
-          const caster = tokens.find((tok) => tok.id === vfx.casterId);
-          if (!caster) return null;
-          const pos = gridToCenterPx(caster.col, caster.row, tileSize);
+          const caster = displayTokens.find((tok) => tok.id === vfx.casterId);
+          if (!caster && !vfx.origin) return null;
+          const pos = vfx.origin
+            ? gridToCenterPx(vfx.origin.col, vfx.origin.row, tileSize)
+            : gridToCenterPx(caster.col, caster.row, tileSize);
           return (
             <OverheadDiceVfx
               key={`dice-${vfx.id}`}
