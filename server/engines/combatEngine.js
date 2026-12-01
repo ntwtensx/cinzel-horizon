@@ -12,6 +12,38 @@ import {
 } from '../../shared/gameRules.js';
 import { rollD20, rollFormula } from './diceEngine.js';
 
+// รายชื่อสกิลทั้ง 23 ท่าที่มี VFX และ SFX ออกแบบเฉพาะแยกกัน 1 ต่อ 1
+const SIGNATURE_ABILITY_IDS = new Set([
+  // เดเมียน
+  'vicious_chord',
+  'symphony_of_healing',
+  'ballad_of_valor',
+  'melody_of_mesmerism',
+  'epic_tale_of_resilience',
+  'grand_finale',
+  // นาเดีย
+  'thorn_whip',
+  'natures_wrath',
+  'vine_ensnarement',
+  'sylvan_shield',
+  'blossom_of_benevolence',
+  'wrath_of_the_ancient_tree',
+  // เมเปิ้ล
+  'razor_dash',
+  'vanish_strike',
+  'shadow_evasion',
+  'blink_step',
+  'phantom_eclipse',
+  // เอลรันโด
+  'luminous_bolt',
+  'forked_lightning',
+  'lightning_shackles',
+  'wrath_of_lightning',
+  'cataclysmic_horizon',
+  // มอนสเตอร์
+  'monster_strike',
+]);
+
 export function createLogEntry(payload) {
   return {
     id: crypto.randomUUID(),
@@ -32,86 +64,28 @@ export function appendLogs(combatDoc, newEntries) {
   combatDoc.logs = [...(combatDoc.logs || []), ...entries].slice(-40);
 }
 
-// จับคู่สไตล์ VFX เฉพาะตัว (สายฟ้า / ดอกไม้บาน / เถาวัลย์ / โน้ตดนตรี / คมมีด / วาร์ป) และเสียง SFX
+// จับคู่สไตล์ VFX & SFX เฉพาะรายสกิล (รองรับท่าคัสตอมเพิ่มเติมในอนาคตด้วย)
 function resolveAbilityPresentation(ability) {
   const id = ability?.id || '';
+  if (SIGNATURE_ABILITY_IDS.has(id)) {
+    return { style: id, sfx: id };
+  }
+
   const shape = ability?.targeting?.shape || 'single';
   const effType = ability?.roll?.effectType || '';
   const cat = ability?.category || 'skill';
 
-  // นาเดีย (ดอกไม้ & พฤกษา)
-  if (id === 'blossom_of_benevolence' || ability?.flags?.environmentalVfx === 'bloom') {
-    return { style: 'bloom', sfx: 'heal' };
+  if (cat === 'burst') return { style: 'grand_finale', sfx: 'burst' };
+  if (effType === 'heal' || effType === 'heal_and_push') {
+    return { style: 'blossom_of_benevolence', sfx: 'heal' };
   }
-  if (id === 'sylvan_shield') {
-    return { style: 'bloom', sfx: 'shield' };
+  if (effType === 'shield') return { style: 'sylvan_shield', sfx: 'shield' };
+  if (shape === 'chain') return { style: 'forked_lightning', sfx: 'lightning' };
+  if (shape === 'tile') return { style: 'blink_step', sfx: 'warp' };
+  if (shape === 'self_aura' || shape === 'circle') {
+    return { style: 'ballad_of_valor', sfx: 'magic' };
   }
-  if (id === 'vine_ensnarement') {
-    return { style: 'vines', sfx: 'whip' };
-  }
-  if (id === 'thorn_whip') {
-    return { style: 'whip', sfx: 'whip' };
-  }
-  if (id === 'natures_wrath') {
-    return { style: 'nature_beam', sfx: 'magic' };
-  }
-  if (id === 'wrath_of_the_ancient_tree') {
-    return { style: 'nature_burst', sfx: 'burst' };
-  }
-
-  // เอลรันโด (สายฟ้า & พายุอัสนี)
-  if (id === 'forked_lightning' || shape === 'chain') {
-    return { style: 'chain_lightning', sfx: 'lightning' };
-  }
-  if (id === 'cataclysmic_horizon') {
-    return { style: 'storm_burst', sfx: 'burst' };
-  }
-  if (
-    id === 'luminous_bolt' ||
-    id === 'lightning_shackles' ||
-    id === 'wrath_of_lightning'
-  ) {
-    return { style: 'lightning', sfx: 'lightning' };
-  }
-
-  // เดเมียน (โน้ตดนตรี & คลื่นเสียง)
-  if (id === 'vicious_chord') {
-    return { style: 'music_beam', sfx: 'magic' };
-  }
-  if (id === 'grand_finale') {
-    return { style: 'music_burst', sfx: 'burst' };
-  }
-  if (
-    id === 'symphony_of_healing' ||
-    id === 'ballad_of_valor' ||
-    id === 'melody_of_mesmerism' ||
-    id === 'epic_tale_of_resilience'
-  ) {
-    return {
-      style: 'music_aura',
-      sfx: effType === 'heal' ? 'heal' : effType === 'shield' ? 'shield' : 'magic',
-    };
-  }
-
-  // เมเปิ้ล & มอนสเตอร์ (คมมีด / กรงเล็บ / วาร์ป)
-  if (id === 'blink_step' || id === 'shadow_evasion' || ability?.flags?.movement === 'teleport') {
-    return { style: 'teleport', sfx: 'warp' };
-  }
-  if (id === 'phantom_eclipse') {
-    return { style: 'shadow_burst', sfx: 'burst' };
-  }
-  if (id === 'monster_strike') {
-    return { style: 'claw', sfx: 'slash' };
-  }
-  if (id === 'razor_dash' || id === 'vanish_strike') {
-    return { style: 'slash', sfx: 'slash' };
-  }
-
-  if (cat === 'burst') return { style: 'nature_burst', sfx: 'burst' };
-  if (effType === 'heal' || effType === 'heal_and_push') return { style: 'bloom', sfx: 'heal' };
-  if (effType === 'shield') return { style: 'music_aura', sfx: 'shield' };
-  if (shape === 'self_aura' || shape === 'circle') return { style: 'music_aura', sfx: 'magic' };
-  return { style: 'nature_beam', sfx: 'magic' };
+  return { style: 'natures_wrath', sfx: 'magic' };
 }
 
 export function createPendingInitiativeOrder(tokens = []) {
@@ -329,8 +303,8 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
               id: crypto.randomUUID(),
               casterId: candidateToken.id,
               color: z.color,
-              style: 'bloom',
-              sfx: 'heal',
+              style: 'blossom_of_benevolence',
+              sfx: 'blossom_of_benevolence',
               center: { col: candidateToken.col, row: candidateToken.row },
               radiusFt: 1,
               casterRoll: { base: healRoll.total, mod: 0, total: healRoll.total, auto: true },
@@ -355,8 +329,8 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
               id: crypto.randomUUID(),
               casterId: candidateToken.id,
               color: z.color,
-              style: 'lightning',
-              sfx: 'lightning',
+              style: 'wrath_of_lightning',
+              sfx: 'wrath_of_lightning',
               origin: { col: z.col, row: Math.max(0, z.row - 2) },
               center: { col: candidateToken.col, row: candidateToken.row },
               path: [{ tokenId: candidateToken.id, col: candidateToken.col, row: candidateToken.row }],
@@ -385,8 +359,8 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
               id: crypto.randomUUID(),
               casterId: candidateToken.id,
               color: '#A4D0C1',
-              style: 'vines',
-              sfx: 'whip',
+              style: 'vine_ensnarement',
+              sfx: 'vine_ensnarement',
               center: { col: candidateToken.col, row: candidateToken.row },
               path: [{ tokenId: candidateToken.id, col: candidateToken.col, row: candidateToken.row }],
               radiusFt: 0,
@@ -405,7 +379,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
       }
     }
 
-    // ดาเมจต่อเนื่องต้นเทิร์น (DoT) พร้อม VFX สายฟ้าฟาดจากฟ้า
+    // ดาเมจต่อเนื่องต้นเทิร์น (DoT เช่น อัสนีจองจำช็อต 1D4)
     if ((candidateToken.hp ?? 0) > 0 && Array.isArray(candidateToken.statuses)) {
       for (const st of candidateToken.statuses) {
         if (!st.dotDice || (candidateToken.hp ?? 0) <= 0) continue;
@@ -427,9 +401,9 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
           id: crypto.randomUUID(),
           casterId: candidateToken.id,
           color: st.color || '#FFD758',
-          style: 'lightning',
-          sfx: 'lightning',
-          origin: { col: candidateToken.col, row: Math.max(0, candidateToken.row - 2) },
+          style: 'lightning_shackles',
+          sfx: 'lightning_shackles',
+          origin: { col: candidateToken.col, row: candidateToken.row },
           center: { col: candidateToken.col, row: candidateToken.row },
           path: [{ tokenId: candidateToken.id, col: candidateToken.col, row: candidateToken.row }],
           casterRoll: { base: dot.total, mod: 0, total: dot.total, auto: true },
@@ -1031,6 +1005,7 @@ export function resolveAbilityCast({
       color: ability.vfxColor || casterToken.color || '#F2C679',
       style: presentation.style,
       sfx: allMissed ? 'miss' : presentation.sfx,
+      missed: allMissed,
       shape: targeting.shape,
       radiusFt: targeting.radiusFt ?? 1,
       origin: { col: originCol, row: originRow },
