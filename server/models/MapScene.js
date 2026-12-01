@@ -8,6 +8,7 @@ const activeStatusSchema = new mongoose.Schema(
     icon: { type: String, default: '✦' },
     color: { type: String, default: '#A78BFA' },
     remainingTurns: { type: Number, default: 1 },
+    skipFirstEndTick: { type: Boolean, default: false },
     sourceTokenId: { type: String, default: '' },
     untilCasterNextTurn: { type: Boolean, default: false },
     dc: { type: Number, default: 12 },

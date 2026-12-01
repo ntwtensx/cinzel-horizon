@@ -51,7 +51,6 @@ function resolveBlueprintForToken(token) {
   return null;
 }
 
-// ตรวจหาฮีโร่ที่มีสิทธิ์และทรัพยากรพร้อมกดสวนกลับ Reaction แล้วส่งป๊อปอัปแจ้งเตือน
 function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, targetToken = null }) {
   if (!combat || combat.phase !== 'active' || !actorToken || actorToken.role !== 'monster') {
     return;
@@ -73,7 +72,6 @@ function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, t
     for (const ab of bp.abilities || []) {
       if (ab.category !== 'reaction') continue;
 
-      // ตรวจต้นทุนพลังงานหรือโควต้าคงเหลือ
       const cost = ab.cost || { type: 'free', amount: 0 };
       if (cost.type === 'energy' && (token.energy ?? 0) < cost.amount) continue;
       if (cost.type === 'per_combat' || cost.type === 'short_rest') {
@@ -81,7 +79,6 @@ function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, t
         if (left <= 0) continue;
       }
 
-      // เช็กเงื่อนไขจังหวะกระตุ้นและระยะของแต่ละท่า
       const trig = ab.flags?.trigger || 'ANYTIME';
       if (trigger === 'ON_ENEMY_TURN' && trig === 'ON_MELEE_TARGETED') continue;
       if (
@@ -248,7 +245,6 @@ async function finalizeInitiativePhase(io, roomCode) {
 
   io.to(roomCode).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
 
-  // หากมอนสเตอร์ได้เปิดเทิร์นแรก แจ้งเตือน Reaction ทันที
   if (first?.role === 'monster' && map) {
     const firstToken = map.tokens.find((t) => t.id === first.tokenId);
     emitReactionPrompts(io, roomCode, combat, map, {
@@ -666,6 +662,7 @@ export function registerCombatSocket(io, socket) {
           cols: map.cols || BOARD_CONFIG.DEFAULT_COLS,
           rows: map.rows || BOARD_CONFIG.DEFAULT_ROWS,
           zones: map.zones,
+          activeTurnTokenId: currentEntry?.tokenId || '',
         });
 
         if (result.error) {
@@ -694,7 +691,6 @@ export function registerCombatSocket(io, socket) {
           io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, result.vfx);
         }
 
-        // เมื่อมอนสเตอร์ออกแอ็กชันโจมตี ส่งป๊อปอัปสวนกลับ Reaction ให้ฮีโร่ที่ยังพร้อม
         if (casterToken.role === 'monster') {
           const targetToken = map.tokens.find((t) => t.id === targetTokenId) || null;
           emitReactionPrompts(io, code, combat, map, {
@@ -860,7 +856,13 @@ export function registerCombatSocket(io, socket) {
         }
 
         if (addStatusId) {
-          addStatusToToken(token, { id: addStatusId, durationTurns: 2 });
+          const isTokenOwnTurn =
+            combat.phase === 'active' && combat.order?.[combat.turnIndex]?.tokenId === token.id;
+          addStatusToToken(token, {
+            id: addStatusId,
+            durationTurns: 2,
+            skipFirstEndTick: isTokenOwnTurn,
+          });
           notes.push(`ติดสถานะ ${addStatusId}`);
         }
 

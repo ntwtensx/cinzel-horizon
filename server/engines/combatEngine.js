@@ -175,6 +175,7 @@ export function addStatusToToken(token, statusPayload) {
     icon: meta.icon,
     color: meta.color,
     remainingTurns: turns,
+    skipFirstEndTick: Boolean(statusPayload.skipFirstEndTick),
     sourceTokenId: statusPayload.sourceTokenId || '',
     untilCasterNextTurn: Boolean(statusPayload.untilCasterNextTurn),
     dc: statusPayload.dc ?? 12,
@@ -217,6 +218,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
     return { activeEntry: null, logs, vfxEvents };
   }
 
+  // 1. จบเทิร์นของคนก่อนหน้า: ลดระยะเวลาสถานะทั่วไป (ข้าม 1 ครั้งหากเพิ่งได้รับในเทิร์นนี้เอง)
   const finishingEntry = combatDoc.order[combatDoc.turnIndex];
   if (finishingEntry) {
     const finishingToken = tokens.find((t) => t.id === finishingEntry.tokenId);
@@ -224,6 +226,10 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
       const expiredNames = [];
       finishingToken.statuses = finishingToken.statuses.filter((st) => {
         if (st.untilCasterNextTurn) return true;
+        if (st.skipFirstEndTick) {
+          st.skipFirstEndTick = false;
+          return true;
+        }
         st.remainingTurns = (st.remainingTurns ?? 1) - 1;
         if (st.remainingTurns <= 0) {
           expiredNames.push(`${st.icon || '✦'} ${st.label}`);
@@ -464,6 +470,7 @@ export function resolveAbilityCast({
   cols = BOARD_CONFIG.DEFAULT_COLS,
   rows = BOARD_CONFIG.DEFAULT_ROWS,
   zones = [],
+  activeTurnTokenId = '',
 }) {
   const targeting = ability.targeting || { shape: 'single', affects: 'enemies' };
   const primaryTarget = allTokens.find((t) => t.id === targetTokenId) || null;
@@ -702,6 +709,7 @@ export function resolveAbilityCast({
     if (targeting.shape === 'tile' || rollSpec.effectType === 'negate') continue;
 
     const isEnemy = target.role !== casterToken.role;
+    const isTargetOwnTurn = Boolean(activeTurnTokenId && target.id === activeTurnTokenId);
     const targetMods = targetModifiersMap[target.id] || {
       STR: 1,
       DEX: Number(target.dexMod || 0),
@@ -762,7 +770,12 @@ export function resolveAbilityCast({
         target.statuses = target.statuses.filter((s) => s.id !== detonateKey);
         details.push(`⚡ ระเบิดประจุ +${bonus.total}`);
         if (ability.flags?.stunOnConductive && !isHalfDamage) {
-          addStatusToToken(target, { id: 'stunned', durationTurns: 1, sourceTokenId: casterToken.id });
+          addStatusToToken(target, {
+            id: 'stunned',
+            durationTurns: 1,
+            sourceTokenId: casterToken.id,
+            skipFirstEndTick: isTargetOwnTurn,
+          });
         }
       }
 
@@ -819,6 +832,7 @@ export function resolveAbilityCast({
             id: 'ensnared',
             durationTurns: 1,
             sourceTokenId: casterToken.id,
+            skipFirstEndTick: isTargetOwnTurn,
             dc: attackRoll?.total || 14,
             escapeStat: 'STR',
           });
@@ -889,6 +903,7 @@ export function resolveAbilityCast({
         ...ability.statusApplied,
         sourceTokenId: casterToken.id,
         untilCasterNextTurn: ability.duration?.type === 'until_caster_next_turn',
+        skipFirstEndTick: isTargetOwnTurn,
         dc: attackRoll?.total || 13,
         escapeStat: rollSpec.escapeStat || '',
       });
@@ -901,10 +916,20 @@ export function resolveAbilityCast({
     }
 
     if (ability.flags?.grantAvs && !isEnemy) {
-      addStatusToToken(target, { id: 'valor_avs', durationTurns: 1, sourceTokenId: casterToken.id });
+      addStatusToToken(target, {
+        id: 'valor_avs',
+        durationTurns: 1,
+        sourceTokenId: casterToken.id,
+        skipFirstEndTick: isTargetOwnTurn,
+      });
     }
     if (ability.flags?.applyConductive && isEnemy && (target.hp ?? 0) > 0) {
-      addStatusToToken(target, { id: 'conductive', durationTurns: 2, sourceTokenId: casterToken.id });
+      addStatusToToken(target, {
+        id: 'conductive',
+        durationTurns: 2,
+        sourceTokenId: casterToken.id,
+        skipFirstEndTick: isTargetOwnTurn,
+      });
     }
   }
 
@@ -915,7 +940,7 @@ export function resolveAbilityCast({
       abilityId: ability.id,
       name: ability.nameTh,
       icon: isAncientTree ? '🌳' : '🌩️',
-      color: ability.vfxColor || (isAncientTree ? '#A4D0C1' : '#FFD758'),
+      color: ability.vfxColor || (isAncientTree ? '#C084FC' : '#FFD758'),
       col: centerCol,
       row: centerRow,
       radiusFt: targeting.radiusFt ?? 2,
@@ -940,8 +965,15 @@ export function resolveAbilityCast({
     );
   }
 
+  const isCasterOwnTurn = Boolean(activeTurnTokenId && casterToken.id === activeTurnTokenId);
+
   if (ability.flags?.channeling) {
-    addStatusToToken(casterToken, { id: 'channeling', durationTurns: 1, sourceTokenId: casterToken.id });
+    addStatusToToken(casterToken, {
+      id: 'channeling',
+      durationTurns: 1,
+      sourceTokenId: casterToken.id,
+      skipFirstEndTick: isCasterOwnTurn,
+    });
   } else if (ability.category !== 'reaction') {
     const hadChannel = (casterToken.statuses || []).some((s) => s.id === 'channeling');
     if (hadChannel) {
@@ -950,8 +982,19 @@ export function resolveAbilityCast({
   }
 
   if (ability.flags?.stealth || ability.flags?.stealthAfterCast) {
-    addStatusToToken(casterToken, { id: 'stealth', durationTurns: 1, sourceTokenId: casterToken.id });
-    details.push('🌑 เข้าสู่สถานะเร้นเงา');
+    addStatusToToken(casterToken, {
+      id: 'stealth',
+      durationTurns: 1,
+      sourceTokenId: casterToken.id,
+      skipFirstEndTick: isCasterOwnTurn,
+    });
+    details.push('🌑 เข้าสู่สถานะเร้นเงา (1 รอบเต็ม)');
+  } else if (ability.category !== 'reaction' && rollSpec.effectType === 'damage') {
+    const hadStealth = (casterToken.statuses || []).some((s) => s.id === 'stealth');
+    if (hadStealth) {
+      casterToken.statuses = casterToken.statuses.filter((s) => s.id !== 'stealth');
+      details.push('👁️ เผยตัวจากสถานะเร้นเงา');
+    }
   }
 
   if (cost.type !== 'burst' && casterToken.role === 'hero' && anyHit) {
