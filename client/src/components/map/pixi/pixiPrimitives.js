@@ -393,9 +393,9 @@ export function createPixiVfxBuilder(rootContainer) {
       return duration;
     },
 
-    addChild(node) {
-      rootContainer.addChild(node);
-      return node;
+    addChild(...nodes) {
+      if (nodes.length > 0) rootContainer.addChild(...nodes);
+      return nodes[0];
     },
 
     addUpdater(fn) {
