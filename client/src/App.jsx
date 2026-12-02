@@ -41,6 +41,7 @@ import {
   unlockAudio,
 } from './utils/sfxEngine.js';
 import BattleCanvas from './components/map/BattleCanvas.jsx';
+import PixiVfxOverlay from './components/map/PixiVfxOverlay.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
 import CharacterAvatar from './components/character/CharacterAvatar.jsx';
@@ -125,7 +126,6 @@ export default function App() {
   const combatOrder = useCombatStore((s) => s.order);
   const combatTurnIndex = useCombatStore((s) => s.turnIndex);
 
-  // ผสาน Pre-Impact Snapshot เพื่อให้การ์ดโทเคนที่เลือกไม่สปอยล์ HP/ความตายก่อนลำแสงปะทะ
   const tokens = useMemo(
     () => applyVfxOverrides(rawTokens, vfxOverrides),
     [rawTokens, vfxOverrides]
@@ -310,6 +310,9 @@ export default function App() {
     <div className="canvas-shell">
       <BattleCanvas stageRef={stageRef} />
 
+      {/* แผ่น PixiJS WebGL VFX Overlay ซิงค์กล้อง 1:1 กับ Konva */}
+      <PixiVfxOverlay stageRef={stageRef} />
+
       <div className="tabletop-vignette" />
 
       <BurstCutInOverlay />
@@ -454,7 +457,6 @@ export default function App() {
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                {/* ปุ่มและแผงปรับระดับเสียง SFX 0-100% */}
                 <div ref={audioMenuRef} style={{ position: 'relative' }}>
                   <button
                     type="button"
@@ -598,7 +600,7 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง: แจ้งเตือน Reaction (ชิดมุมซ้ายเหนือแถบสกิล) + แถบสกิล + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
+        {/* ส่วนล่าง: แจ้งเตือน Reaction + แถบสกิล + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {!isGM && (
             <ReactionPromptModal
@@ -853,7 +855,6 @@ export default function App() {
                           +5 HP
                         </button>
 
-                        {/* ปุ่ม GM เติมพลังงาน & เติม Burst สำหรับฮีโร่ */}
                         {selectedToken.role === 'hero' && (
                           <>
                             <button

@@ -554,9 +554,39 @@ export function playSfx(name) {
 
       // ==================== เอลรันโด (Elrando Tempertia) ====================
       case 'luminous_bolt': {
-        playSubImpact(engine, { startFreq: 160, endFreq: 52, start: 0.04, duration: 0.24, gain: 0.24 });
-        playFMVoice(engine, { freq: 1480, endFreq: 360, ratio: 2.2, modIndex: 420, start: 0, duration: 0.24, gain: 0.13, wet: 0.52 });
-        playFilteredNoise(engine, { filterType: 'highpass', freq: 2800, endFreq: 900, q: 1.6, start: 0.02, duration: 0.15, gain: 0.16, wet: 0.45 });
+        // ยิงกระสุนสายฟ้า 3 นัดรัว (0ms / 115ms / 230ms) + แรงปะทะซ้อน 3 จังหวะ
+        [0, 0.115, 0.23].forEach((t, i) => {
+          const pitchBoost = 1 + i * 0.14;
+          playFMVoice(engine, {
+            freq: 1320 * pitchBoost,
+            endFreq: 340 * pitchBoost,
+            ratio: 2.4,
+            modIndex: 420,
+            start: t,
+            duration: 0.16,
+            gain: 0.115,
+            wet: 0.48,
+          });
+          playFilteredNoise(engine, {
+            filterType: 'highpass',
+            freq: 2600 + i * 380,
+            endFreq: 860,
+            q: 1.5,
+            start: t,
+            duration: 0.11,
+            gain: 0.14,
+            wet: 0.42,
+          });
+          // เสียงปะทะปลายทางหลังยิง ~180ms
+          playSubImpact(engine, {
+            startFreq: 155 + i * 15,
+            endFreq: 48,
+            start: t + 0.175,
+            duration: i === 2 ? 0.28 : 0.16,
+            gain: i === 2 ? 0.28 : 0.18,
+            wet: 0.35,
+          });
+        });
         break;
       }
 
@@ -570,10 +600,50 @@ export function playSfx(name) {
       }
 
       case 'lightning_shackles': {
-        playSubImpact(engine, { startFreq: 130, endFreq: 48, duration: 0.36, gain: 0.26 });
-        playFMVoice(engine, { freq: 1320, ratio: 3.85, modIndex: 620, start: 0, duration: 0.24, gain: 0.13, wet: 0.6 });
-        playVibratoPad(engine, { freq: 185, endFreq: 95, type: 'sawtooth', start: 0.05, duration: 0.52, gain: 0.11, vibHz: 38, vibDepth: 28, wet: 0.45 });
-        playFilteredNoise(engine, { filterType: 'bandpass', freq: 2800, endFreq: 1200, q: 2.2, start: 0.05, duration: 0.32, gain: 0.18, wet: 0.5 });
+        // 0->0.22s ชาร์จปั้นบอลพลาสมา -> 0.22s ขว้างแหวกอากาศ -> 0.44s แตกกระจายเป็นกรงเทสลาช็อต
+        playVibratoPad(engine, {
+          freq: 210,
+          endFreq: 520,
+          type: 'sawtooth',
+          start: 0,
+          duration: 0.24,
+          gain: 0.1,
+          vibHz: 34,
+          vibDepth: 22,
+          wet: 0.45,
+        });
+        playFilteredNoise(engine, {
+          filterType: 'bandpass',
+          freq: 700,
+          endFreq: 3200,
+          q: 1.8,
+          start: 0.21,
+          duration: 0.2,
+          gain: 0.2,
+          wet: 0.48,
+        });
+        playSubImpact(engine, { startFreq: 145, endFreq: 42, start: 0.43, duration: 0.38, gain: 0.32, wet: 0.45 });
+        playFMVoice(engine, {
+          freq: 1420,
+          endFreq: 280,
+          ratio: 3.85,
+          modIndex: 660,
+          start: 0.43,
+          duration: 0.28,
+          gain: 0.14,
+          wet: 0.62,
+        });
+        playVibratoPad(engine, {
+          freq: 185,
+          endFreq: 105,
+          type: 'sawtooth',
+          start: 0.46,
+          duration: 0.54,
+          gain: 0.1,
+          vibHz: 42,
+          vibDepth: 30,
+          wet: 0.45,
+        });
         break;
       }
 
@@ -632,7 +702,6 @@ export function playSfx(name) {
       }
 
       case 'fumble_fizzle': {
-        // เสียงวงเวทแตกฟ่อ + ควันพ่นเมื่อออก Nat 1
         playFilteredNoise(engine, {
           filterType: 'bandpass',
           freq: 1400,
@@ -658,7 +727,6 @@ export function playSfx(name) {
       }
 
       case 'defeat': {
-        // เสียงทุ้มวิญญาณสลายเมื่อโทเคนสิ้นชีพ (HP -> 0)
         playSubImpact(engine, { startFreq: 92, endFreq: 26, duration: 0.68, gain: 0.36, wet: 0.55 });
         playFilteredNoise(engine, {
           filterType: 'lowpass',

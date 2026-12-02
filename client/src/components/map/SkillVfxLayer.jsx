@@ -23,6 +23,7 @@ import { DEMIAN_VFX_HANDLERS } from './vfx/demianVfx.js';
 import { MAPLE_VFX_HANDLERS } from './vfx/mapleVfx.js';
 import { ELRANDO_VFX_HANDLERS } from './vfx/elrandoVfx.js';
 import { MONSTER_VFX_HANDLERS, runFallbackVfx } from './vfx/monsterVfx.js';
+import { PIXI_PILOT_STYLES } from './pixi/pixiElrandoVfx.js';
 
 const VFX_REGISTRY = {
   ...NADIA_VFX_HANDLERS,
@@ -32,7 +33,6 @@ const VFX_REGISTRY = {
   ...MONSTER_VFX_HANDLERS,
 };
 
-// เบี่ยงจุดปลายทางออกด้านข้างเมื่อทอย MISS เพื่อให้ลำแสง/แส้พุ่งเฉี่ยวเป้าอย่างเห็นได้ชัด
 function deflectPoint(origin, target, offsetPx = 42, side = 1) {
   if (!origin || !target) return target;
   const dx = target.x - origin.x;
@@ -47,7 +47,6 @@ function deflectPoint(origin, target, offsetPx = 42, side = 1) {
   };
 }
 
-// เอฟเฟกต์วงเวทแตกสลายเมื่อออก Nat 1 (ควันเทาทั้งผืน + ประกายออร่าแดง + วงแตก)
 function runFumbleFizzleVfx(fx, { fxOrigin }) {
   fx.setDuration(1150);
   fx.addGlowBurst(fxOrigin.x, fxOrigin.y, '#EF4444', 28, 124, 0, 480, 0.72);
@@ -75,7 +74,6 @@ function runFumbleFizzleVfx(fx, { fxOrigin }) {
   });
 }
 
-// ==================== ตัวคุมกลาง 1 สกิล (เฟส 3 วงแหวนเวทเฉพาะตัวชาร์จพลัง -> เฟส 4 ยิงลำแสง/สกิล) ====================
 function SingleVfxEffect({ vfx, tokens, tileSize }) {
   const groupRef = useRef(null);
   const snapshotRef = useRef({ vfx, tokens, tileSize });
@@ -132,7 +130,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     const baseCenter = center || origin;
     const baseHitPoints = pathPts.length > 0 ? pathPts : [baseCenter];
 
-    // หากทอย MISS (ไม่ใช่ Nat 1) เบี่ยงเป้าหมายออกด้านข้างให้ลำแสง/แส้พุ่งเฉี่ยวไป
     const missSide = Math.random() < 0.5 ? 1 : -1;
     const shouldDeflect =
       isMissed && (data.shape === 'single' || data.shape === 'chain' || !data.shape);
@@ -151,7 +148,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
     const mainGroup = new Konva.Group({ listening: false, visible: launchDelay === 0 });
     root.add(castGroup, mainGroup);
 
-    // ==================== เฟส 3: วงแหวนเวทเฉพาะตัว & อนิเมชั่นชาร์จพลังใต้เท้าผู้ร่าย ====================
     let castSigil = null;
     let castFocusRing = null;
     let castReleaseRing = null;
@@ -298,7 +294,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
       }
     }
 
-    // ==================== เฟส 4: สร้างเอฟเฟกต์หลัก (หรือวงเวทแตกหากออก Nat 1) ====================
     const fx = createVfxBuilder(mainGroup);
     if (isFumble) {
       runFumbleFizzleVfx(fx, { fxOrigin });
@@ -346,7 +341,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
               : 1.04 + easeOutExpo(relP) * 0.22;
           }
 
-          // หากออก Nat 1 ให้วงเวทสั่นสะดุดก่อนแตกฟ่อ
           if (isFumble && !isReleasing && chargeP > 0.55) {
             castSigil.container.position({
               x: fxOrigin.x + Math.sin(ct * 0.12) * 4.5,
@@ -447,7 +441,6 @@ function SingleVfxEffect({ vfx, tokens, tileSize }) {
   return <Group ref={groupRef} listening={false} />;
 }
 
-// ==================== แอนิเมชันพื้นอาณาเขตค้างบนแมพ ====================
 function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
   const groupRef = useRef(null);
 
@@ -638,14 +631,19 @@ export function AnimatedGroundZones({ zones = [], cols, rows, tileSize }) {
 export default function SkillVfxLayer({ vfxList = [], tokens = [], tileSize }) {
   return (
     <>
-      {vfxList.map((vfx) => (
-        <SingleVfxEffect
-          key={`vfx-${vfx.id}`}
-          vfx={vfx}
-          tokens={tokens}
-          tileSize={tileSize}
-        />
-      ))}
+      {vfxList.map((vfx) => {
+        const tl = getVfxTimeline(vfx);
+        // ท่าที่อยู่ใน PIXI_PILOT_STYLES ให้ PixiVfxOverlay (WebGL) เป็นตัวเรนเดอร์แทน
+        if (PIXI_PILOT_STYLES.has(tl.style)) return null;
+        return (
+          <SingleVfxEffect
+            key={`vfx-${vfx.id}`}
+            vfx={vfx}
+            tokens={tokens}
+            tileSize={tileSize}
+          />
+        );
+      })}
     </>
   );
 }

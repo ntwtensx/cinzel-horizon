@@ -37,10 +37,13 @@ export function resolveRollOutcome(vfx) {
 
 function getImpactOffsetMs(style, outcome) {
   if (outcome === 'fumble') return 80;
-  if (style === 'thorn_whip') return 380; // ตรงกับเฟสกระชากตึง (yank) ที่ 360ms
-  if (style === 'natures_wrath' || style === 'luminous_bolt') return 210;
+  if (style === 'lightning_shackles') return 440; // ชาร์จบอล 220ms -> ขว้างถึงเป้า 440ms
+  if (style === 'luminous_bolt') return 390; // ยิง 3 นัดรัว ปะทะครบตรงนัดที่ 3
+  if (style === 'thorn_whip') return 380; // ตรงกับเฟสกระชากตึง (yank)
+  if (style === 'natures_wrath') return 210;
   if (style === 'vicious_chord' || style === 'forked_lightning') return 130;
   if (style === 'vanish_strike') return 150;
+  if (style === 'cataclysmic_horizon') return 160;
   return 90;
 }
 
@@ -60,7 +63,7 @@ export function getVfxTimeline(vfx) {
   const diceSpinMs = 560;
   const diceLockMs = hasRoll ? diceSpinMs : 0;
   const diceHoldMs = hasRoll ? 460 : 0;
-  const afterDiceMs = hasRoll ? diceSpinMs + diceHoldMs : 0; // 1020ms
+  const afterDiceMs = hasRoll ? diceSpinMs + diceHoldMs : 0;
 
   if (!hasSkillVfx) {
     return {
@@ -94,16 +97,16 @@ export function getVfxTimeline(vfx) {
   const castDurationMs = isFumble
     ? 460
     : isBurst
-      ? 820
+      ? 860
       : FAST_CHARGE_STYLES.has(style)
         ? 520
         : 740;
 
-  // เฟส 4: ปล่อยลำแสง/สกิล (หรือวงเวทแตกหาก Nat 1) -> ปะทะ -> ตัวเลขดาเมจ/MISS
+  // เฟส 4: ปล่อยลำแสง/สกิล -> ปะทะ -> ตัวเลขดาเมจ/MISS
   const launchMs = castStartMs + castDurationMs;
   const impactMs = launchMs + getImpactOffsetMs(style, outcome);
   const floatTextMs = impactMs + 80;
-  const cleanupMs = launchMs + (isFumble ? 1450 : isBurst ? 2750 : 2200);
+  const cleanupMs = launchMs + (isFumble ? 1450 : isBurst ? 2900 : 2350);
 
   return {
     style,
