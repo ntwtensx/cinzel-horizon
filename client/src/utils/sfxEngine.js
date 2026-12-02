@@ -554,7 +554,6 @@ export function playSfx(name) {
 
       // ==================== เอลรันโด (Elrando Tempertia) ====================
       case 'luminous_bolt': {
-        // ยิงกระสุนสายฟ้า 3 นัดรัว (0ms / 115ms / 230ms) + แรงปะทะซ้อน 3 จังหวะ
         [0, 0.115, 0.23].forEach((t, i) => {
           const pitchBoost = 1 + i * 0.14;
           playFMVoice(engine, {
@@ -577,7 +576,6 @@ export function playSfx(name) {
             gain: 0.14,
             wet: 0.42,
           });
-          // เสียงปะทะปลายทางหลังยิง ~180ms
           playSubImpact(engine, {
             startFreq: 155 + i * 15,
             endFreq: 48,
@@ -600,7 +598,6 @@ export function playSfx(name) {
       }
 
       case 'lightning_shackles': {
-        // 0->0.22s ชาร์จปั้นบอลพลาสมา -> 0.22s ขว้างแหวกอากาศ -> 0.44s แตกกระจายเป็นกรงเทสลาช็อต
         playVibratoPad(engine, {
           freq: 210,
           endFreq: 520,
@@ -666,11 +663,115 @@ export function playSfx(name) {
         break;
       }
 
-      // ==================== มอนสเตอร์ ====================
+      // ==================== มอนสเตอร์ 2 โหมด (ประชิดไร้กงล้อ + ยิงพลังทมิฬ) ====================
+      case 'monster_growl': {
+        // เสียงขู่ทุ้มต่ำ + ลมหายใจนักล่าช่วงง้างกระโจน (Predatory Telegraph)
+        playSubImpact(engine, { startFreq: 78, endFreq: 42, duration: 0.38, gain: 0.26, wet: 0.38 });
+        playFMVoice(engine, {
+          freq: 98,
+          endFreq: 66,
+          ratio: 1.48,
+          modIndex: 210,
+          type: 'sawtooth',
+          start: 0,
+          duration: 0.36,
+          attack: 0.04,
+          gain: 0.13,
+          wet: 0.46,
+        });
+        playFilteredNoise(engine, {
+          filterType: 'lowpass',
+          freq: 460,
+          endFreq: 190,
+          q: 1.6,
+          start: 0.02,
+          duration: 0.34,
+          attack: 0.05,
+          gain: 0.16,
+          wet: 0.45,
+        });
+        break;
+      }
+
+      case 'monster_dark_charge': {
+        // เสียงรวบพลังทมิฬช่วงกางตราผนึกอสูร (monster_blast)
+        playVibratoPad(engine, {
+          freq: 135,
+          endFreq: 310,
+          type: 'sawtooth',
+          start: 0,
+          duration: 0.58,
+          gain: 0.11,
+          vibHz: 18,
+          vibDepth: 16,
+          wet: 0.68,
+        });
+        playFilteredNoise(engine, {
+          filterType: 'bandpass',
+          freq: 340,
+          endFreq: 1550,
+          q: 2.2,
+          start: 0.02,
+          duration: 0.54,
+          attack: 0.09,
+          gain: 0.13,
+          wet: 0.65,
+        });
+        break;
+      }
+
       case 'monster_strike': {
-        playSubImpact(engine, { startFreq: 128, endFreq: 42, duration: 0.34, gain: 0.34, wet: 0.4 });
-        playFMVoice(engine, { freq: 145, endFreq: 64, ratio: 1.9, modIndex: 280, type: 'sawtooth', start: 0, duration: 0.28, gain: 0.15, wet: 0.48 });
-        playFilteredNoise(engine, { filterType: 'bandpass', freq: 1800, endFreq: 380, q: 1.3, start: 0.04, duration: 0.22, gain: 0.24, wet: 0.4 });
+        playSubImpact(engine, { startFreq: 132, endFreq: 40, duration: 0.36, gain: 0.36, wet: 0.4 });
+        playFMVoice(engine, { freq: 150, endFreq: 62, ratio: 1.9, modIndex: 310, type: 'sawtooth', start: 0, duration: 0.28, gain: 0.15, wet: 0.48 });
+        playFilteredNoise(engine, { filterType: 'bandpass', freq: 1950, endFreq: 380, q: 1.3, start: 0.03, duration: 0.24, gain: 0.26, wet: 0.4 });
+        break;
+      }
+
+      case 'monster_blast': {
+        // 0s ยิงลูกพลังทมิฬแหวกอากาศ -> 0.21s ระเบิดสุญญากาศสีเลือด-ม่วง
+        playFilteredNoise(engine, {
+          filterType: 'bandpass',
+          freq: 620,
+          endFreq: 2400,
+          q: 1.6,
+          start: 0,
+          duration: 0.2,
+          gain: 0.22,
+          wet: 0.52,
+        });
+        playFMVoice(engine, {
+          freq: 420,
+          endFreq: 145,
+          ratio: 2.85,
+          modIndex: 390,
+          type: 'sawtooth',
+          start: 0,
+          duration: 0.22,
+          gain: 0.13,
+          wet: 0.55,
+        });
+        playSubImpact(engine, { startFreq: 138, endFreq: 28, start: 0.21, duration: 0.56, gain: 0.4, wet: 0.55 });
+        playFilteredNoise(engine, {
+          filterType: 'lowpass',
+          freq: 1400,
+          endFreq: 180,
+          q: 1.1,
+          start: 0.21,
+          duration: 0.48,
+          gain: 0.28,
+          wet: 0.65,
+        });
+        playFMVoice(engine, {
+          freq: 220,
+          endFreq: 68,
+          ratio: 3.14,
+          modIndex: 480,
+          type: 'sawtooth',
+          start: 0.21,
+          duration: 0.42,
+          gain: 0.13,
+          wet: 0.68,
+        });
         break;
       }
 

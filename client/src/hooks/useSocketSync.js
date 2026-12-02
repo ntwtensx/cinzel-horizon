@@ -12,6 +12,27 @@ let spotlightTimer = null;
 let errorTimer = null;
 let lastActiveTurnKey = '';
 
+// กันกรณีเซิร์ฟเวอร์ส่ง style/sfx สำรองสำหรับท่า custom ของมอนสเตอร์ 2 โหมด
+function normalizeVfxPayload(vfx) {
+  if (!vfx) return vfx;
+  if (vfx.abilityId === 'monster_blast') {
+    return {
+      ...vfx,
+      style: 'monster_blast',
+      sfx: 'monster_blast',
+      color: vfx.color || '#A855F7',
+    };
+  }
+  if (vfx.abilityId === 'monster_strike') {
+    return {
+      ...vfx,
+      style: 'monster_strike',
+      sfx: 'monster_strike',
+    };
+  }
+  return vfx;
+}
+
 export function useSocketSync() {
   useEffect(() => {
     if (!socket.connected) {
@@ -128,7 +149,8 @@ export function useSocketSync() {
       }, 3600);
     };
 
-    const onCombatVfx = (vfx) => {
+    const onCombatVfx = (rawVfx) => {
+      const vfx = normalizeVfxPayload(rawVfx);
       const tl = getVfxTimeline(vfx);
       const mapStore = useMapStore.getState();
 
@@ -145,7 +167,6 @@ export function useSocketSync() {
         }, tl.launchMs);
 
         setTimeout(() => {
-          // ตรวจว่ามีเป้าหมายใดสิ้นชีพตรงจังหวะปะทะนี้หรือไม่ เพื่อเล่นเสียง defeat พอดีเป๊ะ
           const liveTokens = useMapStore.getState().tokens;
           const someoneDied = (vfx.preSnapshots?.targets || []).some((snap) => {
             if ((snap.hp ?? 0) <= 0) return false;
@@ -184,16 +205,28 @@ export function useSocketSync() {
           setTimeout(() => playSfx('warp'), tl.cutInStartMs);
         }
 
-        // เฟส 3: เสียงรวบพลังงานสร้างวงแหวนเวทใต้เท้าผู้ร่าย
+        // เฟส 3: เสียงช่วงชาร์จ/ง้างโจมตี (แยกเสียงขู่นักล่า / พลังทมิฬ / วงแหวนเวท)
         if (tl.castDurationMs > 0) {
-          setTimeout(() => playSfx('cast_charge'), tl.castStartMs);
+          const chargeSfx =
+            tl.style === 'monster_strike'
+              ? 'monster_growl'
+              : tl.style === 'monster_blast'
+                ? 'monster_dark_charge'
+                : 'cast_charge';
+          setTimeout(() => playSfx(chargeSfx), tl.castStartMs);
         }
 
         // เฟส 4: เสียงปล่อยลำแสง/สกิล (หากออก Nat 1 เล่นเสียงเวทแตกสลายแทน)
         if (tl.outcome === 'fumble') {
           setTimeout(() => playSfx('fumble_fizzle'), tl.launchMs);
-        } else if (vfx?.sfx && vfx.sfx !== 'dice') {
-          setTimeout(() => playSfx(vfx.sfx), tl.launchMs);
+        } else {
+          const launchSfx =
+            tl.style === 'monster_blast' || tl.style === 'monster_strike'
+              ? tl.style
+              : vfx?.sfx;
+          if (launchSfx && launchSfx !== 'dice') {
+            setTimeout(() => playSfx(launchSfx), tl.launchMs);
+          }
         }
       }
 
@@ -204,7 +237,6 @@ export function useSocketSync() {
 
     const onReactionPrompt = (prompt) => {
       if (!prompt) return;
-      // ให้ ReactionPromptModal คุมเวลานับถอยหลังเอง (จะหยุดเวลาได้จริงขณะเปิดหน้ายืนยัน)
       useCombatStore.getState().setReactionPrompt(prompt);
 
       const session = useAuthStore.getState().session;

@@ -5,6 +5,7 @@ import {
   easeOutCubic,
   easeOutExpo,
   getGlowTexture,
+  getOrbTexture,
   getSparkTexture,
   getStarTexture,
   hexToInt,
@@ -12,13 +13,15 @@ import {
   sampleJaggedPath,
 } from './pixiPrimitives.js';
 
+// ขยายให้ครอบคลุมเอลรันโดครบทั้ง 5 ท่าทันทีระหว่างรอเชื่อมอีก 4 ฝ่ายใน Batch 4
 export const PIXI_PILOT_STYLES = new Set([
   'luminous_bolt',
+  'forked_lightning',
   'lightning_shackles',
+  'wrath_of_lightning',
   'cataclysmic_horizon',
 ]);
 
-// คำนวณพิกัดบนเส้นโค้ง Quadratic Bezier
 function quadBezier(p0, cp, p2, t) {
   const inv = 1 - t;
   return {
@@ -28,7 +31,7 @@ function quadBezier(p0, cp, p2, t) {
 }
 
 export const PIXI_ELRANDO_HANDLERS = {
-  // 1. ★ REVAMP: กระสุนแห่งแสง (Luminous Bolt) — ชาร์จกระสุนสายฟ้า 3 นัดรอบตัวแล้วยิงโค้งออกไปทีละนัด!
+  // 1. ★ REVAMP: กระสุนแห่งแสง (Luminous Bolt) — ชาร์จกระสุนสายฟ้า 3 นัดรอบตัวแล้วยิงโค้งออกไปทีละนัด
   luminous_bolt(fx, { fxOrigin, fxCenter, hitPoints }) {
     fx.setDuration(1520);
     const p1 = fxOrigin;
@@ -40,7 +43,6 @@ export const PIXI_ELRANDO_HANDLERS = {
     const nx = -dy / dist;
     const ny = dx / dist;
 
-    // นิยามกระสุน 3 นัด: เรียงโค้งซ้าย (-42°), กลาง (0°), ขวา (+42°) และปล่อยทีละนัดห่างกัน 115ms
     const specs = [
       {
         angOff: -0.74,
@@ -82,7 +84,6 @@ export const PIXI_ELRANDO_HANDLERS = {
         y: (sy + p2.y) / 2 + ny * spec.arcBend,
       };
 
-      // ตัวกระสุนสายฟ้า (หัวหอกประกาย + แสงฟุ้ง + ดาวปลายหอก)
       const head = new Container();
       head.position.set(sx, sy);
       head.rotation = Math.atan2(p2.y - sy, p2.x - sx);
@@ -110,7 +111,6 @@ export const PIXI_ELRANDO_HANDLERS = {
       head.addChild(glow, spear, flare);
       fx.addChild(head);
 
-      // จังหวะยิงออกต้นทาง + จังหวะปะทะปลายทางของแต่ละนัด
       const hitAt = spec.fireAt + spec.flightDur;
       fx.addGlowBurst(sx, sy, spec.colorHex, 14, 68, spec.fireAt, 260, 0.88);
       fx.addShockwave(sx, sy, spec.colorHex, 6, 30, spec.fireAt, 240, 0.75);
@@ -133,11 +133,9 @@ export const PIXI_ELRANDO_HANDLERS = {
         head,
         flare,
         hitAt,
-        trailPts: [],
       };
     });
 
-    // ระเบิดปิดท้ายนัดที่ 3
     fx.addShockwave(p2.x, p2.y, '#FFFFFF', 14, 86, 415, 560, 0.9);
     fx.spawnParticles(p2.x, p2.y, 14, ['#FFD758', '#38BDF8', '#A78BFA', '#FFFFFF'], {
       kind: 'star',
@@ -152,14 +150,12 @@ export const PIXI_ELRANDO_HANDLERS = {
       trailG.clear();
 
       for (const b of bolts) {
-        // ก่อนเวลาปล่อยนัดนี้: กระสุนลอยสั่นชาร์จพลังรอบตัวเอลรันโดพร้อมประกายเล็กๆ
         if (mt < b.fireAt) {
           const pulse = 0.85 + Math.sin(mt * 0.04 + b.fireAt) * 0.2;
           b.head.alpha = 0.95;
           b.head.scale.set(pulse);
           b.flare.rotation = mt * 0.015;
 
-          // สายฟ้าเชื่อมเล็กๆ จากตัวเอลรันโดไปหล่อเลี้ยงกระสุนที่รอยิง
           if (Math.random() < 0.6) {
             const feedPts = sampleJaggedPath(p1, b.start, 3, 6);
             drawLayeredBolt(trailG, feedPts, {
@@ -174,7 +170,6 @@ export const PIXI_ELRANDO_HANDLERS = {
 
         const flightT = mt - b.fireAt;
         if (flightT <= b.flightDur) {
-          // กำลังพุ่งโค้งแหวกอากาศ
           const u = easeOutCubic(flightT / b.flightDur);
           const pos = quadBezier(b.start, b.cp, p2, u);
           const prevPos = quadBezier(b.start, b.cp, p2, Math.max(0, u - 0.08));
@@ -185,7 +180,6 @@ export const PIXI_ELRANDO_HANDLERS = {
           b.head.rotation = Math.atan2(pos.y - prevPos.y, pos.x - prevPos.x);
           b.flare.rotation = mt * 0.024;
 
-          // วาดหางลำแสงโค้ง + กระแสไฟหยักตามหลังกระสุน
           const steps = 10;
           const tailStartU = Math.max(0, u - 0.55);
           const ribbonPts = [];
@@ -202,7 +196,6 @@ export const PIXI_ELRANDO_HANDLERS = {
             alpha: 0.95,
           });
         } else {
-          // ปะทะแล้ว: ซ่อนหัวกระสุน และค่อยๆ จางหางสายฟ้าค้างอากาศสั้นๆ
           b.head.alpha = 0;
           const after = flightT - b.flightDur;
           if (after < 220) {
@@ -226,9 +219,72 @@ export const PIXI_ELRANDO_HANDLERS = {
     });
   },
 
-  // 2. ★ REMAKE: อัสนีจองจำ (Lightning Shackles) — ชาร์จลูกบอลสายฟ้าแล้วขว้างพุ่งใส่ศัตรู -> แตกเป็นกรงเทสลา 4 มุม
+  // 2. ง่ามสายฟ้า (Forked Lightning): สายฟ้าชิ่งต่อเป็นทอดๆ เปลี่ยนสีทุกจังหวะชิ่ง + คลื่น 3 ชั้น + Astrolabe ย่อย
+  forked_lightning(fx, { fxOrigin, fxCenter, hitPoints }) {
+    fx.setDuration(1720);
+    const chainPalette = [
+      { hex: '#FFD758', sec: '#38BDF8', core: '#FFF7AE' },
+      { hex: '#38BDF8', sec: '#A78BFA', core: '#E0F2FE' },
+      { hex: '#A78BFA', sec: '#FFD758', core: '#F3E8FF' },
+      { hex: '#FCE59A', sec: '#38BDF8', core: '#FFFFFF' },
+    ];
+
+    let prev = fxOrigin;
+    const pts = hitPoints.length > 0 ? hitPoints : [fxCenter];
+    pts.forEach((pt, idx) => {
+      const c = chainPalette[idx % chainPalette.length];
+      const d = idx * 115;
+
+      // สายฟ้าหลักแตกแขนง 3 กิ่ง + สายฟ้ารองเส้นบางชิ่งขนาน
+      fx.addBolt(prev, pt, c.hex, {
+        jitter: 24,
+        width: 12.5,
+        delay: d,
+        dur: 800,
+        branches: 3,
+        coreHex: c.core,
+      });
+      fx.addBolt(prev, pt, c.sec, {
+        jitter: 30,
+        width: 5.2,
+        delay: d + 32,
+        dur: 650,
+        branches: 1,
+        coreHex: '#FFFFFF',
+      });
+
+      fx.addAstrolabe(
+        pt.x,
+        pt.y,
+        36,
+        {
+          primaryHex: c.hex,
+          secondaryHex: c.sec,
+          tertiaryHex: '#FFFFFF',
+          outerSpeed: 1.8,
+          midSpeed: -2.4,
+          arcInterval: 85,
+        },
+        1150
+      );
+      fx.addGlowBurst(pt.x, pt.y, c.hex, 26, 154, d, 520, 0.94);
+      fx.addShockwave(pt.x, pt.y, c.hex, 10, 68, d, 580, 0.94);
+      fx.addShockwave(pt.x, pt.y, c.sec, 8, 52, d + 55, 500, 0.8);
+      fx.spawnParticles(pt.x, pt.y, 22, [c.hex, c.sec, c.core, '#FFFFFF'], {
+        kind: 'spark',
+        delayBase: d,
+        speedMin: 100,
+        speedMax: 275,
+        sizeMin: 13,
+        sizeMax: 26,
+      });
+      prev = pt;
+    });
+  },
+
+  // 3. ★ REMAKE: อัสนีจองจำ (Lightning Shackles) — ชาร์จลูกบอลพลาสมาแล้วขว้างพุ่งใส่ศัตรู -> แตกเป็นกรงเทสลา 4 มุม
   lightning_shackles(fx, { fxOrigin, fxCenter, hitPoints }) {
-    fx.setDuration(1850);
+    fx.setDuration(1880);
     const p1 = fxOrigin;
     const hitPt = hitPoints[0] || fxCenter;
     const angle = Math.atan2(hitPt.y - p1.y, hitPt.x - p1.x);
@@ -238,7 +294,6 @@ export const PIXI_ELRANDO_HANDLERS = {
     const nx = -dy / dist;
     const ny = dx / dist;
 
-    // จุดปั้นบอลสายฟ้าด้านหน้าเอลรันโด
     const handPt = {
       x: p1.x + Math.cos(angle) * Math.min(24, dist * 0.3),
       y: p1.y + Math.sin(angle) * Math.min(24, dist * 0.3),
@@ -248,46 +303,54 @@ export const PIXI_ELRANDO_HANDLERS = {
       y: (handPt.y + hitPt.y) / 2 + ny * Math.min(34, dist * 0.16),
     };
 
-    const chargeEnd = 220; // ปั้นลูกบอล 0 -> 220ms
-    const impactAt = 440;  // ขว้างพุ่งถึงเป้า 220 -> 440ms
+    const chargeEnd = 220;
+    const impactAt = 440;
 
-    // ตัวลูกบอลสายฟ้า (Orb Container)
     const orb = new Container();
     orb.position.set(handPt.x, handPt.y);
 
-    const orbHalo = new Sprite(getGlowTexture('#38BDF8'));
+    const orbHalo = new Sprite(getOrbTexture('#38BDF8', '#FFD758'));
     orbHalo.anchor.set(0.5);
-    orbHalo.width = 76;
-    orbHalo.height = 76;
+    orbHalo.width = 74;
+    orbHalo.height = 74;
     orbHalo.blendMode = 'add';
-
-    const orbCoreGlow = new Sprite(getGlowTexture('#FFD758'));
-    orbCoreGlow.anchor.set(0.5);
-    orbCoreGlow.width = 44;
-    orbCoreGlow.height = 44;
-    orbCoreGlow.blendMode = 'add';
 
     const orbStar = new Sprite(getStarTexture('#FFFFFF'));
     orbStar.anchor.set(0.5);
-    orbStar.width = 36;
-    orbStar.height = 36;
+    orbStar.width = 38;
+    orbStar.height = 38;
     orbStar.blendMode = 'add';
 
     const orbG = new Graphics();
     orbG.blendMode = 'add';
-    orb.addChild(orbHalo, orbCoreGlow, orbG, orbStar);
+    orb.addChild(orbHalo, orbG, orbStar);
 
     const dynamicG = new Graphics();
     dynamicG.blendMode = 'add';
     fx.addChild(dynamicG, orb);
 
-    // จังหวะขว้างออก
     fx.addShockwave(handPt.x, handPt.y, '#38BDF8', 8, 38, chargeEnd, 260, 0.85);
 
-    // จังหวะบอลสายฟ้าปะทะเป้าหมาย -> แตกกระจายเป็นกรงเสาเทสลา 4 มุม + โซ่ไฟฟ้าช็อต
-    fx.addGlowBurst(hitPt.x, hitPt.y, '#FFFFFF', 32, 185, impactAt, 520, 0.96);
-    fx.addShockwave(hitPt.x, hitPt.y, '#FFD758', 12, 86, impactAt, 620, 0.95);
-    fx.addShockwave(hitPt.x, hitPt.y, '#38BDF8', 10, 68, impactAt + 60, 560, 0.88);
+    // ปะทะเป้าหมาย -> แตกกระจายเป็นวง Astrolabe จองจำ + เสาเทสลา 4 มุม + โซ่ไฟฟ้าช็อต
+    fx.addGlowBurst(hitPt.x, hitPt.y, '#FFFFFF', 32, 188, impactAt, 520, 0.96);
+    fx.addShockwave(hitPt.x, hitPt.y, '#FFD758', 12, 88, impactAt, 620, 0.95);
+    fx.addShockwave(hitPt.x, hitPt.y, '#38BDF8', 10, 70, impactAt + 60, 560, 0.88);
+
+    const cageSigil = fx.addAstrolabe(
+      hitPt.x,
+      hitPt.y,
+      46,
+      {
+        primaryHex: '#FFD758',
+        secondaryHex: '#38BDF8',
+        tertiaryHex: '#A78BFA',
+        outerSpeed: 1.15,
+        midSpeed: -1.7,
+        arcInterval: 72,
+      },
+      1760
+    );
+    cageSigil.container.visible = false;
 
     const corners = [
       { x: hitPt.x - 32, y: hitPt.y - 30 },
@@ -312,7 +375,6 @@ export const PIXI_ELRANDO_HANDLERS = {
       });
     });
 
-    // โซ่สายฟ้ากากบาทตรึงกลางตัวศัตรู
     fx.addBolt(corners[0], corners[2], '#FFD758', {
       jitter: 12,
       width: 7.2,
@@ -343,7 +405,6 @@ export const PIXI_ELRANDO_HANDLERS = {
       orbG.clear();
 
       if (mt < chargeEnd) {
-        // เฟสชาร์จปั้นลูกบอลพลาสมาสั่นเปรี๊ยะด้านหน้า
         const p = easeOutExpo(mt / chargeEnd);
         const sc = 0.25 + p * 0.95;
         orb.alpha = 1;
@@ -354,11 +415,9 @@ export const PIXI_ELRANDO_HANDLERS = {
         orb.scale.set(sc);
         orbStar.rotation = mt * 0.025;
 
-        // วงแหวนไฟฟ้าหมุนรอบแกนลูกบอล
         orbG.circle(0, 0, 14).fill({ color: 0xffffff, alpha: 0.92 });
         orbG.circle(0, 0, 19).stroke({ width: 2.4, color: hexToInt('#38BDF8'), alpha: 0.9 });
 
-        // สายฟ้าดึงประจุเข้าหาลูกบอล 3 เส้น
         for (let k = 0; k < 3; k++) {
           const a = rand(0, Math.PI * 2);
           const outerPt = { x: handPt.x + Math.cos(a) * 44, y: handPt.y + Math.sin(a) * 44 };
@@ -371,7 +430,6 @@ export const PIXI_ELRANDO_HANDLERS = {
           });
         }
       } else if (mt <= impactAt) {
-        // เฟสขว้างลูกบอลสายฟ้าพุ่งเข้าใส่เป้าหมาย
         const u = easeInOutCubic((mt - chargeEnd) / (impactAt - chargeEnd));
         const pos = quadBezier(handPt, throwCp, hitPt, u);
 
@@ -383,7 +441,6 @@ export const PIXI_ELRANDO_HANDLERS = {
         orbG.circle(0, 0, 15).fill({ color: 0xffffff, alpha: 0.96 });
         orbG.circle(0, 0, 22).stroke({ width: 3, color: hexToInt('#FFD758'), alpha: 0.95 });
 
-        // หางสายฟ้าพลาสมาไล่ตามหลังลูกบอล
         const tailPts = [];
         const steps = 9;
         const startU = Math.max(0, u - 0.65);
@@ -400,17 +457,94 @@ export const PIXI_ELRANDO_HANDLERS = {
           alpha: 0.95,
         });
       } else {
-        // ปะทะแล้ว ซ่อนลูกบอล
         orb.alpha = 0;
+        cageSigil.container.visible = true;
       }
     });
   },
 
-  // 3. ★ REVAMP: อัสนีบาตทลายนภา (Cataclysmic Horizon) — วงแหวนดาราจักรอัสนี Astrolabe 3 ชั้น + ฟ้าผ่า 9 สาย 3 สี
+  // 4. โทสะของสายฟ้า (Wrath of Lightning): ฟ้าผ่า 3 สาย 3 สีทะลวงฟ้า + Astrolabe จุดตก + คลื่น 3 ชั้น
+  wrath_of_lightning(fx, { fxCenter, hitPoints }) {
+    fx.setDuration(1740);
+    const hitPt = hitPoints[0] || fxCenter;
+    const skyPt = { x: hitPt.x + rand(-18, 18), y: hitPt.y - 300 };
+
+    fx.addAstrolabe(
+      hitPt.x,
+      hitPt.y,
+      62,
+      {
+        primaryHex: '#FFD758',
+        secondaryHex: '#38BDF8',
+        tertiaryHex: '#A78BFA',
+        intense: true,
+        outerSpeed: -1.45,
+        midSpeed: 2.1,
+        arcInterval: 55,
+      },
+      1420
+    );
+
+    fx.addPillar(hitPt.x, hitPt.y + 14, '#38BDF8', 74, 320, 0, 480);
+    fx.addPillar(hitPt.x, hitPt.y + 14, '#FFD758', 42, 320, 0, 560);
+
+    fx.addBolt(skyPt, hitPt, '#FFD758', {
+      jitter: 25,
+      width: 18,
+      delay: 0,
+      dur: 840,
+      branches: 4,
+      coreHex: '#FFF7AE',
+    });
+    fx.addBolt({ x: skyPt.x + 20, y: skyPt.y }, hitPt, '#38BDF8', {
+      jitter: 22,
+      width: 10.5,
+      delay: 28,
+      dur: 760,
+      branches: 3,
+      coreHex: '#E0F2FE',
+    });
+    fx.addBolt({ x: skyPt.x - 20, y: skyPt.y }, hitPt, '#A78BFA', {
+      jitter: 19,
+      width: 7.5,
+      delay: 52,
+      dur: 700,
+      branches: 2,
+      coreHex: '#F3E8FF',
+    });
+
+    fx.addGlowBurst(hitPt.x, hitPt.y, '#FFFFFF', 44, 224, 0, 620, 0.98);
+    fx.addShockwave(hitPt.x, hitPt.y, '#FFD758', 16, 102, 0, 740, 0.96);
+    fx.addShockwave(hitPt.x, hitPt.y, '#38BDF8', 12, 84, 85, 680, 0.9);
+    fx.addShockwave(hitPt.x, hitPt.y, '#A78BFA', 10, 64, 155, 620, 0.85);
+
+    fx.spawnParticles(hitPt.x, hitPt.y, 12, ['#18181B', '#3F3F46'], {
+      kind: 'smoke',
+      speedMin: 28,
+      speedMax: 94,
+      sizeMin: 54,
+      sizeMax: 98,
+    });
+    fx.spawnParticles(hitPt.x, hitPt.y, 38, ['#FFD758', '#38BDF8', '#A78BFA', '#FFFFFF'], {
+      kind: 'spark',
+      speedMin: 120,
+      speedMax: 325,
+      sizeMin: 14,
+      sizeMax: 28,
+    });
+    fx.spawnParticles(hitPt.x, hitPt.y, 14, ['#FFD758', '#38BDF8', '#FFFFFF'], {
+      kind: 'star',
+      speedMin: 60,
+      speedMax: 200,
+      sizeMin: 14,
+      sizeMax: 28,
+    });
+  },
+
+  // 5. ★ REVAMP: อัสนีบาตทลายนภา (Cataclysmic Horizon) — วงแหวนดาราจักรอัสนี Astrolabe 3 ชั้น + ฟ้าผ่า 9 สาย 3 สี
   cataclysmic_horizon(fx, { fxCenter, hitPoints, areaR, ts }) {
     fx.setDuration(2200);
 
-    // เมฆพายุหมุนรอบพื้นที่ 5×5
     fx.spawnParticles(fxCenter.x, fxCenter.y, 18, ['#1E1B2E', '#0F172A', '#312E81'], {
       kind: 'smoke',
       speedMin: 18,
@@ -422,7 +556,6 @@ export const PIXI_ELRANDO_HANDLERS = {
       lifeMax: 2050,
     });
 
-    // วงแหวนดาราจักรอัสนี 3 ชั้นขนาดใหญ่เต็มพื้นที่ Burst (ขลังและมีไฟช็อตเชื่อม 6 มุมตลอดเวลา)
     fx.addAstrolabe(
       fxCenter.x,
       fxCenter.y,
@@ -480,7 +613,6 @@ export const PIXI_ELRANDO_HANDLERS = {
       });
     });
 
-    // คลื่นพายุ 3 ชั้น 3 สีขยายกวาดเต็มขอบฟ้า
     fx.addShockwave(fxCenter.x, fxCenter.y, '#FFD758', 22, areaR * 1.15, 40, 1080, 0.96);
     fx.addShockwave(fxCenter.x, fxCenter.y, '#38BDF8', 18, areaR * 1.24, 170, 1080, 0.92);
     fx.addShockwave(fxCenter.x, fxCenter.y, '#A78BFA', 14, areaR * 1.34, 300, 1060, 0.88);

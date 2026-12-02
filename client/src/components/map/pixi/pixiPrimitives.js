@@ -1,6 +1,55 @@
-import { Container, Graphics, Sprite, Texture } from 'pixi.js';
+import { Container, Graphics, Sprite, Text } from 'pixi.js';
+import {
+  getBeamPillarTexture,
+  getCrescentTexture,
+  getCurvedClawTexture,
+  getGlowTexture,
+  getOrbTexture,
+  getPetalTexture,
+  getShardTexture,
+  getShockwaveTexture,
+  getSmokeTexture,
+  getSparkTexture,
+  getStarTexture,
+  getTaperedCutTexture,
+  hexToInt,
+  hexToRgba,
+} from './pixiTextures.js';
+import {
+  createBotanicalFiligreeSigil,
+  createCrescentBladeSigil,
+  createDemonSealSigil,
+  createHarmonicRoseSigil,
+  createPixiCharacterSigil,
+  createPredatoryTelegraph,
+  createStormAstrolabe,
+  resolveSigilVariant,
+} from './pixiSigils.js';
 
-const TEXTURE_CACHE = new Map();
+export {
+  getBeamPillarTexture,
+  getCrescentTexture,
+  getCurvedClawTexture,
+  getGlowTexture,
+  getOrbTexture,
+  getPetalTexture,
+  getShardTexture,
+  getShockwaveTexture,
+  getSmokeTexture,
+  getSparkTexture,
+  getStarTexture,
+  getTaperedCutTexture,
+  hexToInt,
+  hexToRgba,
+  createBotanicalFiligreeSigil,
+  createCrescentBladeSigil,
+  createDemonSealSigil,
+  createHarmonicRoseSigil,
+  createPixiCharacterSigil,
+  createPredatoryTelegraph,
+  createStormAstrolabe,
+  resolveSigilVariant,
+};
 
 export function rand(min, max) {
   return min + Math.random() * (max - min);
@@ -20,29 +69,6 @@ export function easeInOutCubic(x) {
   return c < 0.5 ? 4 * c * c * c : 1 - Math.pow(-2 * c + 2, 3) / 2;
 }
 
-export function hexToInt(hex) {
-  if (typeof hex === 'number') return hex;
-  const clean = String(hex || '#FFD758').replace('#', '').trim();
-  const full =
-    clean.length === 3
-      ? clean
-          .split('')
-          .map((c) => c + c)
-          .join('')
-      : clean.padEnd(6, 'F').slice(0, 6);
-  const parsed = parseInt(full, 16);
-  return Number.isNaN(parsed) ? 0xffd758 : parsed;
-}
-
-export function hexToRgba(hex, alpha = 1) {
-  const num = hexToInt(hex);
-  const r = (num >> 16) & 255;
-  const g = (num >> 8) & 255;
-  const b = num & 255;
-  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
-}
-
-// เบี่ยงจุดหมายออกด้านข้างเมื่อทอย MISS
 export function deflectPoint(origin, target, offsetPx = 46, side = 1) {
   if (!origin || !target) return target;
   const dx = target.x - origin.x;
@@ -57,156 +83,7 @@ export function deflectPoint(origin, target, offsetPx = 46, side = 1) {
   };
 }
 
-// ==================== Offscreen Canvas -> PixiJS GPU Texture Cache ====================
-function getCachedTexture(key, w, h, drawFn) {
-  if (typeof document === 'undefined') return Texture.WHITE;
-  if (TEXTURE_CACHE.has(key)) return TEXTURE_CACHE.get(key);
-
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  if (ctx) drawFn(ctx, w, h);
-
-  const tex = Texture.from(canvas);
-  TEXTURE_CACHE.set(key, tex);
-  return tex;
-}
-
-export function getGlowTexture(hex) {
-  return getCachedTexture(`glow:${hex}`, 128, 128, (ctx, w, h) => {
-    const cx = w / 2;
-    const cy = h / 2;
-    const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, cx);
-    g.addColorStop(0, 'rgba(255, 255, 255, 1)');
-    g.addColorStop(0.2, hexToRgba(hex, 0.85));
-    g.addColorStop(0.55, hexToRgba(hex, 0.25));
-    g.addColorStop(1, hexToRgba(hex, 0));
-    ctx.fillStyle = g;
-    ctx.fillRect(0, 0, w, h);
-  });
-}
-
-// คลื่นพลัง 3 ชั้นแบบ GPU (แสงฟุ้งนอก + วงสีหลัก + เส้นแกนขาวคมกริบ)
-export function getShockwaveTexture(hex) {
-  return getCachedTexture(`shock:${hex}`, 192, 192, (ctx, w, h) => {
-    const cx = w / 2;
-    const cy = h / 2;
-    const r = w * 0.42;
-
-    // ชั้นนอก: แสงฟุ้ง Soft Glow
-    const halo = ctx.createRadialGradient(cx, cy, r - 18, cx, cy, r + 14);
-    halo.addColorStop(0, hexToRgba(hex, 0));
-    halo.addColorStop(0.55, hexToRgba(hex, 0.45));
-    halo.addColorStop(0.75, hexToRgba(hex, 0.22));
-    halo.addColorStop(1, hexToRgba(hex, 0));
-    ctx.fillStyle = halo;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r + 14, 0, Math.PI * 2);
-    ctx.fill();
-
-    // ชั้นกลาง: วงคลื่นสีหลัก
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.strokeStyle = hexToRgba(hex, 0.92);
-    ctx.lineWidth = 6.5;
-    ctx.stroke();
-
-    // ชั้นใน: แกนขาวคมกริบวิ่งนำหน้า
-    ctx.beginPath();
-    ctx.arc(cx, cy, r + 1.5, 0, Math.PI * 2);
-    ctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
-    ctx.lineWidth = 2.2;
-    ctx.stroke();
-  });
-}
-
-export function getSparkTexture(hex) {
-  return getCachedTexture(`spark:${hex}`, 96, 32, (ctx, w, h) => {
-    const cy = h / 2;
-    const grad = ctx.createLinearGradient(0, cy, w, cy);
-    grad.addColorStop(0, hexToRgba(hex, 0));
-    grad.addColorStop(0.32, hexToRgba(hex, 0.8));
-    grad.addColorStop(0.78, '#FFFFFF');
-    grad.addColorStop(1, hexToRgba(hex, 0));
-
-    ctx.fillStyle = grad;
-    ctx.beginPath();
-    ctx.moveTo(2, cy);
-    ctx.quadraticCurveTo(w * 0.65, 2, w - 2, cy);
-    ctx.quadraticCurveTo(w * 0.65, h - 2, 2, cy);
-    ctx.closePath();
-    ctx.fill();
-  });
-}
-
-export function getStarTexture(hex) {
-  return getCachedTexture(`star:${hex}`, 96, 96, (ctx, w, h) => {
-    const cx = w / 2;
-    const cy = h / 2;
-    const g = ctx.createRadialGradient(cx, cy, 1, cx, cy, cx);
-    g.addColorStop(0, '#FFFFFF');
-    g.addColorStop(0.28, hexToRgba(hex, 0.9));
-    g.addColorStop(1, hexToRgba(hex, 0));
-
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.moveTo(cx, 3);
-    ctx.quadraticCurveTo(cx + 4, cy - 4, w - 3, cy);
-    ctx.quadraticCurveTo(cx + 4, cy + 4, cx, h - 3);
-    ctx.quadraticCurveTo(cx - 4, cy + 4, 3, cy);
-    ctx.quadraticCurveTo(cx - 4, cy - 4, cx, 3);
-    ctx.closePath();
-    ctx.fill();
-  });
-}
-
-export function getSmokeTexture(hex) {
-  return getCachedTexture(`smoke:${hex}`, 128, 128, (ctx, w, h) => {
-    const puffs = [
-      [64, 64, 48, 0.44],
-      [48, 56, 36, 0.34],
-      [78, 60, 34, 0.32],
-      [60, 78, 36, 0.3],
-      [66, 46, 32, 0.28],
-    ];
-    for (const [x, y, r, a] of puffs) {
-      const g = ctx.createRadialGradient(x, y, 2, x, y, r);
-      g.addColorStop(0, hexToRgba(hex, a));
-      g.addColorStop(0.55, hexToRgba(hex, a * 0.45));
-      g.addColorStop(1, hexToRgba(hex, 0));
-      ctx.fillStyle = g;
-      ctx.beginPath();
-      ctx.arc(x, y, r, 0, Math.PI * 2);
-      ctx.fill();
-    }
-  });
-}
-
-export function getBeamPillarTexture(hex) {
-  return getCachedTexture(`pillar:${hex}`, 64, 256, (ctx, w, h) => {
-    const hGrad = ctx.createLinearGradient(0, 0, w, 0);
-    hGrad.addColorStop(0, hexToRgba(hex, 0));
-    hGrad.addColorStop(0.28, hexToRgba(hex, 0.65));
-    hGrad.addColorStop(0.5, 'rgba(255, 255, 255, 0.96)');
-    hGrad.addColorStop(0.72, hexToRgba(hex, 0.65));
-    hGrad.addColorStop(1, hexToRgba(hex, 0));
-    ctx.fillStyle = hGrad;
-    ctx.fillRect(0, 0, w, h);
-
-    // ไล่จางปลายบน-ล่างแบบเนียน
-    ctx.globalCompositeOperation = 'destination-in';
-    const vGrad = ctx.createLinearGradient(0, 0, 0, h);
-    vGrad.addColorStop(0, 'rgba(0,0,0,0)');
-    vGrad.addColorStop(0.32, 'rgba(0,0,0,1)');
-    vGrad.addColorStop(0.88, 'rgba(0,0,0,1)');
-    vGrad.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = vGrad;
-    ctx.fillRect(0, 0, w, h);
-  });
-}
-
-// ==================== ตัววาดสายฟ้าหยัก (PixiJS v8 Graphics) ====================
+// ==================== ตัวช่วยสร้างเส้นหยัก, คลื่นไซน์, เกลียว และเถาวัลย์ติดหนาม ====================
 export function sampleJaggedPath(p1, p2, segments = 8, jitter = 18) {
   const pts = [{ x: p1.x, y: p1.y }];
   const dx = p2.x - p1.x;
@@ -228,6 +105,60 @@ export function sampleJaggedPath(p1, p2, segments = 8, jitter = 18) {
   return pts;
 }
 
+export function sampleSineWavePath(p1, p2, cycles = 3, amp = 14, phase = 0, steps = 28) {
+  const pts = [];
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const env = Math.sin(t * Math.PI);
+    const wave = Math.sin(t * Math.PI * 2 * cycles + phase) * amp * env;
+    pts.push({ x: p1.x + dx * t + nx * wave, y: p1.y + dy * t + ny * wave });
+  }
+  return pts;
+}
+
+export function sampleSpiralPath(cx, cy, startR, endR, turns = 2.6, offsetAng = 0, steps = 36) {
+  const pts = [];
+  for (let i = 0; i <= steps; i++) {
+    const t = i / steps;
+    const ang = offsetAng + t * Math.PI * 2 * turns;
+    const r = startR + (endR - startR) * t;
+    pts.push({ x: cx + Math.cos(ang) * r, y: cy + Math.sin(ang) * r });
+  }
+  return pts;
+}
+
+export function sampleFlowingVinePoints(
+  p1,
+  p2,
+  { bend = 34, waveAmp = 10, waveCycles = 1.8, phase = 0, steps = 24, progress = 1 } = {}
+) {
+  const dx = p2.x - p1.x;
+  const dy = p2.y - p1.y;
+  const len = Math.hypot(dx, dy) || 1;
+  const nx = -dy / len;
+  const ny = dx / len;
+
+  const maxStep = Math.max(2, Math.round(steps * Math.min(1, Math.max(0.05, progress))));
+  const out = [];
+  for (let i = 0; i <= maxStep; i++) {
+    const t = i / steps;
+    const arch = Math.sin(t * Math.PI) * bend;
+    const ripple = Math.sin(t * Math.PI * 2 * waveCycles + phase) * waveAmp * Math.sin(t * Math.PI);
+    const off = arch + ripple;
+    out.push({
+      x: p1.x + dx * t + nx * off,
+      y: p1.y + dy * t + ny * off,
+    });
+  }
+  return out;
+}
+
 export function drawLayeredBolt(
   g,
   pts,
@@ -237,224 +168,217 @@ export function drawLayeredBolt(
 
   const trace = () => {
     g.moveTo(pts[0].x, pts[0].y);
-    for (let i = 1; i < pts.length; i++) {
-      g.lineTo(pts[i].x, pts[i].y);
-    }
+    for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
   };
 
-  // ชั้น 1: แสงฟุ้งนอกหนา
   trace();
-  g.stroke({
-    width: width * 1.55,
-    color: hexToInt(colorHex),
-    alpha: alpha * 0.42,
-    cap: 'round',
-    join: 'round',
-  });
-
-  // ชั้น 2: เนื้อสายฟ้าหลัก
+  g.stroke({ width: width * 1.55, color: hexToInt(colorHex), alpha: alpha * 0.42, cap: 'round', join: 'round' });
   trace();
-  g.stroke({
-    width: width * 0.62,
-    color: hexToInt(coreHex),
-    alpha: alpha * 0.9,
-    cap: 'round',
-    join: 'round',
-  });
-
-  // ชั้น 3: แกนขาวสว่างจ้า
+  g.stroke({ width: width * 0.62, color: hexToInt(coreHex), alpha: alpha * 0.9, cap: 'round', join: 'round' });
   trace();
-  g.stroke({
-    width: Math.max(1.8, width * 0.24),
-    color: 0xffffff,
-    alpha,
-    cap: 'round',
-    join: 'round',
-  });
+  g.stroke({ width: Math.max(1.8, width * 0.24), color: 0xffffff, alpha, cap: 'round', join: 'round' });
 }
 
-// ==================== วงแหวนดาราจักรอัสนี 3 ชั้น (Celestial Storm Astrolabe) ====================
-export function createStormAstrolabe(
-  x,
-  y,
-  radius,
+export function drawStrokePath(g, pts, { colorHex = '#FFFFFF', width = 4, alpha = 1 } = {}) {
+  if (!pts || pts.length < 2 || alpha <= 0.01) return;
+  g.moveTo(pts[0].x, pts[0].y);
+  for (let i = 1; i < pts.length; i++) g.lineTo(pts[i].x, pts[i].y);
+  g.stroke({ width, color: hexToInt(colorHex), alpha, cap: 'round', join: 'round' });
+}
+
+// วาดเถาวัลย์โค้งพริ้วพร้อมหนามกุหลาบแหลมจริงและใบอ่อนบน PixiJS Graphics
+export function drawThornyVinePixi(
+  g,
+  points,
   {
-    primaryHex = '#FFD758',
-    secondaryHex = '#38BDF8',
-    tertiaryHex = '#A78BFA',
-    intense = false,
+    width = 6.5,
+    vineHex = '#34D399',
+    glowHex = '#A4D0C1',
+    thornHex = '#F472B6',
+    coreHex = '#F4DDA7',
+    thornEvery = 3,
+    thornLen = 11,
+    alpha = 1,
+    leafTips = true,
   } = {}
 ) {
-  const container = new Container();
-  container.position.set(x, y);
-  container.scale.set(0.15);
-  container.alpha = 0;
+  if (!points || points.length < 2 || alpha <= 0.01) return;
 
-  const primary = hexToInt(primaryHex);
-  const secondary = hexToInt(secondaryHex);
-  const tertiary = hexToInt(tertiaryHex);
-
-  // แสงพื้นฟุ้งนุ่ม
-  const bgGlow = new Sprite(getGlowTexture(primaryHex));
-  bgGlow.anchor.set(0.5);
-  bgGlow.width = radius * 2.4;
-  bgGlow.height = radius * 2.4;
-  bgGlow.alpha = intense ? 0.5 : 0.34;
-  bgGlow.blendMode = 'add';
-  container.addChild(bgGlow);
-
-  // --- ชั้นที่ 1 (Outer): วงแหวนอักขระรูนโบราณ + แถบโค้งขาดช่วงหมุนตามเข็ม ---
-  const outer = new Container();
-  const outerG = new Graphics();
-  outerG.blendMode = 'add';
-
-  // วงแหวนหลักและวงรอง
-  outerG.circle(0, 0, radius).stroke({ width: intense ? 3 : 2.2, color: primary, alpha: 0.92 });
-  outerG.circle(0, 0, radius * 0.87).stroke({ width: 1.4, color: secondary, alpha: 0.72 });
-
-  // แถบวงโค้งรูนหนา 6 ช่วงขาดตอนรอบนอก (ใช้ moveTo ก่อน arc เสมอสำหรับ Pixi v8)
-  const arcSpan = (Math.PI * 2) / 12;
-  for (let i = 0; i < 6; i++) {
-    const startA = i * arcSpan * 2;
-    const endA = startA + arcSpan * 1.15;
-    const rArc = radius * 1.07;
-    outerG.moveTo(Math.cos(startA) * rArc, Math.sin(startA) * rArc);
-    outerG.arc(0, 0, rArc, startA, endA);
-    outerG.stroke({
-      width: intense ? 4 : 2.8,
-      color: i % 2 === 0 ? primary : secondary,
-      alpha: 0.88,
-      cap: 'round',
-    });
-  }
-
-  // ขีดองศา 24 ทิศ + เข็มเข็มทิศ 8 ทิศ
-  for (let i = 0; i < 24; i++) {
-    const a = (i / 24) * Math.PI * 2;
-    const isMajor = i % 3 === 0;
-    const r1 = radius * (isMajor ? 0.81 : 0.88);
-    const r2 = radius * (isMajor ? 1.0 : 0.96);
-    outerG.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
-    outerG.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
-    outerG.stroke({
-      width: isMajor ? 2.2 : 1,
-      color: isMajor ? 0xffffff : primary,
-      alpha: isMajor ? 0.9 : 0.55,
-    });
-  }
-
-  outer.addChild(outerG);
-  container.addChild(outer);
-
-  // --- ชั้นที่ 2 (Middle): ดาราจักร 6 แฉกเชื่อมหมุดสายฟ้า 6 มุมหมุนทวนเข็ม ---
-  const middle = new Container();
-  const midG = new Graphics();
-  midG.blendMode = 'add';
-
-  const nodePositions = [];
-  for (let i = 0; i < 6; i++) {
-    const a = (i / 6) * Math.PI * 2 - Math.PI / 2;
-    nodePositions.push({
-      x: Math.cos(a) * (radius * 0.78),
-      y: Math.sin(a) * (radius * 0.78),
-    });
-  }
-
-  // สามเหลี่ยมคู่ไขว้เป็นดาราจักร 6 แฉก
-  const drawTri = (indices, col, w, al) => {
-    const p0 = nodePositions[indices[0]];
-    const p1 = nodePositions[indices[1]];
-    const p2 = nodePositions[indices[2]];
-    midG.moveTo(p0.x, p0.y).lineTo(p1.x, p1.y).lineTo(p2.x, p2.y).closePath();
-    midG.stroke({ width: w, color: col, alpha: al, join: 'round' });
+  const traceStem = () => {
+    g.moveTo(points[0].x, points[0].y);
+    for (let i = 1; i < points.length - 1; i++) {
+      const mx = (points[i].x + points[i + 1].x) / 2;
+      const my = (points[i].y + points[i + 1].y) / 2;
+      g.quadraticCurveTo(points[i].x, points[i].y, mx, my);
+    }
+    const last = points[points.length - 1];
+    g.lineTo(last.x, last.y);
   };
-  drawTri([0, 2, 4], primary, intense ? 2.8 : 2.1, 0.9);
-  drawTri([1, 3, 5], secondary, intense ? 2.6 : 1.9, 0.88);
 
-  // วงโคจรด้านใน
-  midG.circle(0, 0, radius * 0.45).stroke({ width: 1.8, color: tertiary, alpha: 0.78 });
+  traceStem();
+  g.stroke({ width: width * 2.1, color: hexToInt(glowHex), alpha: 0.34 * alpha, cap: 'round', join: 'round' });
+  traceStem();
+  g.stroke({ width, color: hexToInt(vineHex), alpha: 0.92 * alpha, cap: 'round', join: 'round' });
+  traceStem();
+  g.stroke({ width: Math.max(1.4, width * 0.3), color: hexToInt(coreHex), alpha: 0.78 * alpha, cap: 'round', join: 'round' });
 
-  // หมุดสายฟ้า 6 มุมเรืองแสง
-  for (let i = 0; i < 6; i++) {
-    const np = nodePositions[i];
-    const orb = new Sprite(getStarTexture(i % 2 === 0 ? secondaryHex : primaryHex));
-    orb.anchor.set(0.5);
-    orb.position.set(np.x, np.y);
-    const sz = Math.max(14, radius * 0.34);
-    orb.width = sz;
-    orb.height = sz;
-    orb.blendMode = 'add';
-    middle.addChild(orb);
+  const thornColor = hexToInt(thornHex);
+  const glowColor = hexToInt(glowHex);
+
+  for (let i = 2; i < points.length - 1; i += thornEvery) {
+    const prev = points[i - 1];
+    const cur = points[i];
+    const next = points[i + 1];
+    const tx = next.x - prev.x;
+    const ty = next.y - prev.y;
+    const tLen = Math.hypot(tx, ty) || 1;
+    const ux = tx / tLen;
+    const uy = ty / tLen;
+    const side = Math.floor(i / thornEvery) % 2 === 0 ? 1 : -1;
+    const nx = -uy * side;
+    const ny = ux * side;
+
+    const taper = 0.65 + Math.sin((i / points.length) * Math.PI) * 0.45;
+    const len = thornLen * taper;
+    const baseHalf = Math.max(2.2, width * 0.42);
+
+    const b1x = cur.x - ux * baseHalf;
+    const b1y = cur.y - uy * baseHalf;
+    const b2x = cur.x + ux * baseHalf;
+    const b2y = cur.y + uy * baseHalf;
+    const tipX = cur.x + nx * len - ux * (len * 0.22);
+    const tipY = cur.y + ny * len - uy * (len * 0.22);
+    const ctrlX = cur.x + nx * (len * 0.55) + ux * (len * 0.16);
+    const ctrlY = cur.y + ny * (len * 0.55) + uy * (len * 0.16);
+
+    g.moveTo(b1x, b1y).quadraticCurveTo(ctrlX, ctrlY, tipX, tipY).lineTo(b2x, b2y).closePath();
+    g.fill({ color: thornColor, alpha: 0.94 * alpha });
+    g.stroke({ width: 0.9, color: 0xfffbeb, alpha: 0.62 * alpha });
+
+    if (leafTips && i % (thornEvery * 2) === 0) {
+      const lnx = -nx;
+      const lny = -ny;
+      const lTipX = cur.x + lnx * (len * 0.85) + ux * (len * 0.35);
+      const lTipY = cur.y + lny * (len * 0.85) + uy * (len * 0.35);
+      g.moveTo(cur.x, cur.y)
+        .quadraticCurveTo(cur.x + lnx * (len * 0.6) - ux * 2, cur.y + lny * (len * 0.6) - uy * 2, lTipX, lTipY)
+        .quadraticCurveTo(cur.x + lnx * (len * 0.25) + ux * (len * 0.45), cur.y + lny * (len * 0.25) + uy * (len * 0.45), cur.x, cur.y)
+        .closePath();
+      g.fill({ color: glowColor, alpha: 0.72 * alpha });
+    }
   }
-  middle.addChild(midG);
-  container.addChild(middle);
-
-  // --- ชั้นที่ 3 (Core): ดวงตาพายุสีครามขอบทอง + กระแสไฟช็อตเชื่อมมุมต่อมุมแบบ Real-time ---
-  const core = new Container();
-  const coreG = new Graphics();
-  coreG.circle(0, 0, radius * 0.28).fill({ color: 0x0b1026, alpha: intense ? 0.76 : 0.55 });
-  coreG.circle(0, 0, radius * 0.28).stroke({ width: 2.2, color: primary, alpha: 0.95 });
-  coreG.circle(0, 0, radius * 0.16).stroke({ width: 1.4, color: secondary, alpha: 0.85 });
-  core.addChild(coreG);
-
-  const coreStar = new Sprite(getStarTexture(secondaryHex));
-  coreStar.anchor.set(0.5);
-  coreStar.width = radius * 0.62;
-  coreStar.height = radius * 0.62;
-  coreStar.blendMode = 'add';
-  core.addChild(coreStar);
-  container.addChild(core);
-
-  // เส้นสายฟ้าช็อตเชื่อมมุมต่อมุมระหว่างหมุด 6 จุดแบบมีชีวิต
-  const liveArcG = new Graphics();
-  liveArcG.blendMode = 'add';
-  middle.addChild(liveArcG);
-
-  let lastArcMs = -999;
-
-  return {
-    container,
-    outer,
-    middle,
-    core,
-    update(tMs, { outerSpeed = 0.9, midSpeed = -1.35, arcInterval = 70, chargeRatio = 1 } = {}) {
-      const sec = tMs / 1000;
-      outer.rotation = sec * outerSpeed;
-      middle.rotation = sec * midSpeed;
-      coreStar.rotation = -sec * 2.2;
-
-      const eyePulse = 0.86 + Math.sin(tMs * 0.018) * 0.14;
-      core.scale.set(eyePulse);
-      bgGlow.alpha = (intense ? 0.45 : 0.3) * (0.65 + chargeRatio * 0.55);
-
-      if (tMs - lastArcMs >= arcInterval) {
-        lastArcMs = tMs;
-        liveArcG.clear();
-        const pairCount = intense ? 3 : 2;
-        for (let k = 0; k < pairCount; k++) {
-          const i1 = Math.floor(Math.random() * 6);
-          const i2 = (i1 + (Math.random() < 0.5 ? 1 : 2)) % 6;
-          const pts = sampleJaggedPath(nodePositions[i1], nodePositions[i2], 4, radius * 0.12);
-          drawLayeredBolt(liveArcG, pts, {
-            colorHex: k === 0 ? secondaryHex : k === 1 ? primaryHex : tertiaryHex,
-            coreHex: '#FFFFFF',
-            width: intense ? 4.2 : 3.2,
-            alpha: 0.88,
-          });
-        }
-      }
-    },
-  };
 }
 
-// ==================== ตัวจัดการเอฟเฟกต์กลางสำหรับ PixiJS (GPU 60fps) ====================
+// ==================== ตัวสร้างโหนดเฉพาะตัว (ดอกไม้, ผีเสื้อ, รอยแยกมิติ) ====================
+export function createPixiFlower(x, y, petalHex = '#F472B6', coreHex = '#FFFBEB', scaleBase = 1, petals = 5) {
+  const flower = new Container();
+  flower.position.set(x, y);
+  flower.scale.set(0.01);
+
+  const glow = new Sprite(getGlowTexture(petalHex));
+  glow.anchor.set(0.5);
+  glow.width = 52 * scaleBase;
+  glow.height = 52 * scaleBase;
+  glow.alpha = 0.55;
+  glow.blendMode = 'add';
+  flower.addChild(glow);
+
+  const pTex = getPetalTexture(petalHex, coreHex);
+  const pw = 26 * scaleBase;
+  const ph = 16 * scaleBase;
+  const stepRad = (Math.PI * 2) / petals;
+  for (let i = 0; i < petals; i++) {
+    const p = new Sprite(pTex);
+    p.anchor.set(0.08, 0.5);
+    p.width = pw;
+    p.height = ph;
+    p.rotation = i * stepRad;
+    p.alpha = 0.94;
+    p.blendMode = 'add';
+    flower.addChild(p);
+  }
+
+  const core = new Sprite(getGlowTexture(coreHex));
+  core.anchor.set(0.5);
+  core.width = 20 * scaleBase;
+  core.height = 20 * scaleBase;
+  core.alpha = 0.96;
+  core.blendMode = 'add';
+  flower.addChild(core);
+
+  return flower;
+}
+
+export function createPixiButterfly(wingHex = '#F472B6', tipHex = '#FFFBEB', scaleBase = 1) {
+  const container = new Container();
+  container.scale.set(scaleBase);
+
+  const g = new Graphics();
+  g.blendMode = 'add';
+  const fillCol = hexToInt(wingHex);
+  const strokeCol = hexToInt(tipHex);
+
+  const drawWing = (dir) => {
+    g.moveTo(0, 0)
+      .bezierCurveTo(dir * 12, -13, dir * 18, -3, dir * 10, 3)
+      .bezierCurveTo(dir * 14, 9, dir * 6, 13, 0, 4)
+      .closePath();
+    g.fill({ color: fillCol, alpha: 0.88 });
+    g.stroke({ width: 1.1, color: strokeCol, alpha: 0.8 });
+  };
+  drawWing(-1);
+  drawWing(1);
+
+  container.addChild(g);
+  return container;
+}
+
+export function createPixiRift(x, y, outerHex = '#818CF8', coreHex = '#FFFFFF', scaleBase = 1) {
+  const container = new Container();
+  container.position.set(x, y);
+  container.scale.set(0.01);
+
+  const glow = new Sprite(getGlowTexture(outerHex));
+  glow.anchor.set(0.5);
+  glow.width = 84 * scaleBase;
+  glow.height = 84 * scaleBase;
+  glow.alpha = 0.64;
+  glow.blendMode = 'add';
+  container.addChild(glow);
+
+  const g = new Graphics();
+  g.blendMode = 'add';
+  const h = 44 * scaleBase;
+  const w = 19 * scaleBase;
+  const drawShape = (s, col, al) => {
+    g.moveTo(0, -h * s)
+      .quadraticCurveTo(w * 0.18 * s, -h * 0.18 * s, w * s, 0)
+      .quadraticCurveTo(w * 0.18 * s, h * 0.18 * s, 0, h * s)
+      .quadraticCurveTo(-w * 0.18 * s, h * 0.18 * s, -w * s, 0)
+      .quadraticCurveTo(-w * 0.18 * s, -h * 0.18 * s, 0, -h * s)
+      .closePath();
+    g.fill({ color: hexToInt(col), alpha: al });
+  };
+  drawShape(1.22, outerHex, 0.56);
+  drawShape(0.82, coreHex, 0.94);
+
+  container.addChild(g);
+  return container;
+}
+
+// ==================== ตัวจัดการเอฟเฟกต์กลาง PixiJS (รองรับครบทุกธาตุ 60fps GPU) ====================
 export function createPixiVfxBuilder(rootContainer) {
   const rings = [];
   const glows = [];
   const pillars = [];
   const bolts = [];
   const particles = [];
-  const astrolabes = [];
+  const sigils = [];
+  const spinners = [];
+  const blooms = [];
+  const slashes = [];
+  const projectiles = [];
+  const floatTexts = [];
   const updaters = [];
   let duration = 1600;
 
@@ -478,7 +402,6 @@ export function createPixiVfxBuilder(rootContainer) {
       updaters.push(fn);
     },
 
-    // คลื่นพลัง 3 ชั้นแบบ GPU
     addShockwave(x, y, hex, startR = 14, endR = 96, delay = 0, dur = 620, peak = 0.95) {
       const sp = new Sprite(getShockwaveTexture(hex));
       sp.anchor.set(0.5);
@@ -501,10 +424,11 @@ export function createPixiVfxBuilder(rootContainer) {
       return sp;
     },
 
-    addPillar(x, y, hex, width = 46, height = 270, delay = 0, dur = 480) {
+    addPillar(x, y, hex, width = 46, height = 270, delay = 0, dur = 480, rotationDeg = 0) {
       const sp = new Sprite(getBeamPillarTexture(hex));
       sp.anchor.set(0.5, 1);
       sp.position.set(x, y);
+      sp.rotation = (rotationDeg * Math.PI) / 180;
       sp.width = width;
       sp.height = height;
       sp.alpha = 0;
@@ -528,10 +452,49 @@ export function createPixiVfxBuilder(rootContainer) {
     },
 
     addAstrolabe(x, y, radius, opts = {}, dur = 1850) {
-      const ast = createStormAstrolabe(x, y, radius, opts);
-      rootContainer.addChild(ast.container);
-      astrolabes.push({ ast, dur, opts });
-      return ast;
+      const sig = createStormAstrolabe(x, y, radius, opts);
+      rootContainer.addChild(sig.container);
+      sigils.push({ sig, dur, opts });
+      return sig;
+    },
+
+    addSigil(variant, x, y, radius, opts = {}, dur = 1600) {
+      const sig = createPixiCharacterSigil(variant, x, y, radius, opts);
+      rootContainer.addChild(sig.container);
+      sigils.push({ sig, dur, opts });
+      return sig;
+    },
+
+    addSpinner(node, rotSpeedRad = 1.0, targetScale = 1, dur = 1480) {
+      node.scale.set(0.15);
+      node.alpha = 0;
+      rootContainer.addChild(node);
+      spinners.push({ node, rotSpeedRad, targetScale, dur });
+      return node;
+    },
+
+    addBloom(node, delay = 0, maxScale = 1.16, rotSpeedRad = 0.7, dur = 1260) {
+      node.scale.set(0.01);
+      node.alpha = 0;
+      rootContainer.addChild(node);
+      blooms.push({ node, delay, maxScale, rotSpeedRad, dur });
+      return node;
+    },
+
+    addSlash(node, delay = 0, dur = 500, rotSpinRad = 0) {
+      node.scale.set(0.22);
+      node.alpha = 0;
+      rootContainer.addChild(node);
+      slashes.push({ node, delay, dur, rotSpinRad });
+      return node;
+    },
+
+    addProjectile(node, p1, p2, dur = 200, delay = 0) {
+      node.position.set(p1.x, p1.y);
+      node.alpha = 0;
+      rootContainer.addChild(node);
+      projectiles.push({ node, p1, p2, dur, delay });
+      return node;
     },
 
     spawnParticles(
@@ -571,6 +534,14 @@ export function createPixiVfxBuilder(rootContainer) {
           h = sz * 0.48;
         } else if (kind === 'star') {
           tex = getStarTexture(hex);
+        } else if (kind === 'petal') {
+          tex = getPetalTexture(hex, '#FFFBEB');
+          w = sz * 1.25;
+          h = sz * 0.72;
+        } else if (kind === 'shard') {
+          tex = getShardTexture(hex, '#FFFFFF');
+          w = sz * 1.15;
+          h = sz * 0.68;
         } else if (kind === 'smoke') {
           tex = getSmokeTexture(hex);
           blend = 'normal';
@@ -596,11 +567,46 @@ export function createPixiVfxBuilder(rootContainer) {
           vy,
           drag,
           gravity,
+          swayPhase: rand(0, Math.PI * 2),
           rotSpeed: kind === 'spark' ? 0 : rand(-3.5, 3.5),
-          delay: delayBase + rand(0, 110),
+          delay: delayBase + rand(0, 120),
           maxLife: rand(lifeMin, lifeMax),
           baseW: w,
           baseH: h,
+        });
+      }
+    },
+
+    spawnFloatGlyphs(cx, cy, glyphs, palette, count, spreadR, delayBase = 0) {
+      for (let i = 0; i < count; i++) {
+        const ang = (i / Math.max(1, count)) * Math.PI * 2 + rand(-0.25, 0.25);
+        const rad = rand(spreadR * 0.22, spreadR);
+        const gx = cx + Math.cos(ang) * rad;
+        const gy = cy + Math.sin(ang) * rad;
+        const hex = palette[i % palette.length];
+        const node = new Text({
+          text: glyphs[i % glyphs.length],
+          style: {
+            fontFamily: 'Cinzel, Noto Sans Thai, serif',
+            fontSize: Math.round(rand(18, 28)),
+            fontWeight: 'bold',
+            fill: hex,
+            stroke: { color: 0x090b12, width: 2.5 },
+          },
+        });
+        node.anchor.set(0.5);
+        node.position.set(gx, gy);
+        node.alpha = 0;
+        node.blendMode = 'add';
+        rootContainer.addChild(node);
+        floatTexts.push({
+          node,
+          x0: gx,
+          y0: gy,
+          vy: rand(-52, -92),
+          phase: rand(0, Math.PI * 2),
+          delay: delayBase + i * 45,
+          dur: 1150,
         });
       }
     },
@@ -610,7 +616,6 @@ export function createPixiVfxBuilder(rootContainer) {
 
       for (const fn of updaters) fn(mt, dtSec);
 
-      // อัปเดตสายฟ้าหยักแตกแขนง
       for (const b of bolts) {
         const lt = mt - b.delay;
         if (lt < 0 || lt > b.dur) {
@@ -619,19 +624,12 @@ export function createPixiVfxBuilder(rootContainer) {
           continue;
         }
         const bp = lt / b.dur;
-        const alpha = bp < 0.55 ? 0.78 + Math.random() * 0.22 : Math.max(0, 1 - (bp - 0.55) / 0.45);
-        b.g.alpha = alpha;
-
+        b.g.alpha = bp < 0.55 ? 0.78 + Math.random() * 0.22 : Math.max(0, 1 - (bp - 0.55) / 0.45);
         if (lt - b.lastTick >= 46) {
           b.lastTick = lt;
           b.g.clear();
           const mainPts = sampleJaggedPath(b.p1, b.p2, 8, b.jitter);
-          drawLayeredBolt(b.g, mainPts, {
-            colorHex: b.hex,
-            coreHex: b.coreHex,
-            width: b.width,
-            alpha: 1,
-          });
+          drawLayeredBolt(b.g, mainPts, { colorHex: b.hex, coreHex: b.coreHex, width: b.width, alpha: 1 });
           for (let k = 0; k < b.branches; k++) {
             const pick = mainPts[Math.floor(rand(1, mainPts.length - 1))];
             const endPt = { x: pick.x + rand(-62, 62), y: pick.y + rand(-62, 62) };
@@ -646,7 +644,6 @@ export function createPixiVfxBuilder(rootContainer) {
         }
       }
 
-      // อัปเดตคลื่นพลัง 3 ชั้น
       for (const r of rings) {
         const lt = mt - r.delay;
         if (lt < 0 || lt > r.dur) {
@@ -660,7 +657,6 @@ export function createPixiVfxBuilder(rootContainer) {
         r.node.alpha = Math.pow(1 - rp, 1.35) * r.peak;
       }
 
-      // อัปเดตแสงแฟลชฟุ้ง
       for (const g of glows) {
         const lt = mt - g.delay;
         if (lt < 0 || lt > g.dur) {
@@ -675,7 +671,6 @@ export function createPixiVfxBuilder(rootContainer) {
         g.node.alpha = Math.max(0, a);
       }
 
-      // อัปเดตเสาฟ้าผ่า
       for (const pl of pillars) {
         const lt = mt - pl.delay;
         if (lt < 0 || lt > pl.dur) {
@@ -688,17 +683,77 @@ export function createPixiVfxBuilder(rootContainer) {
         pl.node.alpha = a * 0.92;
       }
 
-      // อัปเดต Astrolabe กลางวง
-      for (const item of astrolabes) {
+      for (const item of sigils) {
         const ap = Math.min(1, mt / item.dur);
         const sc = 0.22 + easeOutExpo(Math.min(1, ap / 0.22)) * 0.78;
-        item.ast.container.scale.set(sc);
-        item.ast.update(mt, item.opts);
+        item.sig.container.scale.set(sc);
+        item.sig.update(mt, { ...item.opts, chargeRatio: Math.min(1, ap * 2.5) });
         const a = ap < 0.14 ? ap / 0.14 : ap < 0.68 ? 1 : Math.max(0, 1 - (ap - 0.68) / 0.32);
-        item.ast.container.alpha = a * 0.96;
+        item.sig.container.alpha = a * 0.96;
       }
 
-      // อัปเดตอนุภาค GPU
+      for (const sp of spinners) {
+        const p = Math.min(1, mt / sp.dur);
+        const sc = Math.max(0.05, (0.2 + easeOutExpo(Math.min(1, p / 0.22)) * 0.8) * sp.targetScale);
+        sp.node.scale.set(sc);
+        sp.node.rotation = (mt / 1000) * sp.rotSpeedRad;
+        sp.node.alpha = p < 0.66 ? 0.92 : Math.max(0, (1 - (p - 0.66) / 0.34) * 0.92);
+      }
+
+      for (const bl of blooms) {
+        const lt = mt - bl.delay;
+        if (lt < 0) {
+          bl.node.alpha = 0;
+          continue;
+        }
+        const bp = Math.min(1, lt / bl.dur);
+        const grow = bp < 0.22 ? easeOutExpo(bp / 0.22) * 1.14 : 1.14 - ((bp - 0.22) / 0.78) * 0.18;
+        bl.node.scale.set(Math.max(0.01, grow * bl.maxScale));
+        bl.node.rotation = (lt / 1000) * bl.rotSpeedRad;
+        bl.node.alpha = bp < 0.65 ? 0.96 : Math.max(0, 1 - (bp - 0.65) / 0.35);
+      }
+
+      for (const sl of slashes) {
+        const lt = mt - sl.delay;
+        if (lt < 0 || lt > sl.dur) {
+          sl.node.alpha = 0;
+          continue;
+        }
+        const sp = lt / sl.dur;
+        const sc = 0.26 + easeOutExpo(Math.min(1, sp / 0.25)) * 0.98;
+        sl.node.scale.set(sc);
+        if (sl.rotSpinRad) {
+          sl.node.rotation += sl.rotSpinRad * dtSec * (1 - sp * 0.7);
+        }
+        sl.node.alpha = sp < 0.32 ? 1 : Math.pow(1 - (sp - 0.32) / 0.68, 1.4);
+      }
+
+      for (const pr of projectiles) {
+        const lt = mt - pr.delay;
+        if (lt < 0 || lt > pr.dur) {
+          pr.node.alpha = 0;
+          continue;
+        }
+        const ep = easeOutCubic(lt / pr.dur);
+        pr.node.position.set(
+          pr.p1.x + (pr.p2.x - pr.p1.x) * ep,
+          pr.p1.y + (pr.p2.y - pr.p1.y) * ep
+        );
+        pr.node.alpha = 1;
+      }
+
+      for (const ft of floatTexts) {
+        const lt = mt - ft.delay;
+        if (lt < 0 || lt > ft.dur) {
+          ft.node.alpha = 0;
+          continue;
+        }
+        const fp = lt / ft.dur;
+        const sec = lt / 1000;
+        ft.node.position.set(ft.x0 + Math.sin(sec * 5 + ft.phase) * 12, ft.y0 + ft.vy * sec);
+        ft.node.alpha = fp < 0.16 ? fp / 0.16 : Math.pow(1 - (fp - 0.16) / 0.84, 1.4);
+      }
+
       for (const pt of particles) {
         const lt = mt - pt.delay;
         if (lt < 0 || lt > pt.maxLife) {
@@ -706,8 +761,9 @@ export function createPixiVfxBuilder(rootContainer) {
           continue;
         }
         const pp = lt / pt.maxLife;
+        const sway = pt.kind === 'petal' ? Math.sin(lt * 0.006 + pt.swayPhase) * 28 * dtSec : 0;
         pt.vy += pt.gravity * dtSec;
-        pt.node.x += pt.vx * dtSec;
+        pt.node.x += pt.vx * dtSec + sway;
         pt.node.y += pt.vy * dtSec;
         pt.vx *= pt.drag;
         pt.vy *= pt.drag;
@@ -722,7 +778,7 @@ export function createPixiVfxBuilder(rootContainer) {
         pt.node.width = Math.max(1, pt.baseW * scaleFactor);
         pt.node.height = Math.max(1, pt.baseH * scaleFactor);
 
-        const maxAlpha = pt.kind === 'smoke' ? 0.52 : 0.98;
+        const maxAlpha = pt.kind === 'smoke' ? 0.54 : 0.98;
         const fade = pp < 0.12 ? pp / 0.12 : Math.pow(1 - (pp - 0.12) / 0.88, 1.35);
         pt.node.alpha = fade * maxAlpha;
       }

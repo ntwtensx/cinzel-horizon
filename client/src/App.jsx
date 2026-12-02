@@ -68,7 +68,24 @@ const MONSTER_STRIKE = {
   targeting: { shape: 'single', rangeFt: 2, affects: 'enemies' },
   roll: { casterStat: 'STR', contestedStat: null, effectDice: '1d8+2', effectType: 'damage' },
   vfxColor: '#FB7185',
-  desc: 'มอนสเตอร์โจมตีเป้าหมายเดี่ยวระยะ 2 ft ทอย 1D20+STR ดาเมจ 1D8+2',
+  vfxStyle: 'monster_strike',
+  sfx: 'monster_strike',
+  desc: 'มอนสเตอร์กระโจนตีประชิดระยะ 2 ft (ไร้กงล้อ) ทอย 1D20+STR ดาเมจ 1D8+2',
+};
+
+const MONSTER_BLAST = {
+  id: 'monster_blast',
+  name: 'Dark Blast',
+  nameTh: 'พลังทมิฬทำลายล้าง',
+  category: 'basic',
+  tier: 'M',
+  cost: { type: 'free', amount: 0 },
+  targeting: { shape: 'single', rangeFt: 5, affects: 'enemies' },
+  roll: { casterStat: 'INT', contestedStat: null, effectDice: '1d8+2', effectType: 'damage' },
+  vfxColor: '#A855F7',
+  vfxStyle: 'monster_blast',
+  sfx: 'monster_blast',
+  desc: 'มอนสเตอร์กางตราผนึกอสูรยิงพลังทมิฬระยะ 5 ft ทอย 1D20+INT ดาเมจ 1D8+2',
 };
 
 function resolveTokenVisual(token) {
@@ -104,6 +121,7 @@ export default function App() {
   const [audioOpen, setAudioOpen] = useState(false);
   const [muted, setMuted] = useState(() => getSfxMuted());
   const [volume, setVolume] = useState(() => getSfxVolume());
+  const [monsterAttackMode, setMonsterAttackMode] = useState('melee');
 
   const session = useAuthStore((s) => s.session);
   const logout = useAuthStore((s) => s.logout);
@@ -217,6 +235,9 @@ export default function App() {
   const selectedActionUsed = Boolean(selectedEntry?.actionUsed);
   const selectedEscapeStatuses = (selectedToken?.statuses || []).filter((s) => s.escapeStat);
 
+  const activeMonsterAbility =
+    monsterAttackMode === 'ranged' ? MONSTER_BLAST : MONSTER_STRIKE;
+
   const canGmAttackSelected =
     Boolean(selectedToken) &&
     selectedToken.role === 'monster' &&
@@ -310,7 +331,7 @@ export default function App() {
     <div className="canvas-shell">
       <BattleCanvas stageRef={stageRef} />
 
-      {/* แผ่น PixiJS WebGL VFX Overlay ซิงค์กล้อง 1:1 กับ Konva */}
+      {/* แผ่น PixiJS WebGL VFX Overlay ซิงค์กล้อง 1:1 กับ Konva ครบทั้ง 5 ฝ่าย */}
       <PixiVfxOverlay stageRef={stageRef} />
 
       <div className="tabletop-vignette" />
@@ -640,7 +661,7 @@ export default function App() {
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 8,
-                  maxWidth: 'min(520px, 100%)',
+                  maxWidth: 'min(540px, 100%)',
                   borderColor: `${selectedVisual.color}66`,
                 }}
               >
@@ -943,53 +964,130 @@ export default function App() {
                             ล้างสถานะ
                           </button>
                         )}
-
-                        {selectedToken.role === 'monster' &&
-                          combatPhase === 'active' &&
-                          !selectedDead &&
-                          livingHeroes.map((hero) => {
-                            const distFt = getGridDistanceFt(
-                              selectedToken.col,
-                              selectedToken.row,
-                              hero.col,
-                              hero.row
-                            );
-                            const outOfRange = !gmBypass && distFt > MONSTER_STRIKE.targeting.rangeFt;
-                            const disabled = !canGmAttackSelected || outOfRange;
-                            return (
-                              <button
-                                key={hero.id}
-                                type="button"
-                                className="btn-gold"
-                                disabled={disabled}
-                                onClick={() =>
-                                  socketActions.castAbility({
-                                    roomCode: room.code,
-                                    casterTokenId: selectedToken.id,
-                                    targetTokenId: hero.id,
-                                    customAbility: MONSTER_STRIKE,
-                                    gmBypass,
-                                  })
-                                }
-                                title={
-                                  outOfRange
-                                    ? `ไกลเกินระยะโจมตี (${distFt} ft / สูงสุด ${MONSTER_STRIKE.targeting.rangeFt} ft)`
-                                    : `สั่ง ${selectedToken.name} โจมตี ${hero.name} (ห่าง ${distFt} ft)`
-                                }
-                                style={{
-                                  padding: '4px 8px',
-                                  fontSize: '0.72rem',
-                                  opacity: disabled ? 0.38 : 1,
-                                }}
-                              >
-                                ⚔️ ตี {hero.icon} {hero.name} ({distFt}ft)
-                              </button>
-                            );
-                          })}
                       </>
                     )}
                   </div>
                 )}
+
+                {/* แผงเลือกโหมดโจมตีมอนสเตอร์ 2 โหมดฝั่ง GM (ประชิดไร้กงล้อ 2 ft vs ยิงพลังทมิฬ 5 ft) */}
+                {isGM &&
+                  selectedToken.role === 'monster' &&
+                  combatPhase === 'active' &&
+                  !selectedDead && (
+                    <div
+                      style={{
+                        display: 'flex',
+                        flexDirection: 'column',
+                        gap: 6,
+                        paddingTop: 6,
+                        borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                      }}
+                    >
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginRight: 2 }}>
+                          โหมดโจมตี:
+                        </span>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => setMonsterAttackMode('melee')}
+                          style={{
+                            padding: '3px 9px',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            color: monsterAttackMode === 'melee' ? '#FFE4E6' : 'var(--text-muted)',
+                            borderColor:
+                              monsterAttackMode === 'melee'
+                                ? '#FB7185'
+                                : 'rgba(255, 255, 255, 0.14)',
+                            background:
+                              monsterAttackMode === 'melee'
+                                ? 'rgba(225, 29, 72, 0.28)'
+                                : 'transparent',
+                          }}
+                          title="โจมตีระยะประชิด 2 ft (ไร้กงล้อ — ง้างกระโจนข่วนกรงเล็บ)"
+                        >
+                          <Swords size={12} /> ประชิด (2ft)
+                        </button>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => setMonsterAttackMode('ranged')}
+                          style={{
+                            padding: '3px 9px',
+                            fontSize: '0.72rem',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            color: monsterAttackMode === 'ranged' ? '#F3E8FF' : 'var(--text-muted)',
+                            borderColor:
+                              monsterAttackMode === 'ranged'
+                                ? '#A855F7'
+                                : 'rgba(255, 255, 255, 0.14)',
+                            background:
+                              monsterAttackMode === 'ranged'
+                                ? 'rgba(168, 85, 247, 0.28)'
+                                : 'transparent',
+                          }}
+                          title="ยิงพลังทมิฬระยะ 5 ft (กางตราผนึกอสูรแล้วยิงลูกพลังมืด)"
+                        >
+                          <Flame size={12} /> ยิงพลัง (5ft)
+                        </button>
+                      </div>
+
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                        {livingHeroes.map((hero) => {
+                          const distFt = getGridDistanceFt(
+                            selectedToken.col,
+                            selectedToken.row,
+                            hero.col,
+                            hero.row
+                          );
+                          const maxRange = activeMonsterAbility.targeting.rangeFt;
+                          const outOfRange = !gmBypass && distFt > maxRange;
+                          const disabled = !canGmAttackSelected || outOfRange;
+                          const isRanged = monsterAttackMode === 'ranged';
+                          return (
+                            <button
+                              key={hero.id}
+                              type="button"
+                              className="btn-gold"
+                              disabled={disabled}
+                              onClick={() =>
+                                socketActions.castAbility({
+                                  roomCode: room.code,
+                                  casterTokenId: selectedToken.id,
+                                  targetTokenId: hero.id,
+                                  customAbility: activeMonsterAbility,
+                                  gmBypass,
+                                })
+                              }
+                              title={
+                                outOfRange
+                                  ? `ไกลเกินระยะ${isRanged ? 'ยิงพลัง' : 'ประชิด'} (${distFt} ft / สูงสุด ${maxRange} ft)`
+                                  : `สั่ง ${selectedToken.name} ใช้ ${activeMonsterAbility.nameTh} ใส่ ${hero.name} (ห่าง ${distFt} ft)`
+                              }
+                              style={{
+                                padding: '4px 8px',
+                                fontSize: '0.72rem',
+                                opacity: disabled ? 0.38 : 1,
+                                background: isRanged
+                                  ? 'linear-gradient(135deg, #9333EA, #E11D48)'
+                                  : undefined,
+                                color: isRanged ? '#FFFBEB' : undefined,
+                              }}
+                            >
+                              {isRanged ? '🔥 ยิง' : '⚔️ ตี'} {hero.icon} {hero.name} ({distFt}ft)
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
               </div>
             )}
           </div>

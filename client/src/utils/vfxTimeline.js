@@ -12,13 +12,13 @@ export const HEAVY_STYLES = new Set([
   'natures_wrath',
   'blossom_of_benevolence',
   'monster_strike',
+  'monster_blast',
 ]);
 
 const FAST_CHARGE_STYLES = new Set([
   'blink_step',
   'shadow_evasion',
   'razor_dash',
-  'monster_strike',
 ]);
 
 export function resolveRollOutcome(vfx) {
@@ -40,6 +40,8 @@ function getImpactOffsetMs(style, outcome) {
   if (style === 'lightning_shackles') return 440; // ชาร์จบอล 220ms -> ขว้างถึงเป้า 440ms
   if (style === 'luminous_bolt') return 390; // ยิง 3 นัดรัว ปะทะครบตรงนัดที่ 3
   if (style === 'thorn_whip') return 380; // ตรงกับเฟสกระชากตึง (yank)
+  if (style === 'monster_blast') return 220; // ลูกพลังทมิฬพุ่งชนเป้าหมาย
+  if (style === 'monster_strike') return 60; // กระโจนตวัดกรงเล็บ
   if (style === 'natures_wrath') return 210;
   if (style === 'vicious_chord' || style === 'forked_lightning') return 130;
   if (style === 'vanish_strike') return 150;
@@ -92,15 +94,17 @@ export function getVfxTimeline(vfx) {
   const cutInDurationMs = showCutIn ? 950 : 0;
   const cutInExitClearMs = showCutIn ? cutInStartMs + cutInDurationMs + 140 : afterDiceMs;
 
-  // เฟส 3: สร้างวงแหวนเวทเฉพาะตัว & ชาร์จพลังงานใต้เท้าผู้ร่าย
+  // เฟส 3: สร้างวงแหวนเวทเฉพาะตัว (หรือจังหวะง้างล่าไร้กงล้อสำหรับ monster_strike)
   const castStartMs = cutInExitClearMs;
   const castDurationMs = isFumble
     ? 460
     : isBurst
       ? 860
-      : FAST_CHARGE_STYLES.has(style)
-        ? 520
-        : 740;
+      : style === 'monster_strike'
+        ? 420
+        : FAST_CHARGE_STYLES.has(style)
+          ? 520
+          : 740;
 
   // เฟส 4: ปล่อยลำแสง/สกิล -> ปะทะ -> ตัวเลขดาเมจ/MISS
   const launchMs = castStartMs + castDurationMs;

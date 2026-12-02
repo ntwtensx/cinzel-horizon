@@ -2,445 +2,16 @@ import { useEffect, useRef } from 'react';
 import { Group } from 'react-konva';
 import Konva from 'konva';
 import { gridToCenterPx } from '@shared/gameRules.js';
-import { getVfxTimeline } from '../../utils/vfxTimeline.js';
 import {
   buildJaggedPoints,
   createCharacterSigilGroup,
   createOrganicFlowerNode,
-  createVfxBuilder,
-  easeOutCubic,
-  easeOutExpo,
   getGlowSprite,
-  getPetalSprite,
-  getShardSprite,
-  getStarSprite,
   rand,
-  resolveSigilVariant,
   rgba,
 } from './vfx/vfxPrimitives.js';
-import { NADIA_VFX_HANDLERS } from './vfx/nadiaVfx.js';
-import { DEMIAN_VFX_HANDLERS } from './vfx/demianVfx.js';
-import { MAPLE_VFX_HANDLERS } from './vfx/mapleVfx.js';
-import { ELRANDO_VFX_HANDLERS } from './vfx/elrandoVfx.js';
-import { MONSTER_VFX_HANDLERS, runFallbackVfx } from './vfx/monsterVfx.js';
-import { PIXI_PILOT_STYLES } from './pixi/pixiElrandoVfx.js';
 
-const VFX_REGISTRY = {
-  ...NADIA_VFX_HANDLERS,
-  ...DEMIAN_VFX_HANDLERS,
-  ...MAPLE_VFX_HANDLERS,
-  ...ELRANDO_VFX_HANDLERS,
-  ...MONSTER_VFX_HANDLERS,
-};
-
-function deflectPoint(origin, target, offsetPx = 42, side = 1) {
-  if (!origin || !target) return target;
-  const dx = target.x - origin.x;
-  const dy = target.y - origin.y;
-  const len = Math.hypot(dx, dy);
-  if (len < 10) return { x: target.x + offsetPx * side, y: target.y - offsetPx * 0.35 };
-  const nx = (-dy / len) * side;
-  const ny = (dx / len) * side;
-  return {
-    x: target.x + nx * offsetPx + (dx / len) * 18,
-    y: target.y + ny * offsetPx + (dy / len) * 18,
-  };
-}
-
-function runFumbleFizzleVfx(fx, { fxOrigin }) {
-  fx.setDuration(1150);
-  fx.addGlowBurst(fxOrigin.x, fxOrigin.y, '#EF4444', 28, 124, 0, 480, 0.72);
-  fx.addRing(fxOrigin.x, fxOrigin.y, '#94A3B8', 18, 68, 3.2, 0, 560, [8, 8]);
-  fx.addRing(fxOrigin.x, fxOrigin.y, '#EF4444', 12, 54, 2.4, 70, 520, [5, 7]);
-  fx.spawnSprites(fxOrigin.x, fxOrigin.y, 14, ['#475569', '#64748B', '#1E293B'], {
-    kind: 'smoke',
-    speedMin: 22,
-    speedMax: 86,
-    upDraft: 28,
-    sizeMin: 44,
-    sizeMax: 84,
-    lifeMin: 680,
-    lifeMax: 1120,
-  });
-  fx.spawnSprites(fxOrigin.x, fxOrigin.y, 18, ['#EF4444', '#94A3B8', '#FCA5A5'], {
-    kind: 'spark',
-    speedMin: 50,
-    speedMax: 165,
-    gravity: 160,
-    sizeMin: 12,
-    sizeMax: 22,
-    lifeMin: 420,
-    lifeMax: 820,
-  });
-}
-
-function SingleVfxEffect({ vfx, tokens, tileSize }) {
-  const groupRef = useRef(null);
-  const snapshotRef = useRef({ vfx, tokens, tileSize });
-  snapshotRef.current = { vfx, tokens, tileSize };
-
-  useEffect(() => {
-    const root = groupRef.current;
-    if (!root) return;
-
-    const { vfx: data, tokens: curTokens, tileSize: ts } = snapshotRef.current;
-    const tl = getVfxTimeline(data);
-    if (!tl.hasSkillVfx) return;
-
-    const layer = root.getLayer();
-    const style = tl.style;
-    const isBurst = tl.isBurst;
-    const isCrit = tl.outcome === 'crit';
-    const isFumble = tl.outcome === 'fumble';
-    const isMissed = Boolean(data.missed) && !isFumble;
-    const color =
-      style === 'wrath_of_the_ancient_tree'
-        ? '#C084FC'
-        : data.color || '#F2C679';
-
-    const castStart = tl.castStartMs;
-    const launchDelay = tl.launchMs;
-
-    const casterTok = curTokens.find((t) => t.id === data.casterId);
-    const sigilVariant = resolveSigilVariant(style, casterTok?.characterId || '');
-
-    const origin = data.origin
-      ? gridToCenterPx(data.origin.col, data.origin.row, ts)
-      : casterTok
-        ? gridToCenterPx(casterTok.col, casterTok.row, ts)
-        : null;
-    const dest = data.dest ? gridToCenterPx(data.dest.col, data.dest.row, ts) : origin;
-
-    let pathPts = (data.path || []).map((p) => gridToCenterPx(p.col, p.row, ts));
-    if (pathPts.length === 0 && (data.targets || []).length > 0) {
-      pathPts = data.targets
-        .map((t) => curTokens.find((tok) => tok.id === t.tokenId))
-        .filter(Boolean)
-        .map((tok) => gridToCenterPx(tok.col, tok.row, ts));
-    }
-
-    const center = data.center
-      ? gridToCenterPx(data.center.col, data.center.row, ts)
-      : pathPts[0] || dest || origin;
-
-    if (!center && !origin) return;
-
-    const fxOrigin = origin || center;
-    const fxDest = dest || fxOrigin;
-    const baseCenter = center || origin;
-    const baseHitPoints = pathPts.length > 0 ? pathPts : [baseCenter];
-
-    const missSide = Math.random() < 0.5 ? 1 : -1;
-    const shouldDeflect =
-      isMissed && (data.shape === 'single' || data.shape === 'chain' || !data.shape);
-    const fxCenter = shouldDeflect
-      ? deflectPoint(fxOrigin, baseCenter, ts * 0.62, missSide)
-      : baseCenter;
-    const hitPoints = shouldDeflect
-      ? baseHitPoints.map((pt, i) =>
-          deflectPoint(fxOrigin, pt, ts * 0.62, i % 2 === 0 ? missSide : -missSide)
-        )
-      : baseHitPoints;
-
-    const areaR = Math.max(ts * 0.95, ((data.radiusFt ?? 1) + 0.55) * ts);
-
-    const castGroup = new Konva.Group({ listening: false, visible: castStart === 0 });
-    const mainGroup = new Konva.Group({ listening: false, visible: launchDelay === 0 });
-    root.add(castGroup, mainGroup);
-
-    let castSigil = null;
-    let castFocusRing = null;
-    let castReleaseRing = null;
-    let castCoreGlow = null;
-    let castChargeOrb = null;
-    let castColumn = null;
-    const gatherMotes = [];
-
-    if (launchDelay > castStart && fxOrigin) {
-      const castRadius = isBurst ? 70 : isCrit ? 54 : 46;
-      const primaryCastHex = isFumble ? '#94A3B8' : color;
-      const secondaryCastHex = isFumble
-        ? '#EF4444'
-        : isCrit
-          ? '#FACC15'
-          : sigilVariant === 'elrando'
-            ? '#38BDF8'
-            : sigilVariant === 'maple'
-              ? '#CFF0FE'
-              : '#F4DDA7';
-
-      castSigil = createCharacterSigilGroup(
-        sigilVariant,
-        fxOrigin.x,
-        fxOrigin.y,
-        castRadius,
-        primaryCastHex,
-        secondaryCastHex
-      );
-      castGroup.add(castSigil.container);
-
-      castFocusRing = new Konva.Circle({
-        x: fxOrigin.x,
-        y: fxOrigin.y,
-        radius: castRadius * 1.65,
-        stroke: secondaryCastHex,
-        strokeWidth: isBurst ? 3.6 : 2.5,
-        dash: [9, 6],
-        opacity: 0,
-        globalCompositeOperation: 'lighter',
-      });
-      castGroup.add(castFocusRing);
-
-      castReleaseRing = new Konva.Circle({
-        x: fxOrigin.x,
-        y: fxOrigin.y,
-        radius: 12,
-        stroke: isFumble ? '#EF4444' : '#FFFBEB',
-        strokeWidth: isBurst ? 5 : 3.4,
-        opacity: 0,
-        globalCompositeOperation: 'lighter',
-      });
-      castGroup.add(castReleaseRing);
-
-      const colW = isBurst ? 52 : 30;
-      const colH = isBurst ? 155 : 98;
-      castColumn = new Konva.Rect({
-        x: fxOrigin.x - colW / 2,
-        y: fxOrigin.y - colH + 14,
-        width: colW,
-        height: colH,
-        cornerRadius: colW / 2,
-        fillLinearGradientStartPoint: { x: 0, y: 0 },
-        fillLinearGradientEndPoint: { x: 0, y: colH },
-        fillLinearGradientColorStops: [
-          0,
-          rgba(primaryCastHex, 0),
-          0.52,
-          rgba(primaryCastHex, 0.48),
-          1,
-          rgba(secondaryCastHex, 0.85),
-        ],
-        opacity: 0,
-        globalCompositeOperation: 'lighter',
-      });
-      castGroup.add(castColumn);
-
-      const coreSprite = getGlowSprite(primaryCastHex);
-      if (coreSprite) {
-        const s = isBurst ? 130 : 84;
-        castCoreGlow = new Konva.Image({
-          image: coreSprite,
-          x: fxOrigin.x,
-          y: fxOrigin.y,
-          width: s,
-          height: s,
-          offsetX: s / 2,
-          offsetY: s / 2,
-          opacity: 0,
-          globalCompositeOperation: 'lighter',
-        });
-        castGroup.add(castCoreGlow);
-      }
-
-      castChargeOrb = new Konva.Circle({
-        x: fxOrigin.x,
-        y: fxOrigin.y,
-        radius: 4,
-        fill: isFumble ? '#94A3B8' : '#FFFFFF',
-        stroke: primaryCastHex,
-        strokeWidth: 3,
-        opacity: 0,
-        globalCompositeOperation: 'lighter',
-      });
-      castGroup.add(castChargeOrb);
-
-      const moteCount = isBurst ? 18 : isCrit ? 14 : 11;
-      const rainbowColors = ['#FB7185', '#FACC15', '#34D399', '#38BDF8', '#C084FC'];
-      for (let i = 0; i < moteCount; i++) {
-        const moteColor = isCrit
-          ? rainbowColors[i % rainbowColors.length]
-          : i % 2 === 0
-            ? primaryCastHex
-            : secondaryCastHex;
-
-        let sprite = null;
-        if (sigilVariant === 'nadia') {
-          sprite = getPetalSprite(moteColor, '#FFFBEB');
-        } else if (sigilVariant === 'maple') {
-          sprite = getShardSprite(moteColor, '#FFFFFF');
-        } else {
-          sprite = getStarSprite(moteColor) || getGlowSprite(moteColor);
-        }
-        if (!sprite) continue;
-
-        const ang = (i / moteCount) * Math.PI * 2 + rand(-0.2, 0.2);
-        const startDist = rand(castRadius * 1.25, castRadius * 2.05);
-        const sz = isBurst ? rand(17, 27) : rand(12, 20);
-        const w = sigilVariant === 'nadia' ? sz * 1.2 : sz;
-        const h = sigilVariant === 'nadia' ? sz * 0.72 : sz;
-        const m = new Konva.Image({
-          image: sprite,
-          x: fxOrigin.x + Math.cos(ang) * startDist,
-          y: fxOrigin.y + Math.sin(ang) * startDist,
-          width: w,
-          height: h,
-          offsetX: w / 2,
-          offsetY: h / 2,
-          opacity: 0,
-          globalCompositeOperation: 'lighter',
-        });
-        castGroup.add(m);
-        gatherMotes.push({ node: m, ang, startDist, spin: rand(140, 280) });
-      }
-    }
-
-    const fx = createVfxBuilder(mainGroup);
-    if (isFumble) {
-      runFumbleFizzleVfx(fx, { fxOrigin });
-    } else {
-      const handler = VFX_REGISTRY[style] || runFallbackVfx;
-      handler(fx, { fxOrigin, fxDest, fxCenter, hitPoints, areaR, ts, color, data });
-
-      if (isCrit) {
-        fx.spawnSprites(fxOrigin.x, fxOrigin.y, 18, ['#FB7185', '#FACC15', '#34D399', '#38BDF8', '#C084FC'], {
-          kind: 'star',
-          speedMin: 65,
-          speedMax: 185,
-          sizeMin: 14,
-          sizeMax: 26,
-        });
-      }
-    }
-
-    const anim = new Konva.Animation((frame) => {
-      if (!frame) return;
-      const t = frame.time;
-      const dtSec = Math.min(0.05, (frame.timeDiff || 16) / 1000);
-
-      if (launchDelay > castStart && castSigil) {
-        const castEnd = launchDelay + 360;
-        if (t >= castStart && t <= castEnd) {
-          if (!castGroup.visible()) castGroup.visible(true);
-          const ct = t - castStart;
-          const chargeSpan = Math.max(1, launchDelay - castStart);
-          const chargeP = Math.min(1, ct / chargeSpan);
-          const isReleasing = t >= launchDelay;
-          const relP = isReleasing ? Math.min(1, (t - launchDelay) / 360) : 0;
-
-          let sigilScale;
-          if (!isReleasing) {
-            if (chargeP < 0.78) {
-              sigilScale = 0.18 + easeOutExpo(chargeP / 0.78) * 0.92;
-            } else {
-              const squeezeP = (chargeP - 0.78) / 0.22;
-              sigilScale = 1.1 - Math.sin(squeezeP * Math.PI) * 0.16;
-            }
-          } else {
-            sigilScale = isFumble
-              ? Math.max(0.2, 1.05 * (1 - relP * 0.65))
-              : 1.04 + easeOutExpo(relP) * 0.22;
-          }
-
-          if (isFumble && !isReleasing && chargeP > 0.55) {
-            castSigil.container.position({
-              x: fxOrigin.x + Math.sin(ct * 0.12) * 4.5,
-              y: fxOrigin.y + Math.cos(ct * 0.1) * 3.5,
-            });
-          } else {
-            castSigil.container.position({ x: fxOrigin.x, y: fxOrigin.y });
-          }
-
-          castSigil.container.scale({ x: sigilScale, y: sigilScale });
-          castSigil.outer.rotation((ct / 1000) * (isBurst ? 112 : 82));
-          castSigil.inner.rotation(-(ct / 1000) * (isBurst ? 156 : 118));
-          if (castSigil.updateExtras) castSigil.updateExtras(ct);
-
-          const fadeAlpha = !isReleasing
-            ? Math.min(1, ct / 110)
-            : Math.max(0, 1 - relP);
-          castSigil.container.opacity(fadeAlpha * 0.96);
-
-          if (castFocusRing) {
-            const rBase = isBurst ? 70 : isCrit ? 54 : 46;
-            const ringR = !isReleasing
-              ? rBase * (1.65 - easeOutCubic(chargeP) * 1.18)
-              : rBase * 0.47;
-            castFocusRing.radius(Math.max(4, ringR));
-            castFocusRing.rotation(-(ct / 1000) * 125);
-            if (isCrit) {
-              castFocusRing.stroke(`hsl(${(ct * 0.65) % 360}, 95%, 66%)`);
-            }
-            castFocusRing.opacity(!isReleasing ? Math.sin(chargeP * Math.PI) * 0.9 : 0);
-          }
-
-          if (castReleaseRing) {
-            if (isReleasing) {
-              const maxR = isBurst ? 128 : 84;
-              castReleaseRing.radius(14 + easeOutExpo(relP) * maxR);
-              castReleaseRing.opacity(Math.pow(1 - relP, 1.4) * 0.95);
-            } else {
-              castReleaseRing.opacity(0);
-            }
-          }
-
-          if (castColumn) {
-            castColumn.opacity(!isReleasing ? Math.pow(chargeP, 1.25) * 0.78 : (1 - relP) * 0.5);
-          }
-
-          if (castCoreGlow) {
-            const coreScale = !isReleasing ? 0.65 + chargeP * 0.65 : 1.3 + relP * 0.45;
-            castCoreGlow.scale({ x: coreScale, y: coreScale });
-            castCoreGlow.opacity(!isReleasing ? Math.pow(chargeP, 1.35) * (isBurst ? 0.96 : 0.84) : (1 - relP) * 0.85);
-          }
-
-          if (castChargeOrb) {
-            const orbR = !isReleasing
-              ? 3 + Math.pow(chargeP, 1.4) * (isBurst ? 16 : 11)
-              : Math.max(1, (isBurst ? 19 : 14) * (1 - relP));
-            castChargeOrb.radius(orbR);
-            castChargeOrb.opacity(!isReleasing ? Math.pow(chargeP, 1.5) * 0.95 : (1 - relP) * 0.8);
-          }
-
-          for (const gm of gatherMotes) {
-            const dist = gm.startDist * (1 - Math.pow(chargeP, 1.25));
-            gm.node.position({
-              x: fxOrigin.x + Math.cos(gm.ang + chargeP * 2.6) * dist,
-              y: fxOrigin.y + Math.sin(gm.ang + chargeP * 2.6) * dist,
-            });
-            gm.node.rotation((ct / 1000) * gm.spin);
-            gm.node.opacity(!isReleasing ? Math.sin(chargeP * Math.PI) * 0.96 : 0);
-          }
-        } else if (t > castEnd) {
-          castGroup.visible(false);
-        }
-      }
-
-      const mt = t - launchDelay;
-      if (mt < 0) return;
-      if (!mainGroup.visible()) mainGroup.visible(true);
-
-      const finished = fx.update(mt, dtSec);
-      if (isMissed && !finished) {
-        mainGroup.opacity(Math.min(mainGroup.opacity(), 0.78));
-      }
-      if (finished) {
-        mainGroup.opacity(0);
-        anim.stop();
-      }
-    }, layer);
-
-    anim.start();
-
-    return () => {
-      anim.stop();
-      root.destroyChildren();
-      root.opacity(1);
-    };
-  }, [vfx.id]);
-
-  return <Group ref={groupRef} listening={false} />;
-}
-
+// ==================== แอนิเมชันพื้นอาณาเขตค้างบนแมพ (อยู่ใต้เหรียญโทเคนบน Konva Layer 1) ====================
 function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
   const groupRef = useRef(null);
 
@@ -506,7 +77,14 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
         { x: center.x, y: center.y },
       ];
       points.forEach((pt, idx) => {
-        const fl = createOrganicFlowerNode(pt.x, pt.y, purpleFlowerPalette[idx % purpleFlowerPalette.length], '#F4DDA7', 0.96, 6);
+        const fl = createOrganicFlowerNode(
+          pt.x,
+          pt.y,
+          purpleFlowerPalette[idx % purpleFlowerPalette.length],
+          '#F4DDA7',
+          0.96,
+          6
+        );
         fl.scale({ x: 0.9, y: 0.9 });
         root.add(fl);
         ambientFlowers.push({ node: fl, phase: idx * 1.1 });
@@ -531,7 +109,13 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           globalCompositeOperation: 'lighter',
         });
         root.add(m);
-        ambientMotes.push({ node: m, x0: mx, y0: my, phase: rand(0, Math.PI * 2), spd: rand(1.4, 2.6) });
+        ambientMotes.push({
+          node: m,
+          x0: mx,
+          y0: my,
+          phase: rand(0, Math.PI * 2),
+          spd: rand(1.4, 2.6),
+        });
       }
     } else {
       const boltColors = ['#FFD758', '#38BDF8', '#A78BFA'];
@@ -588,7 +172,10 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
         if (t - lastZap > 340) {
           lastZap = t;
           for (const b of ambientBolts) {
-            const p1 = { x: rand(boxX + 18, boxX + boxW - 18), y: rand(boxY + 18, boxY + boxH - 18) };
+            const p1 = {
+              x: rand(boxX + 18, boxX + boxW - 18),
+              y: rand(boxY + 18, boxY + boxH - 18),
+            };
             const p2 = { x: p1.x + rand(-76, 76), y: p1.y + rand(-76, 76) };
             b.points(buildJaggedPoints(p1, p2, 5, 13));
             b.opacity(0.92);
@@ -628,22 +215,7 @@ export function AnimatedGroundZones({ zones = [], cols, rows, tileSize }) {
   );
 }
 
-export default function SkillVfxLayer({ vfxList = [], tokens = [], tileSize }) {
-  return (
-    <>
-      {vfxList.map((vfx) => {
-        const tl = getVfxTimeline(vfx);
-        // ท่าที่อยู่ใน PIXI_PILOT_STYLES ให้ PixiVfxOverlay (WebGL) เป็นตัวเรนเดอร์แทน
-        if (PIXI_PILOT_STYLES.has(tl.style)) return null;
-        return (
-          <SingleVfxEffect
-            key={`vfx-${vfx.id}`}
-            vfx={vfx}
-            tokens={tokens}
-            tileSize={tileSize}
-          />
-        );
-      })}
-    </>
-  );
+// เอฟเฟกต์สกิลทั้งหมดถูกย้ายไปเรนเดอร์บน PixiVfxOverlay (WebGL) แล้ว
+export default function SkillVfxLayer() {
+  return null;
 }
