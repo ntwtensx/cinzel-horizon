@@ -31,6 +31,8 @@ import TurnEdgeGlow from './components/combat/TurnEdgeGlow.jsx';
 import DiceTray from './components/combat/DiceTray.jsx';
 import CombatLogDrawer from './components/combat/CombatLogDrawer.jsx';
 import ActionHotbar from './components/combat/ActionHotbar.jsx';
+import GmRollRequestModal from './components/combat/GmRollRequestModal.jsx';
+import RollPromptModal from './components/combat/RollPromptModal.jsx';
 import RoomMenuDrawer from './components/hud/RoomMenuDrawer.jsx';
 import SettingsPopover from './components/hud/SettingsPopover.jsx';
 import GmToolsPopover from './components/hud/GmToolsPopover.jsx';
@@ -99,6 +101,7 @@ export default function App() {
   const stageRef = useRef(null);
   // คุมลิ้นชักแถบบนให้เปิดได้ทีละ 1 อัน ('room' | 'gm' | 'dice' | 'log' | 'settings' | null)
   const [activeTopMenu, setActiveTopMenu] = useState(null);
+  const [rollRequestOpen, setRollRequestOpen] = useState(false);
   const [monsterAttackMode, setMonsterAttackMode] = useState('melee');
 
   const session = useAuthStore((s) => s.session);
@@ -121,6 +124,7 @@ export default function App() {
   const combatRound = useCombatStore((s) => s.round);
   const combatOrder = useCombatStore((s) => s.order);
   const combatTurnIndex = useCombatStore((s) => s.turnIndex);
+  const rollPrompt = useCombatStore((s) => s.rollPrompt);
 
   const tokens = useMemo(
     () => applyVfxOverrides(rawTokens, vfxOverrides),
@@ -279,6 +283,7 @@ export default function App() {
 
   const handleLogout = () => {
     setActiveTopMenu(null);
+    setRollRequestOpen(false);
     logout();
     useRoomStore.getState().leaveRoom();
     useMapStore.getState().resetMap();
@@ -305,6 +310,23 @@ export default function App() {
       )}
 
       <InitiativeRollModal isGM={isGM} myTokenId={myToken?.id} />
+
+      {/* หน้าต่างสร้างคำขอทอยลูกเต๋า (เฉพาะ GM) */}
+      {isGM && (
+        <GmRollRequestModal
+          isOpen={rollRequestOpen}
+          onClose={() => setRollRequestOpen(false)}
+          roomCode={room.code}
+          tokens={tokens}
+        />
+      )}
+
+      {/* ป๊อปอัปชมพร้อมกันทั้งห้องเมื่อ GM เรียกทอยลูกเต๋า */}
+      <RollPromptModal
+        isGM={isGM}
+        myCharacterId={myBlueprint?.id || ''}
+        roomCode={room.code}
+      />
 
       <div className="hud-layer">
         {/* ฉากรับการแตะพื้นที่ว่างอยู่ใน .hud-layer เดียวกัน (zIndex 34) เพื่อไม่ให้บังลิ้นชัก (zIndex 45) */}
@@ -371,6 +393,8 @@ export default function App() {
                   onToggleBypass={toggleGmBypass}
                   onStartCombat={() => socketActions.startCombat(room.code)}
                   onRestParty={() => socketActions.restParty(room.code, 'long')}
+                  onOpenRollRequest={() => setRollRequestOpen(true)}
+                  hasActiveRollPrompt={Boolean(rollPrompt)}
                   quickSpawns={GM_QUICK_SPAWNS}
                   onQuickSpawn={handleQuickSpawn}
                 />

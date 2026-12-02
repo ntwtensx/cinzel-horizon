@@ -7,11 +7,13 @@ export const useCombatStore = create((set) => ({
   turnIndex: 0,
   order: [],
   logs: [],
-  spotlightRoll: null,
+  spotlightRolls: [], // คิวป้ายประกาศผลทอยเต๋าสูงสุด 3 รายการพร้อมกัน
   initRollEvent: null,
   targetingAbility: null, // { ability, casterTokenId, rollMode }
   hoverTile: null,        // { col, row }
   reactionPrompt: null,   // { id, trigger, actorTokenId, headline, candidates, durationMs, receivedAt }
+  rollPrompt: null,       // คำขอทอยลูกเต๋าจาก GM ที่กำลังเปิดให้ทั้งห้องชม
+  promptRollEvents: {},   // { [tokenId]: { rollId, triggeredAt } } สำหรับอนิเมชั่น 3 จังหวะแยกรายคน
 
   setCombatState: (combat) => {
     if (!combat) return;
@@ -30,7 +32,18 @@ export const useCombatStore = create((set) => ({
     }));
   },
 
-  setSpotlightRoll: (roll) => set({ spotlightRoll: roll }),
+  pushSpotlightRoll: (roll) =>
+    set((state) => {
+      if (!roll) return state;
+      const next = [...state.spotlightRolls.filter((r) => r.id !== roll.id), roll].slice(-3);
+      return { spotlightRolls: next };
+    }),
+
+  removeSpotlightRoll: (id) =>
+    set((state) => ({
+      spotlightRolls: state.spotlightRolls.filter((r) => r.id !== id),
+    })),
+
   setInitRollEvent: (payload) => set({ initRollEvent: payload }),
 
   setReactionPrompt: (prompt) =>
@@ -39,6 +52,29 @@ export const useCombatStore = create((set) => ({
     }),
 
   clearReactionPrompt: () => set({ reactionPrompt: null }),
+
+  setRollPrompt: (prompt) =>
+    set((state) => {
+      if (!prompt) {
+        return { rollPrompt: null, promptRollEvents: {} };
+      }
+      const isNewPrompt = state.rollPrompt?.id !== prompt.id;
+      return {
+        rollPrompt: prompt,
+        promptRollEvents: isNewPrompt ? {} : state.promptRollEvents,
+      };
+    }),
+
+  recordPromptRollEvent: (tokenId, rollResult) =>
+    set((state) => ({
+      promptRollEvents: {
+        ...state.promptRollEvents,
+        [tokenId]: {
+          rollId: rollResult?.rollId || `${Date.now()}`,
+          triggeredAt: Date.now(),
+        },
+      },
+    })),
 
   setTargetingAbility: (payload) =>
     set({
@@ -71,10 +107,12 @@ export const useCombatStore = create((set) => ({
       turnIndex: 0,
       order: [],
       logs: [],
-      spotlightRoll: null,
+      spotlightRolls: [],
       initRollEvent: null,
       targetingAbility: null,
       hoverTile: null,
       reactionPrompt: null,
+      rollPrompt: null,
+      promptRollEvents: {},
     }),
 }));

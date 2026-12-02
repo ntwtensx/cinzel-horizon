@@ -1,5 +1,6 @@
 import { useEffect } from 'react';
 import { SOCKET_EVENTS } from '@shared/socketEvents.js';
+import { DICE_PROMPT_EVENTS } from '@shared/statTheme.js';
 import { socket } from '../services/socket.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { useRoomStore } from '../store/useRoomStore.js';
@@ -8,7 +9,6 @@ import { useCombatStore } from '../store/useCombatStore.js';
 import { playSfx } from '../utils/sfxEngine.js';
 import { getVfxTimeline } from '../utils/vfxTimeline.js';
 
-let spotlightTimer = null;
 let errorTimer = null;
 let lastActiveTurnKey = '';
 
@@ -50,6 +50,9 @@ export function useSocketSync() {
         const cur = combat.order?.[combat.turnIndex];
         lastActiveTurnKey =
           combat.phase === 'active' && cur ? `${combat.round}:${cur.tokenId}` : '';
+      }
+      if (room?.code) {
+        socket.emit(DICE_PROMPT_EVENTS.SYNC, { roomCode: room.code });
       }
     };
 
@@ -134,19 +137,68 @@ export function useSocketSync() {
       });
     };
 
+    // ป้ายประกาศผลทอยเต๋าแบบคิว (หมุน 560ms ซิงค์ตรงเสียง ไม่ทับของเพื่อนหาย)
     const onDiceResult = (result) => {
+      const id = result?.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      const entry = { ...result, id, receivedAt: Date.now() };
+
       playSfx('dice');
-      if (result?.isNat20) {
-        setTimeout(() => playSfx('nat20'), 560);
-      } else if (result?.isNat1) {
-        setTimeout(() => playSfx('nat1'), 560);
+      const hasMod = Number(result?.mod || 0) !== 0 && result?.chosen !== null && result?.chosen !== undefined;
+      if (hasMod) {
+        setTimeout(() => playSfx('roll_bonus'), 580);
       }
 
-      useCombatStore.getState().setSpotlightRoll(result);
-      clearTimeout(spotlightTimer);
-      spotlightTimer = setTimeout(() => {
-        useCombatStore.getState().setSpotlightRoll(null);
-      }, 3600);
+      const finalSfxDelay = hasMod ? 960 : 560;
+      setTimeout(() => {
+        if (result?.isNat20) {
+          playSfx('nat20');
+        } else if (result?.isNat1) {
+          playSfx('nat1');
+        } else if (hasMod) {
+          playSfx('roll_burst');
+        }
+      }, finalSfxDelay);
+
+      useCombatStore.getState().pushSpotlightRoll(entry);
+      setTimeout(() => {
+        useCombatStore.getState().removeSpotlightRoll(id);
+      }, 4500);
+    };
+
+    // ซิงค์สถานะป๊อปอัป GM เรียกทอยลูกเต๋า
+    const onRollPromptState = (prompt) => {
+      const prevId = useCombatStore.getState().rollPrompt?.id;
+      useCombatStore.getState().setRollPrompt(prompt);
+      if (prompt && prompt.id !== prevId) {
+        playSfx('reaction');
+      }
+    };
+
+    // เสียง 3 จังหวะเมื่อมีผู้เล่นกดทอยในป๊อปอัปคำขอของ GM (0ms ทอย -> 680ms +โบนัส -> 1180ms ระเบิดแสง)
+    const onRollPromptResult = ({ tokenId, rollResult } = {}) => {
+      if (!tokenId || !rollResult) return;
+      useCombatStore.getState().recordPromptRollEvent(tokenId, rollResult);
+
+      playSfx('dice');
+      const hasBonusStep = Number(rollResult.mod || 0) !== 0;
+      if (hasBonusStep) {
+        setTimeout(() => playSfx('roll_bonus'), 680);
+      }
+
+      const revealDelay = hasBonusStep ? 1180 : 760;
+      setTimeout(() => {
+        if (rollResult.isNat20) {
+          playSfx('nat20');
+        } else if (rollResult.isNat1) {
+          playSfx('nat1');
+        } else if (rollResult.passed === true) {
+          playSfx('roll_success');
+        } else if (rollResult.passed === false) {
+          playSfx('roll_fail');
+        } else {
+          playSfx('roll_burst');
+        }
+      }, revealDelay);
     };
 
     const onCombatVfx = (rawVfx) => {
@@ -154,7 +206,6 @@ export function useSocketSync() {
       const tl = getVfxTimeline(vfx);
       const mapStore = useMapStore.getState();
 
-      // หน่วงการลด HP, การตาย และแรงดึง-ผลักบนกระดานไว้จนถึงจังหวะปะทะจริง
       if (tl.hasSkillVfx && tl.impactMs > 0 && (vfx?.preSnapshots || vfx?.spawnedZoneId)) {
         mapStore.setVfxOverride(vfx.id, {
           casterMove: vfx.preSnapshots?.casterMove || null,
@@ -184,7 +235,6 @@ export function useSocketSync() {
       mapStore.addVfx(vfx);
 
       if (tl.hasSkillVfx) {
-        // เฟส 1: เสียงทอยลูกเต๋า -> เสียงแจ้งผลลัพธ์ตอนล็อกเลข
         if (tl.hasRoll) {
           playSfx('dice');
           setTimeout(() => {
@@ -200,12 +250,10 @@ export function useSocketSync() {
           }, tl.diceLockMs);
         }
 
-        // เฟส 2: เสียงเปิดฉากคัตอินท่าไม้ตาย Burst 100%
         if (tl.isBurst) {
           setTimeout(() => playSfx('warp'), tl.cutInStartMs);
         }
 
-        // เฟส 3: เสียงช่วงชาร์จ/ง้างโจมตี (แยกเสียงขู่นักล่า / พลังทมิฬ / วงแหวนเวท)
         if (tl.castDurationMs > 0) {
           const chargeSfx =
             tl.style === 'monster_strike'
@@ -216,7 +264,6 @@ export function useSocketSync() {
           setTimeout(() => playSfx(chargeSfx), tl.castStartMs);
         }
 
-        // เฟส 4: เสียงปล่อยลำแสง/สกิล (หากออก Nat 1 เล่นเสียงเวทแตกสลายแทน)
         if (tl.outcome === 'fumble') {
           setTimeout(() => playSfx('fumble_fizzle'), tl.launchMs);
         } else {
@@ -265,6 +312,8 @@ export function useSocketSync() {
     socket.on(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
     socket.on(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
     socket.on(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
+    socket.on(DICE_PROMPT_EVENTS.STATE, onRollPromptState);
+    socket.on(DICE_PROMPT_EVENTS.RESULT, onRollPromptResult);
     socket.on(SOCKET_EVENTS.COMBAT_VFX, onCombatVfx);
     socket.on(SOCKET_EVENTS.COMBAT_REACTION_PROMPT, onReactionPrompt);
 
@@ -283,6 +332,8 @@ export function useSocketSync() {
       socket.off(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
       socket.off(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
       socket.off(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
+      socket.off(DICE_PROMPT_EVENTS.STATE, onRollPromptState);
+      socket.off(DICE_PROMPT_EVENTS.RESULT, onRollPromptResult);
       socket.off(SOCKET_EVENTS.COMBAT_VFX, onCombatVfx);
       socket.off(SOCKET_EVENTS.COMBAT_REACTION_PROMPT, onReactionPrompt);
     };
@@ -314,6 +365,18 @@ export const socketActions = {
   },
   rollDice(payload) {
     socket.emit(SOCKET_EVENTS.DICE_ROLL, payload);
+  },
+  createRollPrompt(payload) {
+    socket.emit(DICE_PROMPT_EVENTS.CREATE, payload);
+  },
+  submitRollPrompt(payload) {
+    socket.emit(DICE_PROMPT_EVENTS.ROLL, payload);
+  },
+  closeRollPrompt(roomCode) {
+    socket.emit(DICE_PROMPT_EVENTS.CLOSE, { roomCode });
+  },
+  syncRollPrompt(roomCode) {
+    socket.emit(DICE_PROMPT_EVENTS.SYNC, { roomCode });
   },
   startCombat(roomCode) {
     socket.emit(SOCKET_EVENTS.COMBAT_START, { roomCode });

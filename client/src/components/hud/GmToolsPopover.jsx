@@ -7,6 +7,7 @@ import {
   Tent,
   Plus,
   X,
+  Megaphone,
 } from 'lucide-react';
 
 export default function GmToolsPopover({
@@ -18,6 +19,8 @@ export default function GmToolsPopover({
   onToggleBypass,
   onStartCombat,
   onRestParty,
+  onOpenRollRequest,
+  hasActiveRollPrompt = false,
   quickSpawns = [],
   onQuickSpawn,
 }) {
@@ -65,10 +68,11 @@ export default function GmToolsPopover({
             style={{
               position: 'fixed',
               right: 12,
-              top: 'calc(58px + var(--safe-top))',
-              width: 'min(268px, calc(100vw - 24px))',
+              top: 'calc(54px + var(--safe-top))',
+              width: 'min(272px, calc(100vw - 24px))',
               padding: 13,
-              zIndex: 42,
+              zIndex: 48,
+              pointerEvents: 'auto',
               display: 'grid',
               gap: 10,
             }}
@@ -81,6 +85,30 @@ export default function GmToolsPopover({
                 <X size={15} />
               </button>
             </div>
+
+            {/* ปุ่มเรียกทอยลูกเต๋า (ใช้ได้ตลอดทั้งในและนอกการต่อสู้) */}
+            <button
+              type="button"
+              className="btn-gold"
+              onClick={() => {
+                onClose();
+                onOpenRollRequest?.();
+              }}
+              style={{
+                padding: '8px 10px',
+                fontSize: '0.8rem',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+                background: 'linear-gradient(135deg, #38BDF8, #C084FC)',
+                color: '#0D101B',
+              }}
+            >
+              <Megaphone size={15} />
+              <span>{hasActiveRollPrompt ? 'สร้างคำขอทอยใหม่' : 'เรียกทอยลูกเต๋า (Skill Check)'}</span>
+            </button>
 
             {combatPhase === 'idle' && (
               <button

@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { getStatusMeta } from '../../shared/statusEffects.js';
+import { getStatTheme } from '../../shared/statTheme.js';
 import {
   BOARD_CONFIG,
   findDashAdjacentTile,
@@ -847,7 +848,7 @@ export function resolveAbilityCast({
   let attackRoll = null;
   if (rollSpec.casterStat && !ability.flags?.autoHit && !ability.flags?.autoSuccess) {
     const mod = Number(statModifiers[rollSpec.casterStat] ?? 0);
-    attackRoll = rollD20({ mod, mode: effectiveMode });
+    attackRoll = rollD20({ mod, mode: effectiveMode, statKey: rollSpec.casterStat });
   }
 
   if (attackRoll) {
@@ -917,7 +918,7 @@ export function resolveAbilityCast({
     if (attackRoll && isEnemy) {
       if (rollSpec.contestedStat) {
         const saveMod = Number(targetMods[rollSpec.contestedStat] ?? 0);
-        const defRoll = rollD20({ mod: saveMod });
+        const defRoll = rollD20({ mod: saveMod, statKey: rollSpec.contestedStat });
         const targetSaved = defRoll.total > attackRoll.total;
 
         if (ability.flags?.halfOnSave) {
@@ -1261,11 +1262,16 @@ export function resolveAbilityCast({
           : 'success'
     : 'auto';
 
+  const statTheme = getStatTheme(rollSpec.casterStat || 'D20');
   const casterRoll = attackRoll
     ? {
         base: attackRoll.chosen,
+        rolls: attackRoll.rolls,
+        mode: attackRoll.mode,
         mod: attackRoll.mod,
         total: attackRoll.total,
+        statKey: rollSpec.casterStat || 'D20',
+        statColor: statTheme.color,
         isNat20: attackRoll.isNat20,
         isNat1: attackRoll.isNat1,
         auto: false,
@@ -1273,8 +1279,12 @@ export function resolveAbilityCast({
       }
     : {
         base: firstEffectRollTotal,
+        rolls: [],
+        mode: 'normal',
         mod: 0,
         total: firstEffectRollTotal ?? 'AUTO',
+        statKey: 'D20',
+        statColor: '#F2C679',
         isNat20: false,
         isNat1: false,
         auto: true,
