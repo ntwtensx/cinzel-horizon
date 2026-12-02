@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Dices, X, ScrollText, Send, Sparkles, Skull } from 'lucide-react';
+import { Dices, X, Send, Sparkles, Skull } from 'lucide-react';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
@@ -12,14 +12,24 @@ const ROLL_MODES = [
   { id: 'dis', label: 'DIS', color: '#FB7185' },
 ];
 
-export default function DiceTray({ actorName, actorColor, statModifiers = {} }) {
-  const [open, setOpen] = useState(false);
+export default function DiceTray({
+  actorName,
+  actorColor,
+  statModifiers = {},
+  isOpen,
+  onToggle,
+  onClose,
+}) {
+  const [internalOpen, setInternalOpen] = useState(false);
   const [mode, setMode] = useState('normal');
   const [mod, setMod] = useState(0);
   const [customFormula, setCustomFormula] = useState('');
 
+  const open = isOpen !== undefined ? isOpen : internalOpen;
+  const toggleOpen = onToggle || (() => setInternalOpen((v) => !v));
+  const closePanel = onClose || (() => setInternalOpen(false));
+
   const room = useRoomStore((s) => s.room);
-  const logs = useCombatStore((s) => s.logs);
   const spotlightRoll = useCombatStore((s) => s.spotlightRoll);
 
   const rollQuick = (sides) => {
@@ -65,12 +75,12 @@ export default function DiceTray({ actorName, actorColor, statModifiers = {} }) 
             className="glass-panel"
             style={{
               position: 'fixed',
-              top: 'calc(76px + var(--safe-top))',
+              top: 'calc(64px + var(--safe-top))',
               left: '50%',
               transform: 'translateX(-50%)',
               zIndex: 45,
               padding: '10px 18px',
-              minWidth: 220,
+              minWidth: 210,
               maxWidth: 'calc(100vw - 24px)',
               textAlign: 'center',
               pointerEvents: 'none',
@@ -117,45 +127,46 @@ export default function DiceTray({ actorName, actorColor, statModifiers = {} }) 
         )}
       </AnimatePresence>
 
-      {/* ปุ่มเปิดแผงเต๋า & บันทึกการต่อสู้ */}
+      {/* ปุ่มเปิดแผงทอยลูกเต๋า */}
       <button
         type="button"
-        className={open ? 'btn-gold hud-icon-btn hud-interactive' : 'btn-ghost hud-icon-btn hud-interactive'}
-        onClick={() => setOpen(!open)}
-        title="แผงทอยเต๋า & บันทึกการต่อสู้"
-        style={{ padding: '7px 11px' }}
+        className={open ? 'btn-gold hud-icon-btn' : 'btn-ghost hud-icon-btn'}
+        onClick={toggleOpen}
+        title="แผงทอยลูกเต๋า 5e"
       >
-        <Dices size={16} color={open ? '#191510' : 'var(--gold)'} />
-        <span className="hide-mobile">เต๋า & Log</span>
+        <Dices size={15} color={open ? '#191510' : 'var(--gold)'} />
+        <span className="hide-mobile" style={{ fontSize: '0.76rem' }}>
+          ลูกเต๋า
+        </span>
       </button>
 
-      {/* หน้าต่างทอยเต๋า + Combat Log */}
+      {/* หน้าต่างทอยลูกเต๋าแบบกะทัดรัด (แยกขาดจากบันทึกการต่อสู้แล้ว) */}
       <AnimatePresence>
         {open && (
           <motion.div
-            initial={{ opacity: 0, y: 16, scale: 0.97 }}
+            initial={{ opacity: 0, y: -10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 16, scale: 0.97 }}
+            exit={{ opacity: 0, y: -8, scale: 0.96 }}
+            transition={{ duration: 0.16 }}
             className="glass-panel hud-interactive"
             style={{
               position: 'fixed',
               right: 12,
-              top: 'calc(66px + var(--safe-top))',
-              width: 'min(360px, calc(100vw - 24px))',
-              maxHeight: '72dvh',
+              top: 'calc(58px + var(--safe-top))',
+              width: 'min(330px, calc(100vw - 24px))',
               display: 'flex',
               flexDirection: 'column',
-              padding: 14,
-              zIndex: 40,
+              padding: 13,
+              zIndex: 42,
               gap: 10,
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--gold)', fontWeight: 700, fontSize: '0.9rem' }}>
-                <Dices size={17} /> แผงทอยเต๋า 5e & บันทึกศึก
+              <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--gold)', fontWeight: 700, fontSize: '0.88rem' }}>
+                <Dices size={16} /> แผงทอยลูกเต๋า 5e
               </div>
-              <button type="button" className="btn-ghost" onClick={() => setOpen(false)} style={{ padding: 5 }}>
-                <X size={16} />
+              <button type="button" className="btn-ghost" onClick={closePanel} style={{ padding: 5 }}>
+                <X size={15} />
               </button>
             </div>
 
@@ -169,8 +180,8 @@ export default function DiceTray({ actorName, actorColor, statModifiers = {} }) 
                     onClick={() => setMode(m.id)}
                     className="btn-ghost"
                     style={{
-                      padding: '5px 9px',
-                      fontSize: '0.75rem',
+                      padding: '5px 8px',
+                      fontSize: '0.74rem',
                       fontWeight: 700,
                       borderColor: mode === m.id ? m.color : 'var(--border-subtle)',
                       color: mode === m.id ? m.color : 'var(--text-muted)',
@@ -182,7 +193,7 @@ export default function DiceTray({ actorName, actorColor, statModifiers = {} }) 
                 ))}
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.78rem' }}>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.76rem' }}>
                 <span style={{ color: 'var(--text-muted)' }}>Mod</span>
                 <button type="button" className="btn-ghost" onClick={() => setMod((v) => v - 1)} style={{ width: 26, height: 26 }}>
                   -
@@ -218,59 +229,12 @@ export default function DiceTray({ actorName, actorColor, statModifiers = {} }) 
                 placeholder="สูตรเต๋า เช่น 2d6+3 หรือ 1d20+CHA"
                 value={customFormula}
                 onChange={(e) => setCustomFormula(e.target.value)}
-                style={{ padding: '8px 10px', fontSize: '0.84rem' }}
+                style={{ padding: '8px 10px', fontSize: '0.82rem' }}
               />
               <button type="submit" className="btn-gold" style={{ padding: '0 12px', flexShrink: 0 }}>
                 <Send size={15} />
               </button>
             </form>
-
-            {/* บันทึกประวัติการต่อสู้และการทอยเต๋า */}
-            <div
-              style={{
-                borderTop: '1px solid var(--border-subtle)',
-                paddingTop: 8,
-                overflowY: 'auto',
-                display: 'grid',
-                gap: 6,
-                maxHeight: 240,
-              }}
-            >
-              <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                <ScrollText size={13} /> เหตุการณ์ล่าสุด ({logs.length})
-              </div>
-              {logs.length === 0 && (
-                <div style={{ fontSize: '0.76rem', color: 'var(--text-muted)', textAlign: 'center', padding: 12 }}>
-                  ยังไม่มีการทอยเต๋าหรือร่ายสกิลในห้องนี้
-                </div>
-              )}
-              {[...logs].reverse().map((item) => (
-                <div
-                  key={item.id}
-                  style={{
-                    padding: '7px 9px',
-                    borderRadius: 9,
-                    background: 'rgba(12, 14, 22, 0.7)',
-                    borderLeft: `3px solid ${item.isNat20 ? '#FACC15' : item.isNat1 ? '#FB7185' : item.actorColor || 'var(--gold)'}`,
-                    fontSize: '0.76rem',
-                  }}
-                >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                    <strong style={{ color: item.actorColor || 'var(--text-main)' }}>{item.title}</strong>
-                    {item.total !== null && (
-                      <span className="font-display" style={{ fontWeight: 800, color: item.isNat20 ? '#FACC15' : item.isNat1 ? '#FB7185' : 'var(--gold)' }}>
-                        {item.total}
-                      </span>
-                    )}
-                  </div>
-                  {item.detail && (
-                    <div style={{ color: 'var(--text-muted)', marginTop: 2, lineHeight: 1.35 }}>
-                      {item.detail}
-                    </div>
-                  )}
-                </div>
-              ))}
-            </div>
           </motion.div>
         )}
       </AnimatePresence>

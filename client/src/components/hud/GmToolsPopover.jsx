@@ -1,0 +1,181 @@
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Crown,
+  Swords,
+  ShieldCheck,
+  ShieldOff,
+  Tent,
+  Plus,
+  X,
+} from 'lucide-react';
+
+export default function GmToolsPopover({
+  isOpen,
+  onToggle,
+  onClose,
+  combatPhase,
+  gmBypass,
+  onToggleBypass,
+  onStartCombat,
+  onRestParty,
+  quickSpawns = [],
+  onQuickSpawn,
+}) {
+  return (
+    <>
+      <button
+        type="button"
+        className={isOpen ? 'btn-gold hud-icon-btn' : 'btn-ghost hud-icon-btn'}
+        onClick={onToggle}
+        title={gmBypass ? 'เครื่องมือ GM (กำลังเปิด Bypass)' : 'เครื่องมือ GM'}
+        style={{
+          position: 'relative',
+          borderColor: !isOpen && gmBypass ? '#FB923C' : undefined,
+          background: !isOpen && gmBypass ? 'rgba(251, 146, 60, 0.2)' : undefined,
+          color: isOpen ? '#191510' : gmBypass ? '#FDBA74' : 'var(--gold)',
+        }}
+      >
+        <Crown size={15} />
+        <span className="hide-mobile" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
+          GM
+        </span>
+        {gmBypass && !isOpen && (
+          <span
+            style={{
+              position: 'absolute',
+              top: 3,
+              right: 3,
+              width: 6,
+              height: 6,
+              borderRadius: '50%',
+              background: '#FB923C',
+            }}
+          />
+        )}
+      </button>
+
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, y: -10, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.96 }}
+            transition={{ duration: 0.16 }}
+            className="glass-panel hud-interactive"
+            style={{
+              position: 'fixed',
+              right: 12,
+              top: 'calc(58px + var(--safe-top))',
+              width: 'min(268px, calc(100vw - 24px))',
+              padding: 13,
+              zIndex: 42,
+              display: 'grid',
+              gap: 10,
+            }}
+          >
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Crown size={15} /> เครื่องมือ Game Master
+              </span>
+              <button type="button" className="btn-ghost" onClick={onClose} style={{ padding: 5 }}>
+                <X size={15} />
+              </button>
+            </div>
+
+            {combatPhase === 'idle' && (
+              <button
+                type="button"
+                className="btn-gold"
+                onClick={() => {
+                  onStartCombat();
+                  onClose();
+                }}
+                style={{
+                  padding: '8px 10px',
+                  fontSize: '0.8rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                }}
+              >
+                <Swords size={15} /> เริ่มฉากต่อสู้ (Initiative)
+              </button>
+            )}
+
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={onToggleBypass}
+              style={{
+                padding: '8px 10px',
+                fontSize: '0.78rem',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                borderColor: gmBypass ? '#FB923C' : 'rgba(110, 231, 183, 0.45)',
+                background: gmBypass ? 'rgba(251, 146, 60, 0.2)' : 'rgba(110, 231, 183, 0.1)',
+                color: gmBypass ? '#FDBA74' : '#6EE7B7',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                {gmBypass ? <ShieldOff size={15} /> : <ShieldCheck size={15} />}
+                {gmBypass ? 'โหมด Bypass (จัดฉาก)' : 'โหมดกติกาจริง'}
+              </span>
+              <span style={{ fontSize: '0.68rem', opacity: 0.85 }}>สลับ</span>
+            </button>
+
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                onRestParty();
+                onClose();
+              }}
+              style={{
+                padding: '7px 10px',
+                fontSize: '0.78rem',
+                color: '#6EE7B7',
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: 6,
+              }}
+            >
+              <Tent size={14} /> ตั้งแคมป์พักผ่อน (ฟื้นเต็ม)
+            </button>
+
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 9, display: 'grid', gap: 6 }}>
+              <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                เสกโทเคนลงกระดาน
+              </span>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                {quickSpawns.map((preset) => (
+                  <button
+                    key={preset.role}
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => onQuickSpawn(preset)}
+                    style={{
+                      padding: '7px 8px',
+                      fontSize: '0.75rem',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      gap: 5,
+                    }}
+                  >
+                    <Plus size={13} color={preset.color} />
+                    <span>{preset.icon} {preset.label}</span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </>
+  );
+}

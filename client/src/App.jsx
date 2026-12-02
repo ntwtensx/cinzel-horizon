@@ -1,28 +1,13 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Users,
-  Plus,
   Trash2,
-  LocateFixed,
-  Copy,
-  Check,
-  Crown,
   Flame,
-  LogOut,
-  ZoomIn,
-  ZoomOut,
   X,
   Swords,
-  Tent,
   Unlock,
-  ShieldCheck,
-  ShieldOff,
   Footprints,
   Zap,
   Ban,
-  Volume1,
-  Volume2,
-  VolumeX,
   Sparkles,
 } from 'lucide-react';
 import { BOARD_CONFIG, getGridDistanceFt } from '@shared/gameRules.js';
@@ -32,14 +17,7 @@ import { useRoomStore } from './store/useRoomStore.js';
 import { useMapStore, applyVfxOverrides } from './store/useMapStore.js';
 import { useCombatStore } from './store/useCombatStore.js';
 import { useSocketSync, socketActions } from './hooks/useSocketSync.js';
-import {
-  getSfxMuted,
-  setSfxMuted,
-  getSfxVolume,
-  setSfxVolume,
-  playSfx,
-  unlockAudio,
-} from './utils/sfxEngine.js';
+import { unlockAudio } from './utils/sfxEngine.js';
 import BattleCanvas from './components/map/BattleCanvas.jsx';
 import PixiVfxOverlay from './components/map/PixiVfxOverlay.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
@@ -51,7 +29,11 @@ import ReactionPromptModal from './components/combat/ReactionPromptModal.jsx';
 import BurstCutInOverlay from './components/combat/BurstCutInOverlay.jsx';
 import TurnEdgeGlow from './components/combat/TurnEdgeGlow.jsx';
 import DiceTray from './components/combat/DiceTray.jsx';
+import CombatLogDrawer from './components/combat/CombatLogDrawer.jsx';
 import ActionHotbar from './components/combat/ActionHotbar.jsx';
+import RoomMenuDrawer from './components/hud/RoomMenuDrawer.jsx';
+import SettingsPopover from './components/hud/SettingsPopover.jsx';
+import GmToolsPopover from './components/hud/GmToolsPopover.jsx';
 
 const GM_QUICK_SPAWNS = [
   { label: 'มอนสเตอร์', role: 'monster', icon: '🐉', color: '#FB7185', hp: 24, ac: 13, speedFt: 6, dexMod: 2 },
@@ -115,12 +97,8 @@ export default function App() {
   useSocketSync();
 
   const stageRef = useRef(null);
-  const audioMenuRef = useRef(null);
-  const [copied, setCopied] = useState(false);
-  const [playersOpen, setPlayersOpen] = useState(false);
-  const [audioOpen, setAudioOpen] = useState(false);
-  const [muted, setMuted] = useState(() => getSfxMuted());
-  const [volume, setVolume] = useState(() => getSfxVolume());
+  // คุมลิ้นชักแถบบนให้เปิดได้ทีละ 1 อัน ('room' | 'gm' | 'dice' | 'log' | 'settings' | null)
+  const [activeTopMenu, setActiveTopMenu] = useState(null);
   const [monsterAttackMode, setMonsterAttackMode] = useState('melee');
 
   const session = useAuthStore((s) => s.session);
@@ -160,15 +138,13 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!audioOpen) return;
-    const handleOutside = (e) => {
-      if (audioMenuRef.current && !audioMenuRef.current.contains(e.target)) {
-        setAudioOpen(false);
-      }
+    if (!activeTopMenu) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') setActiveTopMenu(null);
     };
-    window.addEventListener('pointerdown', handleOutside);
-    return () => window.removeEventListener('pointerdown', handleOutside);
-  }, [audioOpen]);
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [activeTopMenu]);
 
   useEffect(() => {
     if (!session || !isConnected) return;
@@ -245,27 +221,8 @@ export default function App() {
     !selectedDead &&
     (gmBypass || (isSelectedTurn && !selectedActionUsed && !selectedActionLock));
 
-  const effectivePercent = muted ? 0 : Math.round(volume * 100);
-
-  const handleToggleMute = () => {
-    unlockAudio();
-    const nextMuted = setSfxMuted(!muted);
-    setMuted(nextMuted);
-    setVolume(getSfxVolume());
-  };
-
-  const handleVolumeChange = (e) => {
-    unlockAudio();
-    const pct = Number(e.target.value);
-    const nextVol = setSfxVolume(pct / 100);
-    setVolume(nextVol);
-    setMuted(getSfxMuted());
-  };
-
-  const handleCopyCode = () => {
-    navigator.clipboard?.writeText(room.code);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 1500);
+  const toggleTopMenu = (menuId) => {
+    setActiveTopMenu((prev) => (prev === menuId ? null : menuId));
   };
 
   const handleQuickSpawn = (preset) => {
@@ -321,6 +278,7 @@ export default function App() {
   };
 
   const handleLogout = () => {
+    setActiveTopMenu(null);
     logout();
     useRoomStore.getState().leaveRoom();
     useMapStore.getState().resetMap();
@@ -331,7 +289,6 @@ export default function App() {
     <div className="canvas-shell">
       <BattleCanvas stageRef={stageRef} />
 
-      {/* แผ่น PixiJS WebGL VFX Overlay ซิงค์กล้อง 1:1 กับ Konva ครบทั้ง 5 ฝ่าย */}
       <PixiVfxOverlay stageRef={stageRef} />
 
       <div className="tabletop-vignette" />
@@ -349,256 +306,71 @@ export default function App() {
 
       <InitiativeRollModal isGM={isGM} myTokenId={myToken?.id} />
 
+      {/* ฉากรับการแตะพื้นที่ว่างเพื่อพับลิ้นชักแถบบนอัตโนมัติ */}
+      {activeTopMenu && (
+        <div
+          aria-hidden="true"
+          onClick={() => setActiveTopMenu(null)}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 34,
+          }}
+        />
+      )}
+
       <div className="hud-layer">
-        {/* ส่วนบน: ข้อมูลห้อง + เครื่องมือ + แถบ Initiative Bar */}
+        {/* ส่วนบนแบบ Smart Clean: ซ้าย 1 เม็ดยา (ลิ้นชักห้อง) | ขวา 3-4 ไอคอน (เต๋า, บันทึก, GM, ฟันเฟือง) */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div className="hud-row">
-            <div style={{ position: 'relative' }}>
-              <div className="glass-panel hud-interactive hud-bar-card">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <Flame size={18} color="var(--gold)" />
-                  <span className="font-display hide-mobile" style={{ color: 'var(--gold)', fontWeight: 700, fontSize: '0.9rem' }}>
-                    CINZEL HORIZON
-                  </span>
-                </div>
+          <div className="hud-row" style={{ position: 'relative', zIndex: 38 }}>
+            <RoomMenuDrawer
+              roomCode={room.code}
+              players={players}
+              isOpen={activeTopMenu === 'room'}
+              onToggle={() => toggleTopMenu('room')}
+              onClose={() => setActiveTopMenu(null)}
+              onLogout={handleLogout}
+            />
 
-                <button
-                  className="badge-pill btn-ghost"
-                  onClick={handleCopyCode}
-                  title="คัดลอกรหัสโต๊ะให้เพื่อน"
-                  style={{ color: 'var(--gold)' }}
-                >
-                  <span className="font-display">{room.code}</span>
-                  {copied ? <Check size={13} /> : <Copy size={13} />}
-                </button>
-
-                <button
-                  className="badge-pill btn-ghost"
-                  onClick={() => setPlayersOpen(!playersOpen)}
-                  title="ดูรายชื่อผู้เล่นในห้อง"
-                >
-                  <Users size={14} color="var(--heal)" />
-                  <span>{players.length}</span>
-                  {players.some((p) => p.isGM) && <Crown size={13} color="var(--gold)" />}
-                </button>
-              </div>
-
-              {playersOpen && (
-                <div
-                  className="glass-panel hud-interactive"
-                  style={{
-                    position: 'absolute',
-                    top: 'calc(100% + 6px)',
-                    left: 0,
-                    minWidth: 210,
-                    padding: '10px 12px',
-                    zIndex: 30,
-                  }}
-                >
-                  <div style={{ fontSize: '0.75rem', color: 'var(--gold)', marginBottom: 6 }}>
-                    ผู้เล่นออนไลน์ ({players.length})
-                  </div>
-                  <div style={{ display: 'grid', gap: 5 }}>
-                    {players.map((p) => (
-                      <div key={p.socketId} style={{ fontSize: '0.8rem', display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <span>{p.isGM ? '👑' : '🕯️'}</span>
-                        <span>{p.playerName}</span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-            </div>
-
-            <div className="glass-panel hud-interactive hud-bar-card">
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                {isGM && combatPhase === 'idle' && (
-                  <button
-                    className="btn-gold hud-icon-btn"
-                    onClick={() => socketActions.startCombat(room.code)}
-                    title="เริ่มฉากต่อสู้ & เปิด Popup ทอย Initiative"
-                  >
-                    <Swords size={14} />
-                    <span className="hide-mobile">เริ่มศึก</span>
-                  </button>
-                )}
-
-                {isGM && (
-                  <button
-                    type="button"
-                    className="btn-ghost hud-icon-btn"
-                    onClick={toggleGmBypass}
-                    title={
-                      gmBypass
-                        ? 'กำลังเปิดโหมดจัดฉาก Bypass (ข้ามล็อกเทิร์น/ล็อกขา/ระยะโจมตี)'
-                        : 'กำลังใช้กติกาจริงบนมอนสเตอร์ (คลิกเพื่อสลับเป็นโหมดจัดฉาก Bypass)'
-                    }
-                    style={{
-                      borderColor: gmBypass ? '#FB923C' : 'rgba(110, 231, 183, 0.45)',
-                      background: gmBypass
-                        ? 'rgba(251, 146, 60, 0.2)'
-                        : 'rgba(110, 231, 183, 0.1)',
-                      color: gmBypass ? '#FDBA74' : '#6EE7B7',
-                      fontWeight: 700,
-                    }}
-                  >
-                    {gmBypass ? <ShieldOff size={14} /> : <ShieldCheck size={14} />}
-                    <span className="hide-mobile">{gmBypass ? 'Bypass' : 'กติกาจริง'}</span>
-                  </button>
-                )}
-
-                {isGM && (
-                  <button
-                    className="btn-ghost hud-icon-btn"
-                    onClick={() => socketActions.restParty(room.code, 'long')}
-                    title="ตั้งแคมป์พักผ่อน (ฟื้น HP & พลังงานเต็ม)"
-                  >
-                    <Tent size={14} color="#6EE7B7" />
-                  </button>
-                )}
-
-                {isGM &&
-                  GM_QUICK_SPAWNS.map((preset) => (
-                    <button
-                      key={preset.role}
-                      className="btn-ghost hud-icon-btn"
-                      onClick={() => handleQuickSpawn(preset)}
-                      title={`เสก${preset.label}`}
-                    >
-                      <Plus size={13} color={preset.color} />
-                      <span>{preset.icon}</span>
-                    </button>
-                  ))}
-
-                <DiceTray
-                  actorName={isGM ? 'Game Master' : myBlueprint?.nameTh || 'นักผจญภัย'}
-                  actorColor={isGM ? '#F2C679' : myBlueprint?.color || '#F2C679'}
-                  statModifiers={myModifiers}
+            <div className="glass-panel hud-interactive hud-bar-card" style={{ gap: 5, padding: '5px 7px' }}>
+              {isGM && (
+                <GmToolsPopover
+                  isOpen={activeTopMenu === 'gm'}
+                  onToggle={() => toggleTopMenu('gm')}
+                  onClose={() => setActiveTopMenu(null)}
+                  combatPhase={combatPhase}
+                  gmBypass={gmBypass}
+                  onToggleBypass={toggleGmBypass}
+                  onStartCombat={() => socketActions.startCombat(room.code)}
+                  onRestParty={() => socketActions.restParty(room.code, 'long')}
+                  quickSpawns={GM_QUICK_SPAWNS}
+                  onQuickSpawn={handleQuickSpawn}
                 />
-              </div>
+              )}
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
-                <div ref={audioMenuRef} style={{ position: 'relative' }}>
-                  <button
-                    type="button"
-                    className="btn-ghost hud-icon-btn"
-                    onClick={() => {
-                      unlockAudio();
-                      setAudioOpen((prev) => !prev);
-                    }}
-                    title={`ปรับระดับเสียง SFX (${effectivePercent}%)`}
-                    style={{
-                      color: effectivePercent === 0 ? 'var(--text-muted)' : 'var(--gold)',
-                      borderColor: audioOpen ? 'var(--gold)' : undefined,
-                    }}
-                  >
-                    {effectivePercent === 0 ? (
-                      <VolumeX size={15} />
-                    ) : effectivePercent <= 50 ? (
-                      <Volume1 size={15} />
-                    ) : (
-                      <Volume2 size={15} />
-                    )}
-                    <span className="hide-mobile font-display" style={{ fontSize: '0.72rem' }}>
-                      {effectivePercent}%
-                    </span>
-                  </button>
+              <DiceTray
+                actorName={isGM ? 'Game Master' : myBlueprint?.nameTh || 'นักผจญภัย'}
+                actorColor={isGM ? '#F2C679' : myBlueprint?.color || '#F2C679'}
+                statModifiers={myModifiers}
+                isOpen={activeTopMenu === 'dice'}
+                onToggle={() => toggleTopMenu('dice')}
+                onClose={() => setActiveTopMenu(null)}
+              />
 
-                  {audioOpen && (
-                    <div
-                      className="glass-panel hud-interactive"
-                      style={{
-                        position: 'absolute',
-                        top: 'calc(100% + 8px)',
-                        right: 0,
-                        width: 224,
-                        padding: '12px 13px',
-                        zIndex: 38,
-                        display: 'grid',
-                        gap: 10,
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--gold)' }}>
-                          ระดับเสียง SFX
-                        </span>
-                        <span
-                          className="font-display"
-                          style={{
-                            fontSize: '0.8rem',
-                            fontWeight: 700,
-                            color: effectivePercent === 0 ? '#FDA4AF' : '#FFFBEB',
-                          }}
-                        >
-                          {effectivePercent === 0 ? 'ปิดเสียง' : `${effectivePercent}%`}
-                        </span>
-                      </div>
+              <CombatLogDrawer
+                isOpen={activeTopMenu === 'log'}
+                onToggle={() => toggleTopMenu('log')}
+                onClose={() => setActiveTopMenu(null)}
+              />
 
-                      <input
-                        type="range"
-                        min={0}
-                        max={100}
-                        step={1}
-                        value={effectivePercent}
-                        onChange={handleVolumeChange}
-                        aria-label="ปรับระดับเสียง SFX"
-                        style={{
-                          width: '100%',
-                          accentColor: '#F2C679',
-                          cursor: 'pointer',
-                        }}
-                      />
-
-                      <div style={{ display: 'flex', gap: 6 }}>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          onClick={handleToggleMute}
-                          style={{
-                            flex: 1,
-                            padding: '6px 8px',
-                            fontSize: '0.74rem',
-                            color: effectivePercent === 0 ? '#6EE7B7' : '#FDA4AF',
-                          }}
-                        >
-                          {effectivePercent === 0 ? 'เปิดเสียง' : 'ปิดเสียง'}
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-gold"
-                          disabled={effectivePercent === 0}
-                          onClick={() => playSfx('turn')}
-                          style={{
-                            flex: 1,
-                            padding: '6px 8px',
-                            fontSize: '0.74rem',
-                          }}
-                        >
-                          ทดสอบ
-                        </button>
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <button className="btn-ghost hud-icon-btn" onClick={() => handleZoomBy(0.85)} title="ซูมออก">
-                  <ZoomOut size={15} />
-                </button>
-                <button className="btn-ghost hud-icon-btn" onClick={() => handleZoomBy(1.18)} title="ซูมเข้า">
-                  <ZoomIn size={15} />
-                </button>
-                <button className="btn-ghost hud-icon-btn" onClick={handleResetCamera} title="จัดกึ่งกลางกระดาน">
-                  <LocateFixed size={15} color="var(--gold)" />
-                </button>
-                <button
-                  className="btn-ghost hud-icon-btn"
-                  onClick={handleLogout}
-                  title="สลับตัวละคร"
-                  style={{ color: 'var(--text-muted)' }}
-                >
-                  <LogOut size={15} />
-                </button>
-              </div>
+              <SettingsPopover
+                isOpen={activeTopMenu === 'settings'}
+                onToggle={() => toggleTopMenu('settings')}
+                onClose={() => setActiveTopMenu(null)}
+                onZoomIn={() => handleZoomBy(1.18)}
+                onZoomOut={() => handleZoomBy(0.85)}
+                onResetCamera={handleResetCamera}
+              />
             </div>
           </div>
 
@@ -639,17 +411,17 @@ export default function App() {
               <CharacterDock character={liveCharacter} />
             ) : (
               <div
-                className="glass-panel"
+                className="glass-panel hide-mobile"
                 style={{
-                  padding: '8px 12px',
-                  fontSize: '0.76rem',
+                  padding: '7px 12px',
+                  fontSize: '0.74rem',
                   color: gmBypass ? '#FDBA74' : 'var(--gold)',
                   borderColor: gmBypass ? 'rgba(251, 146, 60, 0.55)' : undefined,
                 }}
               >
                 {gmBypass
                   ? '🔓 โหมดจัดฉาก Bypass: ข้ามล็อกเทิร์น/ล็อกขา/ระยะโจมตีชั่วคราว'
-                  : '👑 โหมด GM (กติกาจริง): มอนสเตอร์ติดล็อกขา/หมดระยะจะขยับไม่ได้ · แตะโทเคนเพื่อดูสถานะ'}
+                  : '👑 โหมด GM (กติกาจริง): แตะโทเคนเพื่อดูสถานะและสั่งโจมตี'}
               </div>
             )}
 
@@ -969,7 +741,6 @@ export default function App() {
                   </div>
                 )}
 
-                {/* แผงเลือกโหมดโจมตีมอนสเตอร์ 2 โหมดฝั่ง GM (ประชิดไร้กงล้อ 2 ft vs ยิงพลังทมิฬ 5 ft) */}
                 {isGM &&
                   selectedToken.role === 'monster' &&
                   combatPhase === 'active' &&
@@ -1008,7 +779,6 @@ export default function App() {
                                 ? 'rgba(225, 29, 72, 0.28)'
                                 : 'transparent',
                           }}
-                          title="โจมตีระยะประชิด 2 ft (ไร้กงล้อ — ง้างกระโจนข่วนกรงเล็บ)"
                         >
                           <Swords size={12} /> ประชิด (2ft)
                         </button>
@@ -1033,7 +803,6 @@ export default function App() {
                                 ? 'rgba(168, 85, 247, 0.28)'
                                 : 'transparent',
                           }}
-                          title="ยิงพลังทมิฬระยะ 5 ft (กางตราผนึกอสูรแล้วยิงลูกพลังมืด)"
                         >
                           <Flame size={12} /> ยิงพลัง (5ft)
                         </button>
@@ -1065,11 +834,6 @@ export default function App() {
                                   customAbility: activeMonsterAbility,
                                   gmBypass,
                                 })
-                              }
-                              title={
-                                outOfRange
-                                  ? `ไกลเกินระยะ${isRanged ? 'ยิงพลัง' : 'ประชิด'} (${distFt} ft / สูงสุด ${maxRange} ft)`
-                                  : `สั่ง ${selectedToken.name} ใช้ ${activeMonsterAbility.nameTh} ใส่ ${hero.name} (ห่าง ${distFt} ft)`
                               }
                               style={{
                                 padding: '4px 8px',
