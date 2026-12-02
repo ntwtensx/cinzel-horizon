@@ -1,6 +1,7 @@
 import { useEffect } from 'react';
 import { SOCKET_EVENTS } from '@shared/socketEvents.js';
 import { DICE_PROMPT_EVENTS } from '@shared/statTheme.js';
+import { MAP_SCENE_EVENTS } from '@shared/mapPresets.js';
 import { socket } from '../services/socket.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { useRoomStore } from '../store/useRoomStore.js';
@@ -98,6 +99,11 @@ export function useSocketSync() {
       }, 1400);
     };
 
+    // ซิงค์การตั้งค่าแผนที่, ภาพพื้นหลัง, ขนาดกริด, กำแพง และหมอกบังตาแบบเรียลไทม์
+    const onMapSceneUpdate = (nextMap) => {
+      useMapStore.getState().updateMapScene(nextMap);
+    };
+
     const onCombatState = (combat) => {
       useCombatStore.getState().setCombatState(combat);
 
@@ -165,7 +171,6 @@ export function useSocketSync() {
       }, 4500);
     };
 
-    // ซิงค์สถานะป๊อปอัป GM เรียกทอยลูกเต๋า
     const onRollPromptState = (prompt) => {
       const prevId = useCombatStore.getState().rollPrompt?.id;
       useCombatStore.getState().setRollPrompt(prompt);
@@ -174,7 +179,6 @@ export function useSocketSync() {
       }
     };
 
-    // เสียง 3 จังหวะเมื่อมีผู้เล่นกดทอยในป๊อปอัปคำขอของ GM (0ms ทอย -> 680ms +โบนัส -> 1180ms ระเบิดแสง)
     const onRollPromptResult = ({ tokenId, rollResult } = {}) => {
       if (!tokenId || !rollResult) return;
       useCombatStore.getState().recordPromptRollEvent(tokenId, rollResult);
@@ -309,6 +313,7 @@ export function useSocketSync() {
     socket.on(SOCKET_EVENTS.TOKEN_UPDATE, onTokenUpdate);
     socket.on(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
     socket.on(SOCKET_EVENTS.MAP_PING, onMapPing);
+    socket.on(MAP_SCENE_EVENTS.STATE_UPDATE, onMapSceneUpdate);
     socket.on(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
     socket.on(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
     socket.on(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
@@ -329,6 +334,7 @@ export function useSocketSync() {
       socket.off(SOCKET_EVENTS.TOKEN_UPDATE, onTokenUpdate);
       socket.off(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
       socket.off(SOCKET_EVENTS.MAP_PING, onMapPing);
+      socket.off(MAP_SCENE_EVENTS.STATE_UPDATE, onMapSceneUpdate);
       socket.off(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
       socket.off(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
       socket.off(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
@@ -362,6 +368,21 @@ export const socketActions = {
   },
   sendPing(payload) {
     socket.emit(SOCKET_EVENTS.MAP_PING, payload);
+  },
+  updateMapConfig(payload) {
+    socket.emit(MAP_SCENE_EVENTS.UPDATE_CONFIG, payload);
+  },
+  toggleMapTiles(payload) {
+    socket.emit(MAP_SCENE_EVENTS.TOGGLE_TILES, payload);
+  },
+  fillMapFog(roomCode) {
+    socket.emit(MAP_SCENE_EVENTS.FOG_FILL_ALL, { roomCode });
+  },
+  clearMapFog(roomCode, disableFog = false) {
+    socket.emit(MAP_SCENE_EVENTS.FOG_CLEAR_ALL, { roomCode, disableFog });
+  },
+  clearMapWalls(roomCode) {
+    socket.emit(MAP_SCENE_EVENTS.WALLS_CLEAR_ALL, { roomCode });
   },
   rollDice(payload) {
     socket.emit(SOCKET_EVENTS.DICE_ROLL, payload);

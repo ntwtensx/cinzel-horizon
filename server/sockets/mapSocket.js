@@ -1,6 +1,14 @@
 import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
 import { BOARD_CONFIG, getGridDistanceFt } from '../../shared/gameRules.js';
+import {
+  MAP_LIMITS,
+  MAP_PRESET_MAP,
+  MAP_SCENE_EVENTS,
+  isTileBlocked,
+  parseTileKey,
+  tileKey,
+} from '../../shared/mapPresets.js';
 import { MapScene } from '../models/MapScene.js';
 import { CombatSession } from '../models/CombatSession.js';
 import { rollD20 } from '../engines/diceEngine.js';
@@ -17,6 +25,45 @@ function isTokenOwnedBySocket(token, socket) {
   return Boolean(socket.data.playerName) && token.name === socket.data.playerName;
 }
 
+function validateBackgroundUrl(rawUrl) {
+  const trimmed = String(rawUrl || '').trim();
+  if (!trimmed) return { ok: true, value: '' };
+
+  if (trimmed.startsWith('data:image/')) {
+    if (trimmed.length > MAP_LIMITS.MAX_BG_DATA_URL_LENGTH) {
+      return {
+        ok: false,
+        message: 'ขนาดไฟล์ภาพใหญ่เกินกำหนด กรุณาใช้ภาพ WebP/JPG ที่บีบอัดขนาดเล็กลง',
+      };
+    }
+    return { ok: true, value: trimmed };
+  }
+
+  if (/^https?:\/\//i.test(trimmed)) {
+    if (trimmed.length > 2048) {
+      return { ok: false, message: 'ลิงก์รูปภาพยาวเกินไป' };
+    }
+    return { ok: true, value: trimmed };
+  }
+
+  return {
+    ok: false,
+    message: 'รองรับเฉพาะลิงก์ https:// หรือไฟล์ภาพที่อัปโหลดจากเครื่องเท่านั้น',
+  };
+}
+
+function pruneOutOfBoundsKeys(tileKeys = [], cols, rows) {
+  const next = new Set();
+  for (const key of tileKeys || []) {
+    const parsed = parseTileKey(key);
+    if (!parsed) continue;
+    if (parsed.col >= 0 && parsed.col < cols && parsed.row >= 0 && parsed.row < rows) {
+      next.add(tileKey(parsed.col, parsed.row));
+    }
+  }
+  return Array.from(next);
+}
+
 export function registerMapSocket(io, socket) {
   // 1. ระหว่างลาก: ส่งพิกัดสดผ่าน RAM
   socket.on(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, ({ roomCode, tokenId, x, y, characterId }) => {
@@ -30,7 +77,7 @@ export function registerMapSocket(io, socket) {
     socket.to(code).emit(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, { tokenId, x, y });
   });
 
-  // 2. เมื่อปล่อยเมาส์วาง Token: บังคับกติกาทั้งผู้เล่นและ GM ในฉากต่อสู้ (ยกเว้นเปิด gmBypass)
+  // 2. เมื่อปล่อยเมาส์วาง Token: บังคับกติกา + เช็กขอบกระดานและช่องกำแพง (ยกเว้นเปิด gmBypass)
   socket.on(
     SOCKET_EVENTS.TOKEN_MOVE_COMMIT,
     async ({ roomCode, tokenId, col, row, gmBypass = false }) => {
@@ -42,12 +89,18 @@ export function registerMapSocket(io, socket) {
 
       try {
         const [map, combat] = await Promise.all([
-          MapScene.findOne({ roomCode: code, 'tokens.id': tokenId }, { 'tokens.$': 1 }).lean(),
+          MapScene.findOne(
+            { roomCode: code, 'tokens.id': tokenId },
+            { cols: 1, rows: 1, blockedTiles: 1, tokens: { $elemMatch: { id: tokenId } } }
+          ).lean(),
           CombatSession.findOne({ roomCode: code }),
         ]);
 
         const existing = map?.tokens?.[0];
         if (!existing) return;
+
+        const maxCols = Number(map.cols || BOARD_CONFIG.DEFAULT_COLS);
+        const maxRows = Number(map.rows || BOARD_CONFIG.DEFAULT_ROWS);
 
         const snapBack = (message) => {
           if (message) socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message });
@@ -62,14 +115,18 @@ export function registerMapSocket(io, socket) {
           return snapBack('คุณสามารถขยับได้เฉพาะตัวละครของตัวเองเท่านั้น');
         }
 
-        const safeCol = Math.max(0, Math.round(Number(col) || 0));
-        const safeRow = Math.max(0, Math.round(Number(row) || 0));
+        const safeCol = Math.max(0, Math.min(maxCols - 1, Math.round(Number(col) || 0)));
+        const safeRow = Math.max(0, Math.min(maxRows - 1, Math.round(Number(row) || 0)));
         const distFt = getGridDistanceFt(existing.col, existing.row, safeCol, safeRow);
+
+        // เช็กช่องสิ่งกีดขวาง/กำแพง (ยกเว้น GM เปิดโหมด Bypass)
+        if (!bypass && distFt > 0 && isTileBlocked(map.blockedTiles, safeCol, safeRow)) {
+          return snapBack('🧱 ช่องนั้นเป็นสิ่งกีดขวาง/กำแพง ไม่สามารถเดินทับได้');
+        }
 
         let updatedCombatState = null;
         const inCombatPhase = combat?.phase === 'active' || combat?.phase === 'rolling';
 
-        // นอกฉากต่อสู้ GM จัดฉากได้อิสระ แต่ในฉากต่อสู้จะบังคับกติกาจริง (เว้นเปิดปุ่ม Bypass)
         if (!bypass && (!socket.data.isGM || inCombatPhase)) {
           if ((existing.hp ?? 0) <= 0) {
             return snapBack(`${existing.name} สิ้นชีพแล้ว ไม่สามารถเคลื่อนที่ได้`);
@@ -149,14 +206,21 @@ export function registerMapSocket(io, socket) {
     }
 
     try {
-      if (token.characterId) {
-        const dup = await MapScene.findOne({
-          roomCode: code,
-          'tokens.characterId': token.characterId,
-        }).lean();
-        if (dup) return;
+      const mapBounds = await MapScene.findOne(
+        { roomCode: code },
+        { cols: 1, rows: 1, 'tokens.characterId': 1 }
+      ).lean();
+      if (!mapBounds) return;
+
+      if (
+        token.characterId &&
+        (mapBounds.tokens || []).some((t) => t.characterId === token.characterId)
+      ) {
+        return;
       }
 
+      const maxCols = Number(mapBounds.cols || BOARD_CONFIG.DEFAULT_COLS);
+      const maxRows = Number(mapBounds.rows || BOARD_CONFIG.DEFAULT_ROWS);
       const maxHp = Number(token.maxHp ?? token.hp ?? 20);
       const maxEnergy = Number(token.maxEnergy ?? token.energy ?? 6);
       const speedFt = Number(token.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT);
@@ -168,8 +232,8 @@ export function registerMapSocket(io, socket) {
         role: ['hero', 'monster', 'npc'].includes(token.role) ? token.role : 'hero',
         icon: token.icon || '✨',
         color: token.color || '#A78BFA',
-        col: Math.max(0, Number(token.col ?? 3)),
-        row: Math.max(0, Number(token.row ?? 3)),
+        col: Math.max(0, Math.min(maxCols - 1, Math.round(Number(token.col ?? 3)))),
+        row: Math.max(0, Math.min(maxRows - 1, Math.round(Number(token.row ?? 3)))),
         hp: Number(token.hp ?? maxHp),
         maxHp,
         ac: Number(token.ac ?? 12),
@@ -188,7 +252,6 @@ export function registerMapSocket(io, socket) {
       await MapScene.updateOne({ roomCode: code }, { $push: { tokens: newToken } });
       io.to(code).emit(SOCKET_EVENTS.TOKEN_ADD, newToken);
 
-      // ซิงค์เข้าคิว Initiative หากกำลังทอยเต๋าหรือสู้กันอยู่
       if (newToken.role !== 'npc' && newToken.hp > 0) {
         const combat = await CombatSession.findOne({ roomCode: code });
         if (combat && combat.phase === 'rolling') {
@@ -230,7 +293,6 @@ export function registerMapSocket(io, socket) {
             maxMovementFt: speedFt,
           };
 
-          // หาตำแหน่งแทรกตามลำดับ Initiative โดยไม่ทำให้เจ้าของเทิร์นปัจจุบันเปลี่ยนคน
           let insertIdx = combat.order.findIndex(
             (o) =>
               newEntry.total > o.total ||
@@ -266,7 +328,7 @@ export function registerMapSocket(io, socket) {
     }
   });
 
-  // 4. ลบโทเคนออกจากกระดาน (เฉพาะ GM) + ถอดออกจากคิว Initiative ทันทีไม่ให้เหลือชื่อผี
+  // 4. ลบโทเคนออกจากกระดาน (เฉพาะ GM) + ถอดออกจากคิว Initiative ทันที
   socket.on(SOCKET_EVENTS.TOKEN_DELETE, async ({ roomCode, tokenId }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !tokenId || !socket.data.isGM) return;
@@ -313,5 +375,235 @@ export function registerMapSocket(io, socket) {
       color: color || '#F2C679',
       playerName: socket.data.playerName || 'ผู้เล่น',
     });
+  });
+
+  // 6. GM อัปเดตการตั้งค่าฉาก (ชื่อฉาก, พรีเซ็ต, ภาพพื้นหลัง URL/WebP, ขนาดตาราง, เส้นกริด, เปิด/ปิดหมอก)
+  socket.on(
+    MAP_SCENE_EVENTS.UPDATE_CONFIG,
+    async ({
+      roomCode,
+      name,
+      presetId,
+      backgroundUrl,
+      backgroundFit,
+      backgroundOpacity,
+      gridOpacity,
+      gridColor,
+      cols,
+      rows,
+      fogEnabled,
+    } = {}) => {
+      const code = roomCode || socket.data.roomCode;
+      if (!code || !socket.data.isGM) return;
+
+      try {
+        const map = await MapScene.findOne({ roomCode: code });
+        if (!map) return;
+
+        if (backgroundUrl !== undefined) {
+          const check = validateBackgroundUrl(backgroundUrl);
+          if (!check.ok) {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: check.message });
+            return;
+          }
+          map.backgroundUrl = check.value;
+        }
+
+        if (name !== undefined) {
+          const cleanName = String(name).trim().slice(0, 60);
+          if (cleanName) map.name = cleanName;
+        }
+
+        if (presetId !== undefined && MAP_PRESET_MAP[presetId]) {
+          map.presetId = presetId;
+        }
+
+        if (['cover', 'stretch', 'contain'].includes(backgroundFit)) {
+          map.backgroundFit = backgroundFit;
+        }
+
+        if (backgroundOpacity !== undefined && !Number.isNaN(Number(backgroundOpacity))) {
+          map.backgroundOpacity = Math.max(0.15, Math.min(1, Number(backgroundOpacity)));
+        }
+
+        if (gridOpacity !== undefined && !Number.isNaN(Number(gridOpacity))) {
+          map.gridOpacity = Math.max(0, Math.min(0.65, Number(gridOpacity)));
+        }
+
+        if (gridColor !== undefined && /^#[0-9a-fA-F]{3,8}$/.test(String(gridColor).trim())) {
+          map.gridColor = String(gridColor).trim();
+        }
+
+        if (fogEnabled !== undefined) {
+          map.fogEnabled = Boolean(fogEnabled);
+        }
+
+        let resized = false;
+        if (cols !== undefined && !Number.isNaN(Number(cols))) {
+          const nextCols = Math.max(
+            MAP_LIMITS.MIN_COLS,
+            Math.min(MAP_LIMITS.MAX_COLS, Math.round(Number(cols)))
+          );
+          if (nextCols !== map.cols) {
+            map.cols = nextCols;
+            resized = true;
+          }
+        }
+
+        if (rows !== undefined && !Number.isNaN(Number(rows))) {
+          const nextRows = Math.max(
+            MAP_LIMITS.MIN_ROWS,
+            Math.min(MAP_LIMITS.MAX_ROWS, Math.round(Number(rows)))
+          );
+          if (nextRows !== map.rows) {
+            map.rows = nextRows;
+            resized = true;
+          }
+        }
+
+        // หดขนาดกระดานแล้วกันไม่ให้โทเคน/กำแพง/หมอกหลุดนอกขอบ
+        if (resized) {
+          let tokensClamped = false;
+          for (const tok of map.tokens || []) {
+            const clampedCol = Math.max(0, Math.min(map.cols - 1, tok.col));
+            const clampedRow = Math.max(0, Math.min(map.rows - 1, tok.row));
+            if (clampedCol !== tok.col || clampedRow !== tok.row) {
+              tok.col = clampedCol;
+              tok.row = clampedRow;
+              tokensClamped = true;
+            }
+          }
+          if (tokensClamped) map.markModified('tokens');
+
+          map.blockedTiles = pruneOutOfBoundsKeys(map.blockedTiles, map.cols, map.rows);
+          map.fogTiles = pruneOutOfBoundsKeys(map.fogTiles, map.cols, map.rows);
+          map.markModified('blockedTiles');
+          map.markModified('fogTiles');
+        }
+
+        await map.save();
+        io.to(code).emit(MAP_SCENE_EVENTS.STATE_UPDATE, map.toObject());
+      } catch (error) {
+        console.error('MAP_UPDATE_CONFIG error:', error);
+      }
+    }
+  );
+
+  // 7. GM วาดหรือลบช่องกำแพง / ช่องหมอกบังตา (รองรับการลากพู่กันหลายช่องพร้อมกัน)
+  socket.on(
+    MAP_SCENE_EVENTS.TOGGLE_TILES,
+    async ({ roomCode, layer = 'wall', action = 'toggle', tiles = [] } = {}) => {
+      const code = roomCode || socket.data.roomCode;
+      if (!code || !socket.data.isGM || !Array.isArray(tiles) || tiles.length === 0) return;
+
+      try {
+        const map = await MapScene.findOne({ roomCode: code });
+        if (!map) return;
+
+        const field = layer === 'fog' ? 'fogTiles' : 'blockedTiles';
+        const set = new Set(map[field] || []);
+
+        for (const t of tiles.slice(0, 120)) {
+          const c = Math.round(Number(t?.col));
+          const r = Math.round(Number(t?.row));
+          if (
+            !Number.isFinite(c) ||
+            !Number.isFinite(r) ||
+            c < 0 ||
+            c >= map.cols ||
+            r < 0 ||
+            r >= map.rows
+          ) {
+            continue;
+          }
+          const key = tileKey(c, r);
+          if (action === 'add') {
+            set.add(key);
+          } else if (action === 'remove') {
+            set.delete(key);
+          } else if (set.has(key)) {
+            set.delete(key);
+          } else {
+            set.add(key);
+          }
+        }
+
+        map[field] = Array.from(set);
+        if (layer === 'fog' && action === 'add' && !map.fogEnabled) {
+          map.fogEnabled = true;
+        }
+        map.markModified(field);
+        await map.save();
+
+        io.to(code).emit(MAP_SCENE_EVENTS.STATE_UPDATE, map.toObject());
+      } catch (error) {
+        console.error('MAP_TOGGLE_TILES error:', error);
+      }
+    }
+  );
+
+  // 8. GM ปูหมอกบังตาเต็มทั้งกระดาน (พร้อมเปิดโหมดหมอกทันที)
+  socket.on(MAP_SCENE_EVENTS.FOG_FILL_ALL, async ({ roomCode } = {}) => {
+    const code = roomCode || socket.data.roomCode;
+    if (!code || !socket.data.isGM) return;
+
+    try {
+      const map = await MapScene.findOne({ roomCode: code });
+      if (!map) return;
+
+      const allKeys = [];
+      for (let c = 0; c < map.cols; c++) {
+        for (let r = 0; r < map.rows; r++) {
+          allKeys.push(tileKey(c, r));
+        }
+      }
+      map.fogEnabled = true;
+      map.fogTiles = allKeys;
+      map.markModified('fogTiles');
+      await map.save();
+
+      io.to(code).emit(MAP_SCENE_EVENTS.STATE_UPDATE, map.toObject());
+    } catch (error) {
+      console.error('MAP_FOG_FILL_ALL error:', error);
+    }
+  });
+
+  // 9. GM ล้างหมอกบังตาทั้งหมด
+  socket.on(MAP_SCENE_EVENTS.FOG_CLEAR_ALL, async ({ roomCode, disableFog = false } = {}) => {
+    const code = roomCode || socket.data.roomCode;
+    if (!code || !socket.data.isGM) return;
+
+    try {
+      const map = await MapScene.findOne({ roomCode: code });
+      if (!map) return;
+
+      map.fogTiles = [];
+      if (disableFog) map.fogEnabled = false;
+      map.markModified('fogTiles');
+      await map.save();
+
+      io.to(code).emit(MAP_SCENE_EVENTS.STATE_UPDATE, map.toObject());
+    } catch (error) {
+      console.error('MAP_FOG_CLEAR_ALL error:', error);
+    }
+  });
+
+  // 10. GM ล้างช่องสิ่งกีดขวาง/กำแพงทั้งหมด
+  socket.on(MAP_SCENE_EVENTS.WALLS_CLEAR_ALL, async ({ roomCode } = {}) => {
+    const code = roomCode || socket.data.roomCode;
+    if (!code || !socket.data.isGM) return;
+
+    try {
+      const map = await MapScene.findOne({ roomCode: code });
+      if (!map) return;
+
+      map.blockedTiles = [];
+      map.markModified('blockedTiles');
+      await map.save();
+
+      io.to(code).emit(MAP_SCENE_EVENTS.STATE_UPDATE, map.toObject());
+    } catch (error) {
+      console.error('MAP_WALLS_CLEAR_ALL error:', error);
+    }
   });
 }

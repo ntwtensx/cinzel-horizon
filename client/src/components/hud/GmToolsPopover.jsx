@@ -8,6 +8,8 @@ import {
   Plus,
   X,
   Megaphone,
+  Map as MapIcon,
+  Paintbrush,
 } from 'lucide-react';
 
 export default function GmToolsPopover({
@@ -20,6 +22,9 @@ export default function GmToolsPopover({
   onStartCombat,
   onRestParty,
   onOpenRollRequest,
+  onOpenMapSettings,
+  onToggleMapBrush,
+  isMapBrushActive = false,
   hasActiveRollPrompt = false,
   quickSpawns = [],
   onQuickSpawn,
@@ -33,16 +38,16 @@ export default function GmToolsPopover({
         title={gmBypass ? 'เครื่องมือ GM (กำลังเปิด Bypass)' : 'เครื่องมือ GM'}
         style={{
           position: 'relative',
-          borderColor: !isOpen && gmBypass ? '#FB923C' : undefined,
-          background: !isOpen && gmBypass ? 'rgba(251, 146, 60, 0.2)' : undefined,
-          color: isOpen ? '#191510' : gmBypass ? '#FDBA74' : 'var(--gold)',
+          borderColor: !isOpen && gmBypass ? '#FB923C' : !isOpen && isMapBrushActive ? '#C084FC' : undefined,
+          background: !isOpen && gmBypass ? 'rgba(251, 146, 60, 0.2)' : !isOpen && isMapBrushActive ? 'rgba(192, 132, 252, 0.2)' : undefined,
+          color: isOpen ? '#191510' : gmBypass ? '#FDBA74' : isMapBrushActive ? '#E9D5FF' : 'var(--gold)',
         }}
       >
         <Crown size={15} />
         <span className="hide-mobile" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
           GM
         </span>
-        {gmBypass && !isOpen && (
+        {(gmBypass || isMapBrushActive) && !isOpen && (
           <span
             style={{
               position: 'absolute',
@@ -51,7 +56,7 @@ export default function GmToolsPopover({
               width: 6,
               height: 6,
               borderRadius: '50%',
-              background: '#FB923C',
+              background: gmBypass ? '#FB923C' : '#C084FC',
             }}
           />
         )}
@@ -69,12 +74,12 @@ export default function GmToolsPopover({
               position: 'fixed',
               right: 12,
               top: 'calc(54px + var(--safe-top))',
-              width: 'min(272px, calc(100vw - 24px))',
+              width: 'min(278px, calc(100vw - 24px))',
               padding: 13,
               zIndex: 48,
               pointerEvents: 'auto',
               display: 'grid',
-              gap: 10,
+              gap: 9,
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -86,7 +91,58 @@ export default function GmToolsPopover({
               </button>
             </div>
 
-            {/* ปุ่มเรียกทอยลูกเต๋า (ใช้ได้ตลอดทั้งในและนอกการต่อสู้) */}
+            {/* ชุดเครื่องมือแผนที่: จัดการฉาก + พู่กันกำแพง & หมอก */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  onClose();
+                  onOpenMapSettings?.();
+                }}
+                style={{
+                  padding: '8px 6px',
+                  fontSize: '0.74rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  color: '#FDE68A',
+                  borderColor: 'rgba(242, 198, 121, 0.5)',
+                  background: 'rgba(242, 198, 121, 0.12)',
+                }}
+              >
+                <MapIcon size={14} color="var(--gold)" />
+                <span>ฉาก & พื้นหลัง</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  onClose();
+                  onToggleMapBrush?.();
+                }}
+                style={{
+                  padding: '8px 6px',
+                  fontSize: '0.74rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  color: isMapBrushActive ? '#FFFBEB' : '#E9D5FF',
+                  borderColor: isMapBrushActive ? '#C084FC' : 'rgba(192, 132, 252, 0.45)',
+                  background: isMapBrushActive ? 'rgba(192, 132, 252, 0.3)' : 'rgba(192, 132, 252, 0.12)',
+                }}
+              >
+                <Paintbrush size={14} color="#C084FC" />
+                <span>{isMapBrushActive ? 'ปิดพู่กัน' : 'กำแพง & หมอก'}</span>
+              </button>
+            </div>
+
+            {/* ปุ่มเรียกทอยลูกเต๋า */}
             <button
               type="button"
               className="btn-gold"

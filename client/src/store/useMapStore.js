@@ -55,6 +55,10 @@ export const useMapStore = create((set) => ({
   vfxList: [],
   vfxOverrides: {},
   positionSyncNonce: 0,
+  // โหมดพู่กันสำหรับ GM: 'none' | 'wall_add' | 'wall_remove' | 'fog_hide' | 'fog_reveal'
+  mapToolMode: 'none',
+
+  setMapToolMode: (mode) => set({ mapToolMode: mode || 'none' }),
 
   setMap: (map) =>
     set((state) => ({
@@ -64,6 +68,18 @@ export const useMapStore = create((set) => ({
       dragPreviews: {},
       positionSyncNonce: state.positionSyncNonce + 1,
     })),
+
+  // อัปเดตข้อมูลฉาก (พื้นหลัง, ขนาดกริด, กำแพง, หมอก) โดยซิงค์โทเคนกรณีหดขนาดกระดาน
+  updateMapScene: (nextMap) =>
+    set((state) => {
+      if (!nextMap) return state;
+      return {
+        map: { ...(state.map || {}), ...nextMap },
+        tokens: Array.isArray(nextMap.tokens) ? nextMap.tokens : state.tokens,
+        zones: Array.isArray(nextMap.zones) ? nextMap.zones : state.zones,
+        positionSyncNonce: state.positionSyncNonce + 1,
+      };
+    }),
 
   setTokens: (tokens, zones) =>
     set((state) => ({
@@ -191,5 +207,6 @@ export const useMapStore = create((set) => ({
       vfxList: [],
       vfxOverrides: {},
       positionSyncNonce: 0,
+      mapToolMode: 'none',
     }),
 }));

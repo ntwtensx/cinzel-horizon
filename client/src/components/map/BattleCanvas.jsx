@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Stage,
   Layer,
@@ -20,6 +20,11 @@ import {
   isWithinRadiusFt,
   snapToGrid,
 } from '@shared/gameRules.js';
+import {
+  isTileBlocked,
+  isTileFogged,
+  tileKey,
+} from '@shared/mapPresets.js';
 import { useAuthStore } from '../../store/useAuthStore.js';
 import {
   useMapStore,
@@ -34,6 +39,12 @@ import TokenNode from './TokenNode.jsx';
 import AmbientBoardLayer from './AmbientBoardLayer.jsx';
 import SkillVfxLayer, { AnimatedGroundZones } from './SkillVfxLayer.jsx';
 import OverheadDiceVfx from './OverheadDiceVfx.jsx';
+import MapBackgroundLayer from './MapBackgroundLayer.jsx';
+import {
+  MapWallsOverlay,
+  MapFogOverlay,
+  MapBrushCursor,
+} from './MapOverlayLayer.jsx';
 
 // คุมความละเอียด Canvas 2D ไม่เกิน 1.5x (เท่ากับฝั่ง PixiJS) ลดภาระจอมือถือ 3x DPR ลงสูงสุด 4 เท่า
 if (typeof window !== 'undefined') {
@@ -197,6 +208,7 @@ export default function BattleCanvas({ stageRef }) {
   const vfxOverrides = useMapStore((s) => s.vfxOverrides);
   const positionSyncNonce = useMapStore((s) => s.positionSyncNonce);
   const commitTokenMove = useMapStore((s) => s.commitTokenMove);
+  const mapToolMode = useMapStore((s) => s.mapToolMode);
 
   const combatPhase = useCombatStore((s) => s.phase);
   const order = useCombatStore((s) => s.order);
@@ -212,12 +224,15 @@ export default function BattleCanvas({ stageRef }) {
   const isGM = session?.mode === 'gm';
   const myCharacterId = session?.character?.blueprint?.id || '';
   const myNameTh = session?.character?.blueprint?.nameTh || '';
+  const isBrushActive = Boolean(isGM && mapToolMode !== 'none');
 
   const [viewport, setViewport] = useState({
     width: window.innerWidth,
     height: window.innerHeight,
   });
   const [ruler, setRuler] = useState(null);
+  const [brushHoverTile, setBrushHoverTile] = useState(null);
+  const [brushPreviewKeys, setBrushPreviewKeys] = useState([]);
 
   const staticBoardLayerRef = useRef(null);
   const baseLayerRef = useRef(null);
@@ -232,21 +247,77 @@ export default function BattleCanvas({ stageRef }) {
   const lastCenterRef = useRef(null);
   const pointerDownRef = useRef(null);
 
+  // เก็บเส้นลากพู่กันชั่วคราว (ปล่อยมือแล้วค่อยส่ง Batch ทีเดียว)
+  const isPaintingRef = useRef(false);
+  const brushStrokeMapRef = useRef(new Map());
+
   const tileSize = BOARD_CONFIG.TILE_SIZE;
   const cols = map?.cols || BOARD_CONFIG.DEFAULT_COLS;
   const rows = map?.rows || BOARD_CONFIG.DEFAULT_ROWS;
   const boardW = cols * tileSize;
   const boardH = rows * tileSize;
+  const blockedTiles = map?.blockedTiles || [];
+  const fogEnabled = Boolean(map?.fogEnabled);
+  const fogTiles = map?.fogTiles || [];
 
   const displayTokens = useMemo(
     () => applyVfxOverrides(tokens, vfxOverrides),
     [tokens, vfxOverrides]
   );
 
+  // ซ่อนมอนสเตอร์และ NPC ที่ยืนอยู่ในช่องหมอกบังตาสำหรับฝั่งผู้เล่น
+  const visibleDisplayTokens = useMemo(() => {
+    if (isGM || !fogEnabled || fogTiles.length === 0) return displayTokens;
+    return displayTokens.filter((tok) => {
+      if (tok.role === 'hero') return true;
+      return !isTileFogged(fogEnabled, fogTiles, tok.col, tok.row);
+    });
+  }, [displayTokens, isGM, fogEnabled, fogTiles]);
+
   const displayZones = useMemo(
     () => applyZoneOverrides(zones, vfxOverrides),
     [zones, vfxOverrides]
   );
+
+  // ส่งชุดพิกัดพู่กันที่ลากวาดไว้ทั้งหมดไปให้ Server ในรอบเดียว
+  const flushBrushStroke = useCallback(() => {
+    if (!isPaintingRef.current) return;
+    isPaintingRef.current = false;
+
+    const tiles = Array.from(brushStrokeMapRef.current.values());
+    brushStrokeMapRef.current.clear();
+    setBrushPreviewKeys([]);
+
+    if (tiles.length === 0 || !room?.code || mapToolMode === 'none') return;
+
+    const layer = mapToolMode.startsWith('fog') ? 'fog' : 'wall';
+    const action =
+      mapToolMode === 'wall_add' || mapToolMode === 'fog_hide' ? 'add' : 'remove';
+
+    socketActions.toggleMapTiles({
+      roomCode: room.code,
+      layer,
+      action,
+      tiles,
+    });
+  }, [room?.code, mapToolMode]);
+
+  useEffect(() => {
+    if (!isBrushActive) {
+      isPaintingRef.current = false;
+      brushStrokeMapRef.current.clear();
+      setBrushPreviewKeys([]);
+      setBrushHoverTile(null);
+      return;
+    }
+    const onGlobalUp = () => flushBrushStroke();
+    window.addEventListener('mouseup', onGlobalUp);
+    window.addEventListener('touchend', onGlobalUp);
+    return () => {
+      window.removeEventListener('mouseup', onGlobalUp);
+      window.removeEventListener('touchend', onGlobalUp);
+    };
+  }, [isBrushActive, flushBrushStroke]);
 
   useEffect(() => {
     const updateSize = () => {
@@ -278,7 +349,7 @@ export default function BattleCanvas({ stageRef }) {
     });
   }, [stageRef, boardW, boardH]);
 
-  // Impact Juice: หรี่ฉาก + สั่นหน้าจอพร้อมกันทั้ง 4 เลเยอร์ (PixiVfxOverlay ซิงค์ตามอัตโนมัติ)
+  // Impact Juice: หรี่ฉาก + สั่นหน้าจอพร้อมกันทั้ง 4 เลเยอร์
   useEffect(() => {
     const latest = vfxList[vfxList.length - 1];
     if (!latest || latest.id === lastProcessedVfxIdRef.current) return;
@@ -409,17 +480,6 @@ export default function BattleCanvas({ stageRef }) {
     return mapByToken;
   }, [vfxList]);
 
-  const gridLines = useMemo(() => {
-    const lines = [];
-    for (let c = 0; c <= cols; c++) {
-      lines.push({ key: `v-${c}`, points: [c * tileSize, 0, c * tileSize, boardH] });
-    }
-    for (let r = 0; r <= rows; r++) {
-      lines.push({ key: `h-${r}`, points: [0, r * tileSize, boardW, r * tileSize] });
-    }
-    return lines;
-  }, [cols, rows, tileSize, boardW, boardH]);
-
   const targetingVisual = useMemo(() => {
     if (combatPhase !== 'active' || !targetingAbility) return null;
     const caster = tokens.find((t) => t.id === targetingAbility.casterTokenId);
@@ -432,8 +492,8 @@ export default function BattleCanvas({ stageRef }) {
     const radiusFt = spec.radiusFt ?? 1;
     const accent = ab.vfxColor || caster.color || '#F2C679';
 
-    const selectedToken = tokens.find((t) => t.id === selectedTokenId) || null;
-    const livingTokens = tokens.filter((t) => (t.hp ?? 0) > 0);
+    const selectedToken = visibleDisplayTokens.find((t) => t.id === selectedTokenId) || null;
+    const livingTokens = visibleDisplayTokens.filter((t) => (t.hp ?? 0) > 0);
 
     const validTiles = [];
     if (shape === 'tile' && rangeFt > 0) {
@@ -444,6 +504,7 @@ export default function BattleCanvas({ stageRef }) {
       for (let c = minC; c <= maxC; c++) {
         for (let r = minR; r <= maxR; r++) {
           if (c === caster.col && r === caster.row) continue;
+          if (isTileBlocked(blockedTiles, c, r)) continue;
           if (!isTileOccupied(tokens, c, r, caster.id)) {
             validTiles.push({ col: c, row: r });
           }
@@ -518,7 +579,7 @@ export default function BattleCanvas({ stageRef }) {
       highlightedTokens,
       chainOrigin,
     };
-  }, [combatPhase, targetingAbility, tokens, hoverTile, selectedTokenId, cols, rows]);
+  }, [combatPhase, targetingAbility, tokens, visibleDisplayTokens, hoverTile, selectedTokenId, cols, rows, blockedTiles]);
 
   const getPointerTile = () => {
     const stage = stageRef.current;
@@ -532,6 +593,17 @@ export default function BattleCanvas({ stageRef }) {
     return { col: snapped.col, row: snapped.row };
   };
 
+  const recordBrushTileAtPointer = () => {
+    const tile = getPointerTile();
+    if (!tile) return;
+    setBrushHoverTile(tile);
+    const key = tileKey(tile.col, tile.row);
+    if (!brushStrokeMapRef.current.has(key)) {
+      brushStrokeMapRef.current.set(key, tile);
+      setBrushPreviewKeys(Array.from(brushStrokeMapRef.current.keys()));
+    }
+  };
+
   const getRemainingMoveFt = (token) => {
     if (combatPhase === 'active' && activeEntry?.tokenId === token.id) {
       return Number(activeEntry.movementLeftFt ?? token.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT);
@@ -540,7 +612,7 @@ export default function BattleCanvas({ stageRef }) {
   };
 
   const canDragToken = (token) => {
-    if (targetingAbility) return false;
+    if (targetingAbility || isBrushActive) return false;
 
     const inCombatPhase = combatPhase === 'active' || combatPhase === 'rolling';
 
@@ -571,6 +643,7 @@ export default function BattleCanvas({ stageRef }) {
   };
 
   const handleTokenSelect = (tokenId) => {
+    if (isBrushActive) return;
     selectToken(tokenId);
 
     if (!targetingAbility || !room?.code) return;
@@ -643,6 +716,7 @@ export default function BattleCanvas({ stageRef }) {
   };
 
   const handleStageClickOrTap = (e) => {
+    if (isBrushActive) return;
     if (e.target !== e.target.getStage()) return;
 
     const pointer = stageRef.current?.getPointerPosition();
@@ -684,6 +758,10 @@ export default function BattleCanvas({ stageRef }) {
       }
       if (rangeFt > 0 && dist > rangeFt) {
         useRoomStore.getState().setError(`ไกลเกินระยะวาร์ป! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
+        return;
+      }
+      if (isTileBlocked(blockedTiles, tile.col, tile.row)) {
+        useRoomStore.getState().setError('🧱 ช่องนั้นเป็นสิ่งกีดขวาง/กำแพง ไม่สามารถวาร์ปทับได้');
         return;
       }
       if (isTileOccupied(tokens, tile.col, tile.row, caster.id)) {
@@ -782,15 +860,68 @@ export default function BattleCanvas({ stageRef }) {
     });
   };
 
+  const handleMouseDown = (e) => {
+    const p = stageRef.current?.getPointerPosition();
+    pointerDownRef.current = p ? { x: p.x, y: p.y } : null;
+
+    if (isBrushActive && e.evt.button === 0) {
+      isPaintingRef.current = true;
+      brushStrokeMapRef.current.clear();
+      recordBrushTileAtPointer();
+    }
+  };
+
   const handleMouseMove = () => {
+    if (isBrushActive) {
+      const tile = getPointerTile();
+      setBrushHoverTile(tile);
+      if (isPaintingRef.current) {
+        recordBrushTileAtPointer();
+      }
+      return;
+    }
     if (!targetingAbility) return;
     const tile = getPointerTile();
     setHoverTile(tile);
   };
 
+  const handleMouseUp = () => {
+    if (isBrushActive) {
+      flushBrushStroke();
+    }
+  };
+
+  const handleTouchStart = (e) => {
+    const touches = e.evt.touches;
+    if (!touches) return;
+
+    if (touches.length === 1) {
+      const p = stageRef.current?.getPointerPosition();
+      pointerDownRef.current = p ? { x: p.x, y: p.y } : null;
+
+      if (isBrushActive) {
+        isPaintingRef.current = true;
+        brushStrokeMapRef.current.clear();
+        recordBrushTileAtPointer();
+      }
+    } else if (touches.length === 2 && isPaintingRef.current) {
+      // เปลี่ยนไปใช้ 2 นิ้วซูม/เลื่อนฉาก ให้บันทึกเส้นที่วาดค้างไว้ทันที
+      flushBrushStroke();
+    }
+  };
+
   const handleTouchMove = (e) => {
     const touches = e.evt.touches;
-    if (!touches || touches.length !== 2) return;
+    if (!touches) return;
+
+    // 1 นิ้วในโหมดพู่กัน GM -> ลากวาดกำแพงหรือหมอกต่อเนื่อง
+    if (touches.length === 1 && isBrushActive && isPaintingRef.current) {
+      e.evt.preventDefault();
+      recordBrushTileAtPointer();
+      return;
+    }
+
+    if (touches.length !== 2) return;
 
     e.evt.preventDefault();
     const stage = stageRef.current;
@@ -834,6 +965,9 @@ export default function BattleCanvas({ stageRef }) {
   const handleTouchEnd = () => {
     lastDistRef.current = 0;
     lastCenterRef.current = null;
+    if (isBrushActive) {
+      flushBrushStroke();
+    }
   };
 
   const handleDragStep = (token, pos, shouldEmit) => {
@@ -855,6 +989,7 @@ export default function BattleCanvas({ stageRef }) {
       targetRow,
       distFt,
       maxFt,
+      blocked: (!isGM || !gmBypass) && distFt > 0 && isTileBlocked(blockedTiles, targetCol, targetRow),
     });
 
     if (shouldEmit && room?.code) {
@@ -871,11 +1006,19 @@ export default function BattleCanvas({ stageRef }) {
   const handleDragFinish = (token, col, row) => {
     setRuler(null);
 
+    const bypass = Boolean(isGM && gmBypass);
+    const distFt = getGridDistanceFt(token.col, token.row, col, row);
+
+    if (!bypass && distFt > 0 && isTileBlocked(blockedTiles, col, row)) {
+      useRoomStore.getState().setError('🧱 ช่องนั้นเป็นสิ่งกีดขวาง/กำแพง ไม่สามารถเดินทับได้');
+      commitTokenMove(token.id, token.col, token.row);
+      return false;
+    }
+
     const enforceMovePool =
-      combatPhase === 'active' && token.role !== 'npc' && (!isGM || !gmBypass);
+      combatPhase === 'active' && token.role !== 'npc' && !bypass;
 
     if (enforceMovePool) {
-      const distFt = getGridDistanceFt(token.col, token.row, col, row);
       const moveLeft = getRemainingMoveFt(token);
       if (distFt > moveLeft) {
         useRoomStore
@@ -896,13 +1039,13 @@ export default function BattleCanvas({ stageRef }) {
         tokenId: token.id,
         col,
         row,
-        gmBypass: isGM ? gmBypass : false,
+        gmBypass: bypass,
       });
     }
     return true;
   };
 
-  const overSpeed = ruler && ruler.distFt > ruler.maxFt;
+  const overSpeed = ruler && (ruler.distFt > ruler.maxFt || ruler.blocked);
   const rulerColor = overSpeed ? '#FB7185' : '#F2C679';
 
   return (
@@ -910,77 +1053,46 @@ export default function BattleCanvas({ stageRef }) {
       ref={stageRef}
       width={viewport.width}
       height={viewport.height}
-      draggable
+      draggable={!isBrushActive}
       onWheel={handleWheel}
+      onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
+      onMouseUp={handleMouseUp}
+      onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      onMouseDown={() => {
-        const p = stageRef.current?.getPointerPosition();
-        pointerDownRef.current = p ? { x: p.x, y: p.y } : null;
-      }}
-      onTouchStart={(e) => {
-        if (e.evt.touches?.length === 1) {
-          const p = stageRef.current?.getPointerPosition();
-          pointerDownRef.current = p ? { x: p.x, y: p.y } : null;
-        }
-      }}
       onClick={handleStageClickOrTap}
       onTap={handleStageClickOrTap}
       onContextMenu={(e) => {
         e.evt.preventDefault();
         if (targetingAbility) {
           clearTargeting();
-        } else {
+        } else if (!isBrushActive) {
           emitPingAtPointer();
         }
       }}
       onDblTap={(e) => {
-        if (!targetingAbility && e.target === e.target.getStage()) {
+        if (!targetingAbility && !isBrushActive && e.target === e.target.getStage()) {
           emitPingAtPointer();
         }
       }}
-      style={{ cursor: targetingAbility ? 'crosshair' : 'grab' }}
+      style={{ cursor: isBrushActive || targetingAbility ? 'crosshair' : 'grab' }}
     >
-      {/* เลเยอร์ 1 (นิ่ง 100%): พื้นกระดาน + เส้นกริด แยกออกจากหิ่งห้อย 60fps เพื่อไม่ให้วาดซ้ำทุกเฟรม */}
+      {/* เลเยอร์ 1 (นิ่ง 100%): ฉากพื้นหลังสำเร็จรูป / ภาพแผนที่ + เส้นกริด */}
       <Layer ref={staticBoardLayerRef} listening={false}>
-        <Rect
-          x={-8}
-          y={-6}
-          width={boardW + 16}
-          height={boardH + 18}
-          fill="rgba(0, 0, 0, 0.38)"
-          cornerRadius={18}
-          perfectDrawEnabled={false}
-        />
-        <Rect
-          x={0}
-          y={0}
-          width={boardW}
-          height={boardH}
-          fill="#191C29"
-          cornerRadius={14}
-          stroke="rgba(242, 198, 121, 0.35)"
-          strokeWidth={2}
-          perfectDrawEnabled={false}
-          shadowForStrokeEnabled={false}
-        />
-
-        {gridLines.map((line) => (
-          <Line
-            key={line.key}
-            points={line.points}
-            stroke="rgba(242, 198, 121, 0.09)"
-            strokeWidth={1}
-            perfectDrawEnabled={false}
-            shadowForStrokeEnabled={false}
-          />
-        ))}
+        <MapBackgroundLayer map={map} cols={cols} rows={rows} tileSize={tileSize} />
       </Layer>
 
-      {/* เลเยอร์ 2 (พื้นเคลื่อนไหว): แสงเทียนหิ่งห้อย, พื้นอาณาเขตค้าง และกรอบเล็งระยะ/AoE */}
+      {/* เลเยอร์ 2 (พื้นเคลื่อนไหว): แสงเทียนหิ่งห้อย, ช่องกำแพง, พื้นอาณาเขตค้าง และกรอบเล็งระยะ/AoE */}
       <Layer ref={baseLayerRef} listening={false}>
         <AmbientBoardLayer boardW={boardW} boardH={boardH} />
+
+        <MapWallsOverlay
+          blockedTiles={blockedTiles}
+          previewKeys={brushPreviewKeys}
+          toolMode={mapToolMode}
+          tileSize={tileSize}
+        />
 
         <AnimatedGroundZones zones={displayZones} cols={cols} rows={rows} tileSize={tileSize} />
 
@@ -1138,9 +1250,9 @@ export default function BattleCanvas({ stageRef }) {
         )}
       </Layer>
 
-      {/* เลเยอร์ 3: โทเคนทั้งหมดบนกระดาน */}
-      <Layer ref={tokenLayerRef}>
-        {displayTokens.map((token) => (
+      {/* เลเยอร์ 3: โทเคนทั้งหมดบนกระดาน (ปิด listening ชั่วคราวตอน GM ใช้พู่กัน เพื่อให้วาดทับช่องใต้โทเคนได้ลื่นๆ) */}
+      <Layer ref={tokenLayerRef} listening={!isBrushActive}>
+        {visibleDisplayTokens.map((token) => (
           <TokenNode
             key={token.id}
             token={token}
@@ -1159,8 +1271,25 @@ export default function BattleCanvas({ stageRef }) {
         ))}
       </Layer>
 
-      {/* เลเยอร์ 4: หรี่ฉาก, แฟลชปะทะ, ไม้บรรทัด, Ping, ลูกเต๋า และตัวเลขดาเมจ */}
+      {/* เลเยอร์ 4: หมอกบังตา, กรอบพู่กัน GM, หรี่ฉาก, แฟลชปะทะ, ไม้บรรทัด, Ping, ลูกเต๋า และตัวเลขดาเมจ */}
       <Layer ref={vfxLayerRef} listening={false}>
+        <MapFogOverlay
+          fogEnabled={fogEnabled}
+          fogTiles={fogTiles}
+          previewKeys={brushPreviewKeys}
+          toolMode={mapToolMode}
+          isGM={isGM}
+          tileSize={tileSize}
+        />
+
+        {isBrushActive && (
+          <MapBrushCursor
+            hoverTile={brushHoverTile}
+            toolMode={mapToolMode}
+            tileSize={tileSize}
+          />
+        )}
+
         <Rect
           ref={dimOverlayRef}
           x={-400}
@@ -1208,11 +1337,11 @@ export default function BattleCanvas({ stageRef }) {
                 pointerHeight={5}
               />
               <Text
-                text={`${ruler.distFt} / ${ruler.maxFt} ft`}
+                text={ruler.blocked ? '🧱 กำแพง!' : `${ruler.distFt} / ${ruler.maxFt} ft`}
                 padding={6}
                 fontSize={12}
                 fontStyle="bold"
-                fontFamily="Cinzel"
+                fontFamily={ruler.blocked ? 'Noto Sans Thai' : 'Cinzel'}
                 fill={rulerColor}
               />
             </Label>
@@ -1223,13 +1352,16 @@ export default function BattleCanvas({ stageRef }) {
           <PingRipple key={ping.id} ping={ping} />
         ))}
 
-        <SkillVfxLayer vfxList={vfxList} tokens={displayTokens} tileSize={tileSize} />
+        <SkillVfxLayer vfxList={vfxList} tokens={visibleDisplayTokens} tileSize={tileSize} />
 
         {vfxList.map((vfx) => {
           const tl = getVfxTimeline(vfx);
           if (!vfx.casterId || !tl.hasRoll) return null;
-          const caster = displayTokens.find((tok) => tok.id === vfx.casterId);
+          const caster = visibleDisplayTokens.find((tok) => tok.id === vfx.casterId);
           if (!caster && !vfx.origin) return null;
+          if (!isGM && fogEnabled && !caster && vfx.origin && isTileFogged(fogEnabled, fogTiles, vfx.origin.col, vfx.origin.row)) {
+            return null;
+          }
           const pos = vfx.origin
             ? gridToCenterPx(vfx.origin.col, vfx.origin.row, tileSize)
             : gridToCenterPx(caster.col, caster.row, tileSize);
@@ -1251,7 +1383,7 @@ export default function BattleCanvas({ stageRef }) {
           const tl = getVfxTimeline(vfx);
           const stackByToken = {};
           return (vfx.targets || []).map((t, idx) => {
-            const targetToken = tokens.find((tok) => tok.id === t.tokenId);
+            const targetToken = visibleDisplayTokens.find((tok) => tok.id === t.tokenId);
             if (!targetToken) return null;
             const stackIdx = stackByToken[t.tokenId] || 0;
             stackByToken[t.tokenId] = stackIdx + 1;

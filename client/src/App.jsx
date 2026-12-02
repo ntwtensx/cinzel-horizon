@@ -20,6 +20,7 @@ import { useSocketSync, socketActions } from './hooks/useSocketSync.js';
 import { unlockAudio } from './utils/sfxEngine.js';
 import BattleCanvas from './components/map/BattleCanvas.jsx';
 import PixiVfxOverlay from './components/map/PixiVfxOverlay.jsx';
+import MapSettingsModal from './components/map/MapSettingsModal.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
 import CharacterAvatar from './components/character/CharacterAvatar.jsx';
@@ -36,6 +37,7 @@ import RollPromptModal from './components/combat/RollPromptModal.jsx';
 import RoomMenuDrawer from './components/hud/RoomMenuDrawer.jsx';
 import SettingsPopover from './components/hud/SettingsPopover.jsx';
 import GmToolsPopover from './components/hud/GmToolsPopover.jsx';
+import GmMapToolbar from './components/hud/GmMapToolbar.jsx';
 
 const GM_QUICK_SPAWNS = [
   { label: 'มอนสเตอร์', role: 'monster', icon: '🐉', color: '#FB7185', hp: 24, ac: 13, speedFt: 6, dexMod: 2 },
@@ -102,6 +104,7 @@ export default function App() {
   // คุมลิ้นชักแถบบนให้เปิดได้ทีละ 1 อัน ('room' | 'gm' | 'dice' | 'log' | 'settings' | null)
   const [activeTopMenu, setActiveTopMenu] = useState(null);
   const [rollRequestOpen, setRollRequestOpen] = useState(false);
+  const [mapSettingsOpen, setMapSettingsOpen] = useState(false);
   const [monsterAttackMode, setMonsterAttackMode] = useState('melee');
 
   const session = useAuthStore((s) => s.session);
@@ -119,6 +122,8 @@ export default function App() {
   const map = useMapStore((s) => s.map);
   const rawTokens = useMapStore((s) => s.tokens);
   const vfxOverrides = useMapStore((s) => s.vfxOverrides);
+  const mapToolMode = useMapStore((s) => s.mapToolMode);
+  const setMapToolMode = useMapStore((s) => s.setMapToolMode);
 
   const combatPhase = useCombatStore((s) => s.phase);
   const combatRound = useCombatStore((s) => s.round);
@@ -231,8 +236,10 @@ export default function App() {
   };
 
   const handleQuickSpawn = (preset) => {
-    const col = Math.floor(3 + Math.random() * 8);
-    const row = Math.floor(3 + Math.random() * 6);
+    const maxCols = map?.cols || BOARD_CONFIG.DEFAULT_COLS;
+    const maxRows = map?.rows || BOARD_CONFIG.DEFAULT_ROWS;
+    const col = Math.floor(Math.min(maxCols - 1, 2 + Math.random() * Math.max(1, maxCols - 4)));
+    const row = Math.floor(Math.min(maxRows - 1, 2 + Math.random() * Math.max(1, maxRows - 4)));
     socketActions.addToken({
       roomCode: room.code,
       token: {
@@ -285,6 +292,7 @@ export default function App() {
   const handleLogout = () => {
     setActiveTopMenu(null);
     setRollRequestOpen(false);
+    setMapSettingsOpen(false);
     logout();
     useRoomStore.getState().leaveRoom();
     useMapStore.getState().resetMap();
@@ -311,6 +319,16 @@ export default function App() {
       )}
 
       <InitiativeRollModal isGM={isGM} myTokenId={myToken?.id} />
+
+      {/* หน้าต่างจัดการแผนที่ & พื้นหลัง (เฉพาะ GM) */}
+      {isGM && (
+        <MapSettingsModal
+          isOpen={mapSettingsOpen}
+          onClose={() => setMapSettingsOpen(false)}
+          roomCode={room.code}
+          map={map}
+        />
+      )}
 
       {/* หน้าต่างสร้างคำขอทอยลูกเต๋า (เฉพาะ GM) */}
       {isGM && (
@@ -395,6 +413,11 @@ export default function App() {
                   onStartCombat={() => socketActions.startCombat(room.code)}
                   onRestParty={() => socketActions.restParty(room.code, 'long')}
                   onOpenRollRequest={() => setRollRequestOpen(true)}
+                  onOpenMapSettings={() => setMapSettingsOpen(true)}
+                  onToggleMapBrush={() =>
+                    setMapToolMode(mapToolMode === 'none' ? 'wall_add' : 'none')
+                  }
+                  isMapBrushActive={mapToolMode !== 'none'}
                   hasActiveRollPrompt={Boolean(rollPrompt)}
                   quickSpawns={GM_QUICK_SPAWNS}
                   onQuickSpawn={handleQuickSpawn}
@@ -447,8 +470,10 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง: แจ้งเตือน Reaction + แถบสกิล + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
+        {/* ส่วนล่าง: แถบพู่กัน GM + แจ้งเตือน Reaction + แถบสกิล + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {isGM && <GmMapToolbar roomCode={room.code} map={map} />}
+
           {!isGM && (
             <ReactionPromptModal
               myCharacterId={myBlueprint?.id || ''}
@@ -474,8 +499,8 @@ export default function App() {
                 }}
               >
                 {gmBypass
-                  ? '🔓 โหมดจัดฉาก Bypass: ข้ามล็อกเทิร์น/ล็อกขา/ระยะโจมตีชั่วคราว'
-                  : '👑 โหมด GM (กติกาจริง): แตะโทเคนเพื่อดูสถานะและสั่งโจมตี'}
+                  ? '🔓 โหมดจัดฉาก Bypass: ข้ามล็อกเทิร์น/ล็อกขา/กำแพง/ระยะโจมตีชั่วคราว'
+                  : `👑 โหมด GM · ฉาก: ${map?.name || 'ลานคบเพลิงแห่งฮอไรซอน'}`}
               </div>
             )}
 
