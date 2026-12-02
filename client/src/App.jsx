@@ -306,23 +306,37 @@ export default function App() {
 
       <InitiativeRollModal isGM={isGM} myTokenId={myToken?.id} />
 
-      {/* ฉากรับการแตะพื้นที่ว่างเพื่อพับลิ้นชักแถบบนอัตโนมัติ */}
-      {activeTopMenu && (
-        <div
-          aria-hidden="true"
-          onClick={() => setActiveTopMenu(null)}
-          style={{
-            position: 'fixed',
-            inset: 0,
-            zIndex: 34,
-          }}
-        />
-      )}
-
       <div className="hud-layer">
-        {/* ส่วนบนแบบ Smart Clean: ซ้าย 1 เม็ดยา (ลิ้นชักห้อง) | ขวา 3-4 ไอคอน (เต๋า, บันทึก, GM, ฟันเฟือง) */}
+        {/* ฉากรับการแตะพื้นที่ว่างอยู่ใน .hud-layer เดียวกัน (zIndex 34) เพื่อไม่ให้บังลิ้นชัก (zIndex 45) */}
+        {activeTopMenu && (
+          <div
+            aria-hidden="true"
+            onClick={() => setActiveTopMenu(null)}
+            style={{
+              position: 'fixed',
+              inset: 0,
+              zIndex: 34,
+              pointerEvents: 'auto',
+            }}
+          />
+        )}
+
+        {/* ส่วนบนแบบ Smart Clean: ซ้าย 1 เม็ดยา + ขวา 1 กล่องปุ่ม อยู่ระนาบเดียวกันทั้งมือถือและคอม */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div className="hud-row" style={{ position: 'relative', zIndex: 38 }}>
+          <div
+            className="hud-row"
+            style={{
+              position: 'relative',
+              zIndex: 45,
+              display: 'flex',
+              flexDirection: 'row',
+              flexWrap: 'nowrap',
+              alignItems: 'center',
+              justifyContent: 'space-between',
+              gap: 6,
+              width: '100%',
+            }}
+          >
             <RoomMenuDrawer
               roomCode={room.code}
               players={players}
@@ -332,7 +346,21 @@ export default function App() {
               onLogout={handleLogout}
             />
 
-            <div className="glass-panel hud-interactive hud-bar-card" style={{ gap: 5, padding: '5px 7px' }}>
+            <div
+              className="glass-panel hud-interactive"
+              style={{
+                display: 'inline-flex',
+                flexDirection: 'row',
+                flexWrap: 'nowrap',
+                alignItems: 'center',
+                gap: 4,
+                height: 38,
+                padding: '0 6px',
+                width: 'auto',
+                flexShrink: 0,
+                pointerEvents: 'auto',
+              }}
+            >
               {isGM && (
                 <GmToolsPopover
                   isOpen={activeTopMenu === 'gm'}

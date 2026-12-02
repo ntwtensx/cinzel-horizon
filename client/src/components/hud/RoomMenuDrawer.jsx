@@ -19,20 +19,23 @@ export default function RoomMenuDrawer({
   };
 
   return (
-    <div style={{ position: 'relative' }}>
-      {/* ปุ่มเม็ดยาซ้ายบนขนาดกะทัดรัด (โชว์แค่ไฟ + รหัสห้อง + ลูกศร) */}
+    <div style={{ position: 'relative', flexShrink: 0 }}>
+      {/* ปุ่มเม็ดยาซ้ายบนความสูง 38px เท่ากล่องขวา อยู่ระนาบเดียวกันเป๊ะบนมือถือ */}
       <button
         type="button"
         className="glass-panel hud-interactive"
         onClick={onToggle}
         title="เปิดเมนูห้อง, รายชื่อผู้เล่น และสลับตัวละคร"
         style={{
-          padding: '6px 10px',
+          height: 38,
+          padding: '0 10px',
           display: 'inline-flex',
           alignItems: 'center',
-          gap: 6,
+          gap: 5,
           cursor: 'pointer',
           color: 'var(--gold)',
+          whiteSpace: 'nowrap',
+          pointerEvents: 'auto',
           borderColor: isOpen ? 'var(--gold)' : undefined,
         }}
       >
@@ -62,10 +65,11 @@ export default function RoomMenuDrawer({
             style={{
               position: 'fixed',
               left: 12,
-              top: 'calc(58px + var(--safe-top))',
+              top: 'calc(54px + var(--safe-top))',
               width: 'min(278px, calc(100vw - 24px))',
               padding: 13,
-              zIndex: 42,
+              zIndex: 48,
+              pointerEvents: 'auto',
               display: 'grid',
               gap: 11,
             }}
@@ -169,7 +173,7 @@ export default function RoomMenuDrawer({
               </div>
             </div>
 
-            {/* ปุ่มออกจากระบบ / สลับตัวละคร (ย้ายมารวมในลิ้นชักนี้) */}
+            {/* ปุ่มออกจากระบบ / สลับตัวละคร */}
             <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 9 }}>
               <button
                 type="button"
