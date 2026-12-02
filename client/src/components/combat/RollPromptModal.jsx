@@ -17,10 +17,25 @@ import { resolveRollOption } from '@shared/statTheme.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import CharacterAvatar from '../character/CharacterAvatar.jsx';
-import { FacetedD20 } from './DiceSpotlightOverlay.jsx';
+import {
+  FacetedD20,
+  RAINBOW_CONIC,
+  RAINBOW_LINEAR,
+} from './DiceSpotlightOverlay.jsx';
 
-// ประกายระเบิดแสง 8 ทิศ + วงแหวน Shockwave คู่ สำหรับจังหวะที่ 3 (แปลงเป็นผลลัพธ์สุทธิ)
-function LightBurstFX({ color, secondary }) {
+const RAINBOW_RAY_COLORS = [
+  '#F87171',
+  '#FB923C',
+  '#FACC15',
+  '#4ADE80',
+  '#2DD4BF',
+  '#38BDF8',
+  '#C084FC',
+  '#F472B6',
+];
+
+// ประกายระเบิดแสง 8 ทิศ + วงแหวน Shockwave คู่ (อัปเกรดเป็นสายรุ้ง 8 สี + ดาวประกายเมื่อออก Nat 20)
+function LightBurstFX({ color, secondary, rainbow = false }) {
   return (
     <div
       style={{
@@ -33,51 +48,112 @@ function LightBurstFX({ color, secondary }) {
       }}
     >
       <motion.div
-        initial={{ scale: 0.35, opacity: 0.95 }}
-        animate={{ scale: 2.3, opacity: 0 }}
-        transition={{ duration: 0.65, ease: 'easeOut' }}
-        style={{
-          position: 'absolute',
-          width: 78,
-          height: 78,
-          borderRadius: '50%',
-          border: `3px solid ${color}`,
-          boxShadow: `0 0 28px ${color}, inset 0 0 18px ${secondary}`,
-        }}
+        initial={{ scale: 0.35, opacity: 0.95, rotate: 0 }}
+        animate={{ scale: rainbow ? 2.6 : 2.3, opacity: 0, rotate: rainbow ? 140 : 0 }}
+        transition={{ duration: 0.7, ease: 'easeOut' }}
+        style={
+          rainbow
+            ? {
+                position: 'absolute',
+                width: 82,
+                height: 82,
+                borderRadius: '50%',
+                padding: 4,
+                background: RAINBOW_CONIC,
+                WebkitMask:
+                  'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                WebkitMaskComposite: 'xor',
+                maskComposite: 'exclude',
+                boxShadow: '0 0 32px rgba(192, 132, 252, 0.85)',
+              }
+            : {
+                position: 'absolute',
+                width: 78,
+                height: 78,
+                borderRadius: '50%',
+                border: `3px solid ${color}`,
+                boxShadow: `0 0 28px ${color}, inset 0 0 18px ${secondary}`,
+              }
+        }
       />
       <motion.div
-        initial={{ scale: 0.5, opacity: 0.85 }}
-        animate={{ scale: 2.8, opacity: 0 }}
-        transition={{ duration: 0.78, delay: 0.06, ease: 'easeOut' }}
-        style={{
-          position: 'absolute',
-          width: 78,
-          height: 78,
-          borderRadius: '50%',
-          border: `1.5px solid ${secondary}`,
-        }}
+        initial={{ scale: 0.5, opacity: 0.88, rotate: 0 }}
+        animate={{ scale: rainbow ? 3.1 : 2.8, opacity: 0, rotate: rainbow ? -120 : 0 }}
+        transition={{ duration: 0.84, delay: 0.06, ease: 'easeOut' }}
+        style={
+          rainbow
+            ? {
+                position: 'absolute',
+                width: 82,
+                height: 82,
+                borderRadius: '50%',
+                padding: 2.5,
+                background: RAINBOW_CONIC,
+                WebkitMask:
+                  'linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0)',
+                WebkitMaskComposite: 'xor',
+                maskComposite: 'exclude',
+              }
+            : {
+                position: 'absolute',
+                width: 78,
+                height: 78,
+                borderRadius: '50%',
+                border: `1.5px solid ${secondary}`,
+              }
+        }
       />
       {Array.from({ length: 8 }).map((_, i) => {
         const deg = i * 45;
+        const rayColor = rainbow ? RAINBOW_RAY_COLORS[i % RAINBOW_RAY_COLORS.length] : color;
+        const rayHead = rainbow ? '#FFFBEB' : secondary;
         return (
           <motion.span
             key={i}
             initial={{ opacity: 1, scaleX: 0.25, x: 0 }}
-            animate={{ opacity: 0, scaleX: 1.45, x: 46 }}
-            transition={{ duration: 0.56, ease: 'easeOut' }}
+            animate={{ opacity: 0, scaleX: rainbow ? 1.75 : 1.45, x: rainbow ? 54 : 46 }}
+            transition={{ duration: rainbow ? 0.66 : 0.56, ease: 'easeOut' }}
             style={{
               position: 'absolute',
-              width: 24,
-              height: 3,
+              width: rainbow ? 28 : 24,
+              height: rainbow ? 3.8 : 3,
               borderRadius: 999,
-              background: `linear-gradient(90deg, ${secondary}, ${color})`,
-              boxShadow: `0 0 10px ${color}`,
+              background: `linear-gradient(90deg, ${rayHead}, ${rayColor})`,
+              boxShadow: `0 0 12px ${rayColor}`,
               transformOrigin: 'left center',
               rotate: `${deg}deg`,
             }}
           />
         );
       })}
+      {/* ละอองดาวสีสายรุ้งพุ่งกระจายเฉพาะ Nat 20 */}
+      {rainbow &&
+        RAINBOW_RAY_COLORS.map((starHex, i) => {
+          const rad = ((i * 45 + 22.5) * Math.PI) / 180;
+          return (
+            <motion.span
+              key={`star-${i}`}
+              initial={{ opacity: 1, x: 0, y: 0, scale: 0.4, rotate: 0 }}
+              animate={{
+                opacity: 0,
+                x: Math.cos(rad) * 62,
+                y: Math.sin(rad) * 62,
+                scale: 1.35,
+                rotate: 180,
+              }}
+              transition={{ duration: 0.78, delay: 0.04, ease: 'easeOut' }}
+              style={{
+                position: 'absolute',
+                fontSize: '0.8rem',
+                color: starHex,
+                textShadow: `0 0 10px ${starHex}`,
+                lineHeight: 1,
+              }}
+            >
+              ✦
+            </motion.span>
+          );
+        })}
     </div>
   );
 }
@@ -184,6 +260,7 @@ function PromptTargetCard({
   const isReveal = stage === 'reveal' && Boolean(rollResult);
   const isBonus = stage === 'bonus' && Boolean(rollResult);
   const isSpin = stage === 'spin';
+  const isRainbowCrit = isReveal && Boolean(rollResult?.isNat20);
 
   const burstColor = isReveal
     ? rollResult.isNat20
@@ -235,21 +312,27 @@ function PromptTargetCard({
         position: 'relative',
         padding: '12px 13px',
         borderRadius: 14,
-        background: isReveal
-          ? `linear-gradient(145deg, rgba(14, 16, 28, 0.94), ${burstColor}1A)`
-          : 'rgba(12, 14, 24, 0.86)',
-        border: `1.5px solid ${
-          isReveal
-            ? burstColor
+        background: isRainbowCrit
+          ? `linear-gradient(145deg, rgba(16, 17, 32, 0.95), rgba(28, 20, 48, 0.94)) padding-box, ${RAINBOW_LINEAR} border-box`
+          : isReveal
+            ? `linear-gradient(145deg, rgba(14, 16, 28, 0.94), ${burstColor}1A)`
+            : 'rgba(12, 14, 24, 0.86)',
+        border: isRainbowCrit
+          ? '2px solid transparent'
+          : `1.5px solid ${
+              isReveal
+                ? burstColor
+                : isOwner && !target.rolled
+                  ? activeOpt.color
+                  : 'rgba(255, 255, 255, 0.12)'
+            }`,
+        boxShadow: isRainbowCrit
+          ? '0 0 26px rgba(56, 189, 248, 0.35), 0 0 38px rgba(192, 132, 252, 0.38)'
+          : isReveal
+            ? `0 0 24px ${burstColor}38`
             : isOwner && !target.rolled
-              ? activeOpt.color
-              : 'rgba(255, 255, 255, 0.12)'
-        }`,
-        boxShadow: isReveal
-          ? `0 0 24px ${burstColor}38`
-          : isOwner && !target.rolled
-            ? `0 0 18px ${activeOpt.glow}`
-            : 'none',
+              ? `0 0 18px ${activeOpt.glow}`
+              : 'none',
         display: 'grid',
         gap: 10,
         transition: 'border-color 0.25s ease, box-shadow 0.25s ease',
@@ -314,10 +397,10 @@ function PromptTargetCard({
                 style={{
                   fontSize: '0.68rem',
                   fontWeight: 800,
-                  color: '#141008',
-                  background: 'linear-gradient(135deg, #FACC15, #FFFBEB)',
-                  borderColor: '#FACC15',
-                  boxShadow: '0 0 16px rgba(250, 204, 21, 0.7)',
+                  color: '#0D101B',
+                  background: RAINBOW_LINEAR,
+                  borderColor: 'rgba(255, 255, 255, 0.85)',
+                  boxShadow: '0 0 18px rgba(56, 189, 248, 0.65), 0 0 24px rgba(244, 114, 182, 0.5)',
                 }}
               >
                 <Sparkles size={11} /> NAT 20!
@@ -369,7 +452,6 @@ function PromptTargetCard({
       {/* โซนกลางการ์ด: สถานะรอทอย vs อนิเมชั่นลูกเต๋า 3 จังหวะ */}
       {!target.rolled ? (
         <div style={{ display: 'grid', gap: 8 }}>
-          {/* ถ้า GM เปิดให้เลือกได้หลายค่า/หลายทักษะ -> โชว์ปุ่มเลือกพร้อมโบนัสจริงและดาวชำนาญ */}
           {(isOwner || isGM) && (prompt.allowedStats?.length || 0) > 1 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
               {prompt.allowedStats.map((optKey) => {
@@ -487,11 +569,17 @@ function PromptTargetCard({
             padding: '8px 10px',
             borderRadius: 12,
             background: 'rgba(8, 10, 18, 0.72)',
-            border: `1px solid ${burstColor}44`,
+            border: isRainbowCrit ? '1px solid rgba(192, 132, 252, 0.55)' : `1px solid ${burstColor}44`,
           }}
         >
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 76, height: 76 }}>
-            {showBurst && <LightBurstFX color={burstColor} secondary={burstSecondary} />}
+            {showBurst && (
+              <LightBurstFX
+                color={burstColor}
+                secondary={burstSecondary}
+                rainbow={isRainbowCrit}
+              />
+            )}
 
             <FacetedD20
               value={displayDieValue}
@@ -501,6 +589,7 @@ function PromptTargetCard({
               spinning={isSpin}
               burst={showBurst}
               cracked={isReveal && rollResult?.isNat1}
+              rainbow={isRainbowCrit}
             />
 
             {/* จังหวะ 2: แท็ก +โบนัส เด้งสว่างแล้วพุ่งสไลด์เข้ามารวมกลางลูกเต๋า */}
@@ -567,12 +656,25 @@ function PromptTargetCard({
                     animate={{ scale: 1, opacity: 1 }}
                     transition={{ duration: 0.28 }}
                     className="font-display"
-                    style={{
-                      fontSize: '1.35rem',
-                      fontWeight: 800,
-                      color: burstColor,
-                      lineHeight: 1,
-                    }}
+                    style={
+                      isRainbowCrit
+                        ? {
+                            fontSize: '1.48rem',
+                            fontWeight: 800,
+                            lineHeight: 1,
+                            background: RAINBOW_LINEAR,
+                            WebkitBackgroundClip: 'text',
+                            backgroundClip: 'text',
+                            color: 'transparent',
+                            filter: 'drop-shadow(0 0 10px rgba(56, 189, 248, 0.55))',
+                          }
+                        : {
+                            fontSize: '1.35rem',
+                            fontWeight: 800,
+                            color: burstColor,
+                            lineHeight: 1,
+                          }
+                    }
                   >
                     {rollResult.total}
                   </motion.span>
@@ -742,7 +844,6 @@ export default function RollPromptModal({ isGM, myCharacterId, roomCode }) {
                 {rollPrompt.actionTitle}
               </div>
 
-              {/* แถบสีประจำค่าสถานะ / 18 ทักษะที่ GM อนุญาต */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                 {(rollPrompt.allowedStats || []).map((optKey) => {
                   const opt = resolveRollOption(optKey);
