@@ -191,6 +191,7 @@ export default function App() {
     : null;
 
   const myModifiers = session.character?.computed?.modifiers || {};
+  const mySkillBonuses = session.character?.computed?.skillBonuses || {};
   const myToken = myBlueprint
     ? tokens.find((t) => t.characterId === myBlueprint.id || t.name === myBlueprint.nameTh)
     : null;
@@ -404,6 +405,7 @@ export default function App() {
                 actorName={isGM ? 'Game Master' : myBlueprint?.nameTh || 'นักผจญภัย'}
                 actorColor={isGM ? '#F2C679' : myBlueprint?.color || '#F2C679'}
                 statModifiers={myModifiers}
+                skillBonuses={mySkillBonuses}
                 isOpen={activeTopMenu === 'dice'}
                 onToggle={() => toggleTopMenu('dice')}
                 onClose={() => setActiveTopMenu(null)}

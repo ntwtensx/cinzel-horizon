@@ -11,24 +11,32 @@ import {
   Sparkles,
   Shield,
 } from 'lucide-react';
-import { STAT_KEYS, STAT_THEMES } from '@shared/statTheme.js';
+import {
+  SKILLS_18,
+  STAT_KEYS,
+  STAT_THEMES,
+  resolveRollOption,
+} from '@shared/statTheme.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import CharacterAvatar from '../character/CharacterAvatar.jsx';
 
 const QUICK_ACTIONS = [
-  { label: 'สังเกตการณ์', stat: 'WIS', ac: 13 },
-  { label: 'งัด / ดันสิ่งกีดขวาง', stat: 'STR', ac: 14 },
-  { label: 'สะเดาะกลอน / หลบกับดัก', stat: 'DEX', ac: 14 },
-  { label: 'เจรจา / โน้มน้าว', stat: 'CHA', ac: 13 },
-  { label: 'วิเคราะห์รูนเวท', stat: 'INT', ac: 14 },
-  { label: 'ต้านทานพิษ / แรงกระแทก', stat: 'CON', ac: 13 },
+  { label: 'สังเกตการณ์รอบตัว', checks: ['perception'], ac: 13 },
+  { label: 'ลอบเร้น / ซ่อนตัว', checks: ['stealth'], ac: 14 },
+  { label: 'เจรจาโน้มน้าว', checks: ['persuasion'], ac: 13 },
+  { label: 'สำรวจร่องรอย', checks: ['investigation'], ac: 14 },
+  { label: 'งัด / ปีนป่าย', checks: ['athletics', 'STR'], ac: 14 },
+  { label: 'รับรู้จิตใจ / จับโกหก', checks: ['insight'], ac: 13 },
+  { label: 'ตรวจสอบรูนเวท', checks: ['arcana'], ac: 14 },
 ];
+
+const SKILL_FILTER_KEYS = ['ALL', 'STR', 'DEX', 'INT', 'WIS', 'CHA'];
 
 const ROLL_MODES = [
   { id: 'normal', label: 'ปกติ', color: 'var(--gold)' },
-  { id: 'avs', label: 'AVS (ได้เปรียบ)', color: '#6EE7B7' },
-  { id: 'dis', label: 'DIS (เสียเปรียบ)', color: '#FB7185' },
+  { id: 'avs', label: 'AVS (ได้เปรียบ)', color: '#4ADE80' },
+  { id: 'dis', label: 'DIS (เสียเปรียบ)', color: '#F87171' },
 ];
 
 function resolveHeroVisual(token) {
@@ -45,7 +53,8 @@ function resolveHeroVisual(token) {
 
 export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens = [] }) {
   const [actionTitle, setActionTitle] = useState('');
-  const [allowedStats, setAllowedStats] = useState(['DEX']);
+  const [allowedStats, setAllowedStats] = useState(['perception']);
+  const [skillFilter, setSkillFilter] = useState('ALL');
   const [acInput, setAcInput] = useState('13');
   const [hideAc, setHideAc] = useState(false);
   const [mode, setMode] = useState('normal');
@@ -62,7 +71,11 @@ export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens =
     [tokens]
   );
 
-  // ปิดด้วยปุ่ม Esc และเลือกฮีโร่ที่ยังมีชีวิตให้อัตโนมัติครั้งแรกที่เปิดถ้ายังไม่ได้เลือก
+  const filteredSkills = useMemo(() => {
+    if (skillFilter === 'ALL') return SKILLS_18;
+    return SKILLS_18.filter((sk) => sk.stat === skillFilter);
+  }, [skillFilter]);
+
   useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (e) => {
@@ -82,15 +95,15 @@ export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens =
 
   if (typeof document === 'undefined' || !isOpen) return null;
 
-  const primaryTheme = STAT_THEMES[allowedStats[0]] || STAT_THEMES.D20;
+  const primaryOpt = resolveRollOption(allowedStats[0] || 'D20');
 
-  const toggleStat = (statKey) => {
+  const toggleCheck = (key) => {
     setAllowedStats((prev) => {
-      if (prev.includes(statKey)) {
-        if (prev.length === 1) return prev; // ต้องมีอย่างน้อย 1 ค่า
-        return prev.filter((s) => s !== statKey);
+      if (prev.includes(key)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((item) => item !== key);
       }
-      return [...prev, statKey];
+      return [...prev, key];
     });
   };
 
@@ -107,7 +120,7 @@ export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens =
 
   const applyPreset = (preset) => {
     setActionTitle(preset.label);
-    setAllowedStats([preset.stat]);
+    setAllowedStats(preset.checks);
     setAcInput(String(preset.ac));
   };
 
@@ -160,12 +173,12 @@ export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens =
           transition={{ duration: 0.18 }}
           className="glass-panel hud-interactive"
           style={{
-            width: 'min(480px, 100%)',
-            maxHeight: '88dvh',
+            width: 'min(540px, 100%)',
+            maxHeight: '90dvh',
             overflowY: 'auto',
             padding: '16px 18px',
-            borderColor: primaryTheme.border,
-            boxShadow: `0 18px 50px rgba(0, 0, 0, 0.72), 0 0 32px ${primaryTheme.glow}`,
+            borderColor: primaryOpt.border,
+            boxShadow: `0 18px 50px rgba(0, 0, 0, 0.72), 0 0 32px ${primaryOpt.glow}`,
             display: 'grid',
             gap: 13,
           }}
@@ -180,18 +193,18 @@ export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens =
                   borderRadius: 10,
                   display: 'grid',
                   placeItems: 'center',
-                  background: primaryTheme.bg,
-                  border: `1.5px solid ${primaryTheme.color}`,
+                  background: primaryOpt.bg,
+                  border: `1.5px solid ${primaryOpt.color}`,
                 }}
               >
-                <Megaphone size={17} color={primaryTheme.color} />
+                <Megaphone size={17} color={primaryOpt.color} />
               </div>
               <div>
                 <div style={{ fontSize: '0.94rem', fontWeight: 700, color: '#FFFBEB' }}>
                   เรียกทอยลูกเต๋า (GM Skill Check)
                 </div>
                 <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
-                  เด้งป๊อปอัปให้ทุกคนรับชมผลพร้อมกันทั้งห้อง
+                  เลือกได้ทั้ง 6 ค่าสถานะหลักและ 18 ความสามารถพิเศษ
                 </div>
               </div>
             </div>
@@ -207,7 +220,7 @@ export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens =
             </label>
             <input
               className="input-cozy"
-              placeholder="เช่น งัดประตูเหล็กโบราณ, สังเกตกับดักบนเพดาน..."
+              placeholder="เช่น งัดประตูเหล็กโบราณ, สังเกตกับดัก, เจรจาขอผ่านทาง..."
               value={actionTitle}
               onChange={(e) => setActionTitle(e.target.value)}
               maxLength={120}
@@ -215,7 +228,7 @@ export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens =
             />
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
               {QUICK_ACTIONS.map((preset) => {
-                const st = STAT_THEMES[preset.stat];
+                const opt = resolveRollOption(preset.checks[0]);
                 return (
                   <button
                     key={preset.label}
@@ -225,78 +238,230 @@ export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens =
                     style={{
                       padding: '3px 8px',
                       fontSize: '0.68rem',
-                      color: st.color,
-                      borderColor: `${st.color}44`,
-                      background: `${st.color}12`,
+                      color: opt.color,
+                      borderColor: opt.border,
+                      background: opt.bg,
                     }}
                   >
-                    {preset.label} ({preset.stat})
+                    {preset.label} ({opt.shortLabel})
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* 2. ช่องติ๊กเลือกค่าสถานะที่ให้ทอย (สีประจำแต่ละค่า) */}
-          <div style={{ display: 'grid', gap: 6 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+          {/* 2. ช่องติ๊กเลือกค่าสถานะ + 18 ความสามารถพิเศษ (สีตรงตามชีทตัวละคร) */}
+          <div style={{ display: 'grid', gap: 8 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
               <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--gold)' }}>
-                2. ขอทอยค่าอะไรบ้าง (ติ๊กได้มากกว่า 1 ค่า)
+                2. ขอทอยค่าอะไรบ้าง (ติ๊กได้มากกว่า 1 อย่าง)
               </span>
               <span style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                เลือกแล้ว {allowedStats.length} ค่า
+                เลือกแล้ว {allowedStats.length} รายการ
               </span>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))', gap: 6 }}>
-              {STAT_KEYS.map((key) => {
-                const theme = STAT_THEMES[key];
-                const checked = allowedStats.includes(key);
+            {/* ชิปสรุปรายการที่ติ๊กเลือกไว้แล้ว */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+              {allowedStats.map((key) => {
+                const opt = resolveRollOption(key);
                 return (
                   <button
-                    key={key}
+                    key={`sel-${key}`}
                     type="button"
-                    onClick={() => toggleStat(key)}
+                    onClick={() => toggleCheck(key)}
+                    title={allowedStats.length > 1 ? 'แตะเพื่อเอาออก' : 'ต้องเลือกอย่างน้อย 1 รายการ'}
+                    className="badge-pill"
                     style={{
-                      padding: '7px 9px',
-                      borderRadius: 10,
-                      cursor: 'pointer',
-                      display: 'flex',
+                      padding: '3px 8px',
+                      fontSize: '0.68rem',
+                      fontWeight: 800,
+                      color: opt.color,
+                      borderColor: opt.color,
+                      background: opt.bg,
+                      cursor: allowedStats.length > 1 ? 'pointer' : 'default',
+                      display: 'inline-flex',
                       alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 6,
-                      background: checked ? theme.bg : 'rgba(12, 14, 24, 0.72)',
-                      border: `1.5px solid ${checked ? theme.color : 'rgba(255, 255, 255, 0.12)'}`,
-                      boxShadow: checked ? `0 0 14px ${theme.glow}` : 'none',
-                      color: checked ? '#FFFBEB' : 'var(--text-muted)',
-                      transition: 'all 0.15s ease',
+                      gap: 4,
                     }}
                   >
-                    <div style={{ textAlign: 'left', lineHeight: 1.15 }}>
-                      <div className="font-display" style={{ fontSize: '0.76rem', fontWeight: 800, color: checked ? theme.color : 'var(--text-main)' }}>
-                        {theme.label}
-                      </div>
-                      <div style={{ fontSize: '0.65rem', opacity: 0.85 }}>
-                        {theme.labelTh}
-                      </div>
-                    </div>
-                    <span
-                      style={{
-                        width: 18,
-                        height: 18,
-                        borderRadius: 5,
-                        display: 'grid',
-                        placeItems: 'center',
-                        flexShrink: 0,
-                        background: checked ? theme.color : 'rgba(255,255,255,0.06)',
-                        color: '#0D101B',
-                      }}
-                    >
-                      {checked && <Check size={12} strokeWidth={3} />}
+                    <span>
+                      {opt.kind === 'skill' ? `${opt.label} (${opt.statKey})` : `${opt.label} · ${opt.labelTh}`}
                     </span>
+                    {allowedStats.length > 1 && <X size={11} />}
                   </button>
                 );
               })}
+            </div>
+
+            {/* กลุ่ม A: 6 ค่าสถานะหลัก + D20 */}
+            <div style={{ display: 'grid', gap: 5 }}>
+              <div style={{ fontSize: '0.69rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                ค่าสถานะหลัก (Ability Checks) & ทอยเปล่า
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(112px, 1fr))', gap: 5 }}>
+                {STAT_KEYS.map((key) => {
+                  const theme = STAT_THEMES[key];
+                  const checked = allowedStats.includes(key);
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => toggleCheck(key)}
+                      style={{
+                        padding: '6px 8px',
+                        borderRadius: 9,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 5,
+                        background: checked ? theme.bg : 'rgba(12, 14, 24, 0.72)',
+                        border: `1.5px solid ${checked ? theme.color : 'rgba(255, 255, 255, 0.12)'}`,
+                        boxShadow: checked ? `0 0 12px ${theme.glow}` : 'none',
+                        color: checked ? '#FFFBEB' : 'var(--text-muted)',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <div style={{ textAlign: 'left', lineHeight: 1.15 }}>
+                        <div className="font-display" style={{ fontSize: '0.74rem', fontWeight: 800, color: checked ? theme.color : 'var(--text-main)' }}>
+                          {theme.label}
+                        </div>
+                        <div style={{ fontSize: '0.63rem', opacity: 0.85 }}>
+                          {theme.labelTh}
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          width: 17,
+                          height: 17,
+                          borderRadius: 5,
+                          display: 'grid',
+                          placeItems: 'center',
+                          flexShrink: 0,
+                          background: checked ? theme.color : 'rgba(255,255,255,0.06)',
+                          color: '#0D101B',
+                        }}
+                      >
+                        {checked && <Check size={11} strokeWidth={3} />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* กลุ่ม B: 18 ความสามารถพิเศษ (กรองตามสีค่าพลังแม่ได้) */}
+            <div style={{ display: 'grid', gap: 6, borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 8 }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.69rem', color: 'var(--text-muted)', fontWeight: 600 }}>
+                  ความสามารถพิเศษ 18 ทักษะ (Skill Checks)
+                </span>
+                <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                  {SKILL_FILTER_KEYS.map((key) => {
+                    const active = skillFilter === key;
+                    const theme = key === 'ALL' ? null : STAT_THEMES[key];
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setSkillFilter(key)}
+                        className="btn-ghost"
+                        style={{
+                          padding: '2px 7px',
+                          fontSize: '0.65rem',
+                          fontWeight: 800,
+                          borderColor: active ? theme?.color || 'var(--gold)' : 'var(--border-subtle)',
+                          color: active ? theme?.color || 'var(--gold)' : 'var(--text-muted)',
+                          background: active ? theme?.bg || 'rgba(242, 198, 121, 0.14)' : 'transparent',
+                        }}
+                      >
+                        {key === 'ALL' ? 'ทั้งหมด' : key}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div
+                style={{
+                  display: 'grid',
+                  gridTemplateColumns: 'repeat(auto-fill, minmax(152px, 1fr))',
+                  gap: 5,
+                  maxHeight: 178,
+                  overflowY: 'auto',
+                  paddingRight: 2,
+                }}
+              >
+                {filteredSkills.map((skill) => {
+                  const theme = STAT_THEMES[skill.stat] || STAT_THEMES.D20;
+                  const checked = allowedStats.includes(skill.id);
+                  return (
+                    <button
+                      key={skill.id}
+                      type="button"
+                      onClick={() => toggleCheck(skill.id)}
+                      style={{
+                        padding: '6px 8px',
+                        borderRadius: 9,
+                        cursor: 'pointer',
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 6,
+                        background: checked ? theme.bg : 'rgba(12, 14, 24, 0.72)',
+                        border: `1.5px solid ${checked ? theme.color : 'rgba(255, 255, 255, 0.1)'}`,
+                        boxShadow: checked ? `0 0 12px ${theme.glow}` : 'none',
+                        color: checked ? '#FFFBEB' : 'var(--text-muted)',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      <div style={{ textAlign: 'left', minWidth: 0, lineHeight: 1.18 }}>
+                        <div
+                          style={{
+                            fontSize: '0.72rem',
+                            fontWeight: 800,
+                            color: checked ? theme.color : 'var(--text-main)',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          <span style={{ color: theme.color }}>●</span> {skill.name}{' '}
+                          <span className="font-display" style={{ fontSize: '0.6rem', opacity: 0.85 }}>
+                            {skill.stat}
+                          </span>
+                        </div>
+                        <div
+                          style={{
+                            fontSize: '0.63rem',
+                            opacity: 0.85,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {skill.th}
+                        </div>
+                      </div>
+                      <span
+                        style={{
+                          width: 17,
+                          height: 17,
+                          borderRadius: 5,
+                          display: 'grid',
+                          placeItems: 'center',
+                          flexShrink: 0,
+                          background: checked ? theme.color : 'rgba(255,255,255,0.06)',
+                          color: '#0D101B',
+                        }}
+                      >
+                        {checked && <Check size={11} strokeWidth={3} />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
           </div>
 
@@ -404,7 +569,7 @@ export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens =
                   opacity: acInput === '' ? 0.4 : 1,
                   borderColor: hideAc ? '#C084FC' : 'var(--border-subtle)',
                   color: hideAc ? '#E9D5FF' : 'var(--text-muted)',
-                  background: hideAc ? 'rgba(168, 85, 247, 0.2)' : 'transparent',
+                  background: hideAc ? 'rgba(192, 132, 252, 0.2)' : 'transparent',
                 }}
               >
                 {hideAc ? <EyeOff size={12} /> : <Eye size={12} />}
@@ -424,7 +589,7 @@ export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens =
                   type="button"
                   className="btn-ghost"
                   onClick={selectAllHeroes}
-                  style={{ padding: '3px 8px', fontSize: '0.68rem', color: '#6EE7B7' }}
+                  style={{ padding: '3px 8px', fontSize: '0.68rem', color: '#4ADE80' }}
                 >
                   เลือกทุกคน
                 </button>
@@ -553,7 +718,7 @@ export default function GmRollRequestModal({ isOpen, onClose, roomCode, tokens =
                 gap: 7,
                 opacity: canSubmit ? 1 : 0.45,
                 background: canSubmit
-                  ? `linear-gradient(135deg, ${primaryTheme.color}, ${primaryTheme.secondary})`
+                  ? `linear-gradient(135deg, ${primaryOpt.color}, ${primaryOpt.secondary})`
                   : undefined,
                 color: '#110E0A',
               }}

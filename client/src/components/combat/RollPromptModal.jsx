@@ -13,7 +13,7 @@ import {
   EyeOff,
   Megaphone,
 } from 'lucide-react';
-import { STAT_THEMES, getStatTheme } from '@shared/statTheme.js';
+import { resolveRollOption } from '@shared/statTheme.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import CharacterAvatar from '../character/CharacterAvatar.jsx';
@@ -57,7 +57,6 @@ function LightBurstFX({ color, secondary }) {
           border: `1.5px solid ${secondary}`,
         }}
       />
-      {/* แฉกแสง 8 ทิศพุ่งกระจาย */}
       {Array.from({ length: 8 }).map((_, i) => {
         const deg = i * 45;
         return (
@@ -83,6 +82,24 @@ function LightBurstFX({ color, secondary }) {
   );
 }
 
+// ดึงโบนัสจริงและความชำนาญของตัวละครสำหรับทั้ง 6 ค่าสถานะ, D20 และ 18 ความสามารถพิเศษ
+function getTargetBonusForOption(target, opt) {
+  if (opt.kind === 'skill') {
+    const sb = target.skillBonuses?.[opt.key];
+    return {
+      mod: Number(sb?.mod ?? target.modifiers?.[opt.statKey] ?? 0),
+      proficient: Boolean(sb?.proficient),
+    };
+  }
+  if (opt.kind === 'stat') {
+    return {
+      mod: Number(target.modifiers?.[opt.statKey] ?? 0),
+      proficient: false,
+    };
+  }
+  return { mod: 0, proficient: false };
+}
+
 function PromptTargetCard({
   prompt,
   target,
@@ -91,7 +108,7 @@ function PromptTargetCard({
   roomCode,
   wasRolledOnMount,
 }) {
-  const [chosenStat, setChosenStat] = useState(() => prompt.allowedStats?.[0] || 'D20');
+  const [chosenKey, setChosenKey] = useState(() => prompt.allowedStats?.[0] || 'D20');
   const [submitting, setSubmitting] = useState(false);
 
   const rollResult = target.rollResult || null;
@@ -103,13 +120,11 @@ function PromptTargetCard({
   const [spinFace, setSpinFace] = useState(14);
   const animatedRollIdRef = useRef(rollId && wasRolledOnMount ? rollId : '');
 
-  // ซิงค์ค่าเริ่มต้นหาก GM เปลี่ยนคำขอใหม่
   useEffect(() => {
-    setChosenStat(prompt.allowedStats?.[0] || 'D20');
+    setChosenKey(prompt.allowedStats?.[0] || 'D20');
     setSubmitting(false);
   }, [prompt.id, prompt.allowedStats]);
 
-  // รันอนิเมชั่น 3 จังหวะ (ทอย -> +โบนัส -> ระเบิดแสงเป็นเลขสุทธิ) เมื่อมีผลทอยใหม่เข้ามา
   useEffect(() => {
     if (!rollId) {
       animatedRollIdRef.current = '';
@@ -161,8 +176,10 @@ function PromptTargetCard({
   const isOwner = Boolean(!isGM && myCharacterId && target.characterId === myCharacterId);
   const canRoll = !target.rolled && !submitting && (isOwner || isGM);
 
-  const activeStatKey = rollResult?.statKey || chosenStat || prompt.primaryStat || 'D20';
-  const statTheme = getStatTheme(activeStatKey);
+  const activeKey = rollResult?.checkKey || chosenKey || prompt.primaryKey || prompt.primaryStat || 'D20';
+  const activeOpt = resolveRollOption(activeKey);
+  const chosenOpt = resolveRollOption(chosenKey);
+  const chosenBonus = getTargetBonusForOption(target, chosenOpt);
 
   const isReveal = stage === 'reveal' && Boolean(rollResult);
   const isBonus = stage === 'bonus' && Boolean(rollResult);
@@ -173,10 +190,10 @@ function PromptTargetCard({
       ? '#FACC15'
       : rollResult.isNat1
         ? '#E11D48'
-        : statTheme.color
-    : statTheme.color;
+        : activeOpt.color
+    : activeOpt.color;
 
-  const burstSecondary = isReveal && rollResult.isNat20 ? '#FFFBEB' : statTheme.secondary;
+  const burstSecondary = isReveal && rollResult.isNat20 ? '#FFFBEB' : activeOpt.secondary;
 
   const displayDieValue = isSpin
     ? spinFace
@@ -193,7 +210,7 @@ function PromptTargetCard({
       roomCode,
       promptId: prompt.id,
       tokenId: target.tokenId,
-      statKey: chosenStat,
+      statKey: chosenKey,
     });
   };
 
@@ -205,6 +222,12 @@ function PromptTargetCard({
     rollResult.rolls.length === 2 &&
     (rollResult.mode === 'avs' || rollResult.mode === 'dis');
   const keptIdx = isPairRoll ? (rollResult.rolls[0] === rollResult.chosen ? 0 : 1) : 0;
+
+  const chosenBonusText = chosenBonus.mod >= 0 ? `+${chosenBonus.mod}` : `${chosenBonus.mod}`;
+  const activeSubtitle =
+    activeOpt.kind === 'skill'
+      ? `${activeOpt.label} (${activeOpt.labelTh} · ${activeOpt.statKey}${rollResult?.proficient ? ' ★ชำนาญ' : ''})`
+      : `${activeOpt.label} (${activeOpt.labelTh})`;
 
   return (
     <div
@@ -219,13 +242,13 @@ function PromptTargetCard({
           isReveal
             ? burstColor
             : isOwner && !target.rolled
-              ? statTheme.color
+              ? activeOpt.color
               : 'rgba(255, 255, 255, 0.12)'
         }`,
         boxShadow: isReveal
           ? `0 0 24px ${burstColor}38`
           : isOwner && !target.rolled
-            ? `0 0 18px ${statTheme.glow}`
+            ? `0 0 18px ${activeOpt.glow}`
             : 'none',
         display: 'grid',
         gap: 10,
@@ -255,13 +278,21 @@ function PromptTargetCard({
             >
               {target.name}
             </div>
-            <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+            <div
+              style={{
+                fontSize: '0.68rem',
+                color: 'var(--text-muted)',
+                overflow: 'hidden',
+                textOverflow: 'ellipsis',
+                whiteSpace: 'nowrap',
+              }}
+            >
               {isReveal
-                ? `${statTheme.label} (${statTheme.labelTh})${rollResult.rolledByGm ? ' · GM ทอยแทน' : ''}`
+                ? `${activeSubtitle}${rollResult.rolledByGm ? ' · GM ทอยแทน' : ''}`
                 : isSpin
-                  ? `กำลังทอย ${statTheme.label}...`
+                  ? `กำลังทอย ${activeOpt.label}...`
                   : isBonus
-                    ? `บวกโบนัส ${statTheme.label}...`
+                    ? `บวกโบนัส ${activeOpt.label}...`
                     : isOwner
                       ? 'ตาคุณกดทอยลูกเต๋า!'
                       : 'รอผู้เล่นกดทอย...'}
@@ -275,6 +306,7 @@ function PromptTargetCard({
             initial={{ scale: 1.5, opacity: 0, rotate: -10 }}
             animate={{ scale: 1, opacity: 1, rotate: 0 }}
             transition={{ type: 'spring', stiffness: 360, damping: 20 }}
+            style={{ flexShrink: 0 }}
           >
             {rollResult.isNat20 ? (
               <span
@@ -309,9 +341,9 @@ function PromptTargetCard({
                 style={{
                   fontSize: '0.7rem',
                   fontWeight: 800,
-                  color: '#6EE7B7',
-                  background: 'rgba(16, 185, 129, 0.2)',
-                  borderColor: '#34D399',
+                  color: '#4ADE80',
+                  background: 'rgba(74, 222, 128, 0.18)',
+                  borderColor: '#4ADE80',
                 }}
               >
                 <CheckCircle2 size={12} /> สำเร็จ!
@@ -323,8 +355,8 @@ function PromptTargetCard({
                   fontSize: '0.7rem',
                   fontWeight: 800,
                   color: '#FDA4AF',
-                  background: 'rgba(225, 29, 72, 0.2)',
-                  borderColor: '#FB7185',
+                  background: 'rgba(248, 113, 113, 0.2)',
+                  borderColor: '#F87171',
                 }}
               >
                 <XCircle size={12} /> ไม่ผ่าน
@@ -337,33 +369,34 @@ function PromptTargetCard({
       {/* โซนกลางการ์ด: สถานะรอทอย vs อนิเมชั่นลูกเต๋า 3 จังหวะ */}
       {!target.rolled ? (
         <div style={{ display: 'grid', gap: 8 }}>
-          {/* ถ้า GM เปิดให้เลือกได้หลายค่าพลัง และคนนี้กดทอยได้ -> โชว์ปุ่มเลือกค่าพร้อมโบนัสของตัวละคร */}
+          {/* ถ้า GM เปิดให้เลือกได้หลายค่า/หลายทักษะ -> โชว์ปุ่มเลือกพร้อมโบนัสจริงและดาวชำนาญ */}
           {(isOwner || isGM) && (prompt.allowedStats?.length || 0) > 1 && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-              {prompt.allowedStats.map((stKey) => {
-                const st = STAT_THEMES[stKey] || STAT_THEMES.D20;
-                const val = stKey === 'D20' ? 0 : Number(target.modifiers?.[stKey] ?? 0);
-                const valStr = stKey === 'D20' ? '' : val >= 0 ? ` +${val}` : ` ${val}`;
-                const active = chosenStat === stKey;
+              {prompt.allowedStats.map((optKey) => {
+                const opt = resolveRollOption(optKey);
+                const bonus = getTargetBonusForOption(target, opt);
+                const valStr = opt.kind === 'raw' ? '' : bonus.mod >= 0 ? ` +${bonus.mod}` : ` ${bonus.mod}`;
+                const active = chosenKey === optKey;
                 return (
                   <button
-                    key={stKey}
+                    key={optKey}
                     type="button"
-                    onClick={() => setChosenStat(stKey)}
+                    onClick={() => setChosenKey(optKey)}
                     style={{
                       padding: '4px 8px',
                       borderRadius: 8,
                       cursor: 'pointer',
                       fontSize: '0.72rem',
                       fontWeight: 800,
-                      color: active ? '#FFFBEB' : st.color,
-                      background: active ? st.bg : 'rgba(255,255,255,0.04)',
-                      border: `1.5px solid ${active ? st.color : `${st.color}44`}`,
-                      boxShadow: active ? `0 0 12px ${st.glow}` : 'none',
+                      color: active ? '#FFFBEB' : opt.color,
+                      background: active ? opt.bg : 'rgba(255,255,255,0.04)',
+                      border: `1.5px solid ${active ? opt.color : opt.border}`,
+                      boxShadow: active ? `0 0 12px ${opt.glow}` : 'none',
                     }}
                   >
-                    {st.label}
+                    {opt.label}
                     {valStr}
+                    {bonus.proficient ? ' ★' : ''}
                   </button>
                 );
               })}
@@ -379,26 +412,26 @@ function PromptTargetCard({
                 width: '100%',
                 padding: '10px 14px',
                 borderRadius: 11,
-                border: `1.5px solid ${statTheme.secondary}`,
+                border: `1.5px solid ${chosenOpt.secondary}`,
                 cursor: canRoll ? 'pointer' : 'not-allowed',
-                background: `linear-gradient(135deg, ${statTheme.color}, ${statTheme.secondary})`,
+                background: `linear-gradient(135deg, ${chosenOpt.color}, ${chosenOpt.secondary})`,
                 color: '#100D08',
                 fontWeight: 800,
-                fontSize: '0.86rem',
+                fontSize: '0.85rem',
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 7,
-                boxShadow: `0 0 22px ${statTheme.glow}`,
+                boxShadow: `0 0 22px ${chosenOpt.glow}`,
               }}
             >
               <Dices size={17} />
               <span>
                 {submitting
                   ? 'กำลังส่งผลทอย...'
-                  : chosenStat === 'D20'
+                  : chosenOpt.kind === 'raw'
                     ? 'กดทอยลูกเต๋า (1D20)'
-                    : `กดทอย ${statTheme.label} (${Number(target.modifiers?.[chosenStat] ?? 0) >= 0 ? '+' : ''}${Number(target.modifiers?.[chosenStat] ?? 0)})`}
+                    : `กดทอย ${chosenOpt.label} (${chosenBonusText}${chosenBonus.proficient ? ' ★' : ''})`}
               </span>
             </button>
           ) : (
@@ -415,7 +448,7 @@ function PromptTargetCard({
               }}
             >
               <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Clock size={14} color={statTheme.color} /> กำลังรอ {target.name} กดทอย...
+                <Clock size={14} color={chosenOpt.color} /> กำลังรอ {target.name} กดทอย...
               </span>
 
               {isGM && (
@@ -428,9 +461,9 @@ function PromptTargetCard({
                     padding: '4px 9px',
                     fontSize: '0.72rem',
                     fontWeight: 700,
-                    color: statTheme.color,
-                    borderColor: statTheme.border,
-                    background: statTheme.bg,
+                    color: chosenOpt.color,
+                    borderColor: chosenOpt.border,
+                    background: chosenOpt.bg,
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
@@ -457,7 +490,6 @@ function PromptTargetCard({
             border: `1px solid ${burstColor}44`,
           }}
         >
-          {/* ลูกเต๋า D20 + แสงระเบิด 8 ทิศ + แท็กโบนัสพุ่งเข้ารวมร่าง */}
           <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 76, height: 76 }}>
             {showBurst && <LightBurstFX color={burstColor} secondary={burstSecondary} />}
 
@@ -486,26 +518,25 @@ function PromptTargetCard({
                     zIndex: 5,
                     padding: '3px 9px',
                     borderRadius: 999,
-                    fontSize: '0.84rem',
+                    fontSize: '0.8rem',
                     fontWeight: 800,
                     whiteSpace: 'nowrap',
                     color: '#0D101B',
-                    background: `linear-gradient(135deg, ${statTheme.color}, ${statTheme.secondary})`,
-                    boxShadow: `0 0 20px ${statTheme.color}`,
+                    background: `linear-gradient(135deg, ${activeOpt.color}, ${activeOpt.secondary})`,
+                    boxShadow: `0 0 20px ${activeOpt.color}`,
                   }}
                 >
-                  {modSignText} {statTheme.label}
+                  {modSignText} {activeOpt.shortLabel}
                 </motion.div>
               )}
             </AnimatePresence>
           </div>
 
-          {/* ฝั่งขวา: แสดงขั้นตอนตัวเลขแบบเรียลไทม์ */}
           <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 4 }}>
             {isSpin && (
               <>
-                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: statTheme.color }}>
-                  กำลังทอยลูกเต๋า D20...
+                <div style={{ fontSize: '0.82rem', fontWeight: 700, color: activeOpt.color }}>
+                  กำลังทอย {activeOpt.label}...
                 </div>
                 <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
                   โหมด {prompt.mode === 'avs' ? 'AVS (ทอย 2 เลือกสูง)' : prompt.mode === 'dis' ? 'DIS (ทอย 2 เลือกต่ำ)' : 'ปกติ'}
@@ -521,8 +552,8 @@ function PromptTargetCard({
                     {rollResult.chosen}
                   </strong>
                 </div>
-                <div style={{ fontSize: '0.82rem', fontWeight: 800, color: statTheme.color }}>
-                  กำลังรวมโบนัส {modSignText} ({statTheme.labelTh})...
+                <div style={{ fontSize: '0.8rem', fontWeight: 800, color: activeOpt.color }}>
+                  กำลังรวมโบนัส {modSignText} ({activeOpt.labelTh})...
                 </div>
               </>
             )}
@@ -547,14 +578,13 @@ function PromptTargetCard({
                   </motion.span>
                 </div>
 
-                {/* แสดงลูกเต๋าคู่กรณี AVS / DIS */}
                 {isPairRoll && (
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                     <span
                       style={{
                         fontSize: '0.64rem',
                         fontWeight: 800,
-                        color: rollResult.mode === 'avs' ? '#6EE7B7' : '#FB7185',
+                        color: rollResult.mode === 'avs' ? '#4ADE80' : '#F87171',
                       }}
                     >
                       {rollResult.mode.toUpperCase()}
@@ -569,8 +599,8 @@ function PromptTargetCard({
                           fontSize: '0.72rem',
                           fontWeight: 800,
                           color: idx === keptIdx ? '#FFFBEB' : 'var(--text-muted)',
-                          background: idx === keptIdx ? statTheme.bg : 'rgba(255,255,255,0.05)',
-                          border: idx === keptIdx ? `1px solid ${statTheme.border}` : '1px solid transparent',
+                          background: idx === keptIdx ? activeOpt.bg : 'rgba(255,255,255,0.05)',
+                          border: idx === keptIdx ? `1px solid ${activeOpt.border}` : '1px solid transparent',
                           textDecoration: idx === keptIdx ? 'none' : 'line-through',
                           opacity: idx === keptIdx ? 1 : 0.45,
                         }}
@@ -596,7 +626,6 @@ function PromptTargetCard({
 export default function RollPromptModal({ isGM, myCharacterId, roomCode }) {
   const rollPrompt = useCombatStore((s) => s.rollPrompt);
 
-  // เก็บรายการ rollId ที่ทอยเสร็จอยู่ก่อนแล้วตอนเปิด Modal เพื่อไม่ให้เล่นอนิเมชั่นซ้ำตอนรีเฟรชหน้า
   const mountedPromptIdRef = useRef('');
   const initialRolledIdsRef = useRef(new Set());
 
@@ -614,7 +643,7 @@ export default function RollPromptModal({ isGM, myCharacterId, roomCode }) {
 
   if (typeof document === 'undefined' || !rollPrompt) return null;
 
-  const primaryTheme = getStatTheme(rollPrompt.primaryStat || 'D20');
+  const primaryOpt = resolveRollOption(rollPrompt.primaryKey || rollPrompt.primaryStat || 'D20');
   const rolledCount = (rollPrompt.targets || []).filter((t) => t.rolled).length;
   const totalCount = (rollPrompt.targets || []).length;
   const allDone = totalCount > 0 && rolledCount === totalCount;
@@ -646,13 +675,13 @@ export default function RollPromptModal({ isGM, myCharacterId, roomCode }) {
             maxHeight: '88dvh',
             overflowY: 'auto',
             padding: '16px 18px',
-            borderColor: primaryTheme.border,
-            boxShadow: `0 20px 54px rgba(0, 0, 0, 0.78), 0 0 38px ${primaryTheme.glow}`,
+            borderColor: primaryOpt.border,
+            boxShadow: `0 20px 54px rgba(0, 0, 0, 0.78), 0 0 38px ${primaryOpt.glow}`,
             display: 'grid',
             gap: 13,
           }}
         >
-          {/* หัวป๊อปอัป: ชื่อการกระทำ + ค่าสถานะ + ค่า AC */}
+          {/* หัวป๊อปอัป: ชื่อการกระทำ + ค่าสถานะ/ทักษะ + ค่า AC */}
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
             <div style={{ display: 'grid', gap: 5, minWidth: 0, flex: 1 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -661,9 +690,9 @@ export default function RollPromptModal({ isGM, myCharacterId, roomCode }) {
                   style={{
                     fontSize: '0.67rem',
                     fontWeight: 800,
-                    color: primaryTheme.color,
-                    borderColor: primaryTheme.border,
-                    background: primaryTheme.bg,
+                    color: primaryOpt.color,
+                    borderColor: primaryOpt.border,
+                    background: primaryOpt.bg,
                   }}
                 >
                   <Megaphone size={11} /> GM เรียกทอยลูกเต๋า
@@ -675,9 +704,9 @@ export default function RollPromptModal({ isGM, myCharacterId, roomCode }) {
                     style={{
                       fontSize: '0.67rem',
                       fontWeight: 800,
-                      color: rollPrompt.mode === 'avs' ? '#6EE7B7' : '#FB7185',
-                      borderColor: rollPrompt.mode === 'avs' ? '#34D399' : '#FB7185',
-                      background: rollPrompt.mode === 'avs' ? 'rgba(16, 185, 129, 0.18)' : 'rgba(225, 29, 72, 0.18)',
+                      color: rollPrompt.mode === 'avs' ? '#4ADE80' : '#F87171',
+                      borderColor: rollPrompt.mode === 'avs' ? '#4ADE80' : '#F87171',
+                      background: rollPrompt.mode === 'avs' ? 'rgba(74, 222, 128, 0.16)' : 'rgba(248, 113, 113, 0.18)',
                     }}
                   >
                     {rollPrompt.mode === 'avs' ? 'AVS ได้เปรียบ' : 'DIS เสียเปรียบ'}
@@ -713,24 +742,26 @@ export default function RollPromptModal({ isGM, myCharacterId, roomCode }) {
                 {rollPrompt.actionTitle}
               </div>
 
-              {/* แถบสีประจำค่าสถานะที่ GM อนุญาต */}
+              {/* แถบสีประจำค่าสถานะ / 18 ทักษะที่ GM อนุญาต */}
               <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                {(rollPrompt.allowedStats || []).map((stKey) => {
-                  const st = STAT_THEMES[stKey] || STAT_THEMES.D20;
+                {(rollPrompt.allowedStats || []).map((optKey) => {
+                  const opt = resolveRollOption(optKey);
                   return (
                     <span
-                      key={stKey}
+                      key={optKey}
                       className="badge-pill"
                       style={{
                         padding: '2px 8px',
                         fontSize: '0.68rem',
                         fontWeight: 800,
-                        color: st.color,
-                        borderColor: st.border,
-                        background: st.bg,
+                        color: opt.color,
+                        borderColor: opt.border,
+                        background: opt.bg,
                       }}
                     >
-                      {st.label} · {st.labelTh}
+                      {opt.kind === 'skill'
+                        ? `${opt.label} · ${opt.labelTh} (${opt.statKey})`
+                        : `${opt.label} · ${opt.labelTh}`}
                     </span>
                   );
                 })}
@@ -789,7 +820,7 @@ export default function RollPromptModal({ isGM, myCharacterId, roomCode }) {
               paddingTop: 10,
             }}
           >
-            <span style={{ fontSize: '0.73rem', color: allDone ? '#6EE7B7' : 'var(--text-muted)' }}>
+            <span style={{ fontSize: '0.73rem', color: allDone ? '#4ADE80' : 'var(--text-muted)' }}>
               {allDone
                 ? `✓ ทอยครบทุกคนแล้ว (${rolledCount}/${totalCount})`
                 : `ความคืบหน้า: ทอยแล้ว ${rolledCount}/${totalCount} คน (ทุกคนในห้องรับชมสดพร้อมกัน)`}

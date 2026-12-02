@@ -103,7 +103,6 @@ export default function CharacterDock({ character }) {
   const rawTokens = useMapStore((s) => s.tokens);
   const vfxOverrides = useMapStore((s) => s.vfxOverrides);
 
-  // ใช้ displayTokens ที่ผสาน Pre-Impact Snapshot เพื่อไม่ให้หลอด HP สปอยล์ก่อนโดนโจมตี
   const tokens = useMemo(
     () => applyVfxOverrides(rawTokens, vfxOverrides),
     [rawTokens, vfxOverrides]
@@ -180,11 +179,13 @@ export default function CharacterDock({ character }) {
     socketActions.rollDice({
       roomCode: room.code,
       formula: `1d20${signStr}`,
-      label: `ทักษะ ${skill.name} (${skill.th})`,
+      label: `${skill.name} (${skill.th})`,
       mode: 'normal',
       actorName: blueprint.nameTh,
       actorColor: blueprint.color,
       statModifiers: computed.modifiers,
+      statKey: skill.stat,
+      skillId: skill.id,
     });
   };
 

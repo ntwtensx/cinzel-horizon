@@ -2,10 +2,9 @@ import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Sparkles, Skull, Lock } from 'lucide-react';
-import { getStatTheme } from '@shared/statTheme.js';
+import { resolveRollOption } from '@shared/statTheme.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 
-// รูปทรงลูกเต๋า 20 หน้าแบบเหลี่ยมอัญมณี (ใช้ซ้ำได้ทั้ง Spotlight และป๊อปอัป GM เรียกทอย)
 export function FacetedD20({
   value,
   color = '#F2C679',
@@ -26,7 +25,6 @@ export function FacetedD20({
         flexShrink: 0,
       }}
     >
-      {/* วงแหวนระเบิดแสงเมื่อปิดผลลัพธ์ */}
       {burst && (
         <motion.div
           initial={{ scale: 0.6, opacity: 0.95 }}
@@ -73,7 +71,6 @@ export function FacetedD20({
               <stop offset="100%" stopColor={color} stopOpacity="0.34" />
             </linearGradient>
           </defs>
-          {/* กรอบหกเหลี่ยมภายนอกของ D20 */}
           <polygon
             points="50,4 92,27 92,73 50,96 8,73 8,27"
             fill={`url(#d20-bg-${color.replace('#', '')})`}
@@ -81,7 +78,6 @@ export function FacetedD20({
             strokeWidth="3.4"
             strokeLinejoin="round"
           />
-          {/* เส้นเหลี่ยมหน้าสามเหลี่ยมภายใน */}
           <polygon
             points="50,18 80,68 20,68"
             fill={color}
@@ -98,7 +94,6 @@ export function FacetedD20({
           <line x1="8" y1="73" x2="20" y2="68" stroke={color} strokeWidth="1.5" strokeOpacity="0.65" />
           <line x1="50" y1="96" x2="80" y2="68" stroke={color} strokeWidth="1.3" strokeOpacity="0.5" />
           <line x1="50" y1="96" x2="20" y2="68" stroke={color} strokeWidth="1.3" strokeOpacity="0.5" />
-          {/* รอยร้าวเมื่อออก Nat 1 */}
           {cracked && (
             <polyline
               points="26,28 44,46 38,56 62,74"
@@ -130,14 +125,13 @@ export function FacetedD20({
 }
 
 function SpotlightCard({ item }) {
-  const theme = getStatTheme(item.statKey || 'D20');
+  const opt = resolveRollOption(item.skillId || item.statKey || 'D20');
   const maxSides = Number(item.sides || 20);
   const hasBonusStep =
     Number(item.mod || 0) !== 0 &&
     item.chosen !== null &&
     item.chosen !== undefined;
 
-  // เฟส: 'spin' (0-560ms) -> 'bonus' (560-960ms ถ้ามี Mod) -> 'done' (960ms+)
   const [phase, setPhase] = useState('spin');
   const [spinVal, setSpinVal] = useState(() => Math.floor(Math.random() * maxSides) + 1);
 
@@ -171,9 +165,9 @@ function SpotlightCard({ item }) {
       ? '#FACC15'
       : item.isNat1
         ? '#FB7185'
-        : theme.color
-    : theme.color;
-  const activeSecondary = isDone && item.isNat20 ? '#FFFBEB' : theme.secondary;
+        : opt.color
+    : opt.color;
+  const activeSecondary = isDone && item.isNat20 ? '#FFFBEB' : opt.secondary;
 
   const displayNum =
     phase === 'spin'
@@ -186,7 +180,6 @@ function SpotlightCard({ item }) {
   const modText = modNum > 0 ? `+${modNum}` : `${modNum}`;
   const isPairRoll = Array.isArray(item.rolls) && item.rolls.length === 2 && (item.mode === 'avs' || item.mode === 'dis');
 
-  // หาตำแหน่งลูกที่ถูกเลือกกรณี AVS / DIS เพื่อขีดฆ่าลูกที่ถูกทิ้ง
   let keptIdx = 0;
   if (isPairRoll) {
     keptIdx = item.rolls[0] === item.chosen ? 0 : 1;
@@ -203,7 +196,7 @@ function SpotlightCard({ item }) {
       style={{
         padding: '9px 14px',
         minWidth: 248,
-        maxWidth: 'min(360px, calc(100vw - 24px))',
+        maxWidth: 'min(370px, calc(100vw - 24px))',
         borderColor: activeColor,
         background: 'rgba(12, 14, 24, 0.94)',
         boxShadow: isDone && item.isNat20
@@ -243,20 +236,36 @@ function SpotlightCard({ item }) {
               <Lock size={9} /> ทอยลับ GM
             </span>
           )}
-          {item.statKey && item.statKey !== 'D20' && (
+          {opt.kind === 'skill' ? (
             <span
               className="badge-pill"
               style={{
                 padding: '1px 6px',
                 fontSize: '0.62rem',
                 fontWeight: 800,
-                color: theme.color,
-                borderColor: theme.border,
-                background: theme.bg,
+                color: opt.color,
+                borderColor: opt.border,
+                background: opt.bg,
               }}
             >
-              {theme.label} · {theme.labelTh}
+              {opt.label} ({opt.statKey})
             </span>
+          ) : (
+            opt.statKey !== 'D20' && (
+              <span
+                className="badge-pill"
+                style={{
+                  padding: '1px 6px',
+                  fontSize: '0.62rem',
+                  fontWeight: 800,
+                  color: opt.color,
+                  borderColor: opt.border,
+                  background: opt.bg,
+                }}
+              >
+                {opt.label} · {opt.labelTh}
+              </span>
+            )
           )}
           {isDone && item.isNat20 && (
             <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#FACC15', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
@@ -274,7 +283,7 @@ function SpotlightCard({ item }) {
           style={{
             fontSize: '0.77rem',
             fontWeight: 700,
-            color: item.actorColor || theme.color,
+            color: item.actorColor || opt.color,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
             whiteSpace: 'nowrap',
@@ -283,10 +292,9 @@ function SpotlightCard({ item }) {
           {item.actorName} · {item.label}
         </div>
 
-        {/* แถวรายละเอียด / อนิเมชั่นโบนัสพุ่งเข้ารวมร่าง / ลูกเต๋าคู่ AVS-DIS */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.72rem', color: 'var(--text-muted)' }}>
           {phase === 'spin' ? (
-            <span style={{ color: theme.secondary }}>กำลังทอย {item.formula}...</span>
+            <span style={{ color: opt.secondary }}>กำลังทอย {item.formula}...</span>
           ) : phase === 'bonus' ? (
             <motion.span
               initial={{ x: 18, opacity: 0, scale: 1.2 }}
@@ -294,14 +302,14 @@ function SpotlightCard({ item }) {
               transition={{ duration: 0.24 }}
               style={{
                 fontWeight: 800,
-                color: modNum >= 0 ? theme.color : '#FB7185',
-                background: modNum >= 0 ? theme.bg : 'rgba(251, 113, 133, 0.16)',
-                border: `1px solid ${modNum >= 0 ? theme.border : 'rgba(251, 113, 133, 0.5)'}`,
+                color: modNum >= 0 ? opt.color : '#FB7185',
+                background: modNum >= 0 ? opt.bg : 'rgba(251, 113, 133, 0.16)',
+                border: `1px solid ${modNum >= 0 ? opt.border : 'rgba(251, 113, 133, 0.5)'}`,
                 padding: '1px 7px',
                 borderRadius: 999,
               }}
             >
-              หน้าเต๋า {item.chosen} {modText} ({item.statKey || 'Mod'})
+              หน้าเต๋า {item.chosen} {modText} ({opt.kind === 'skill' ? opt.label : opt.statKey || 'Mod'})
             </motion.span>
           ) : (
             <>
@@ -320,8 +328,8 @@ function SpotlightCard({ item }) {
                         fontWeight: 800,
                         fontSize: '0.72rem',
                         color: idx === keptIdx ? '#FFFBEB' : 'var(--text-muted)',
-                        background: idx === keptIdx ? theme.bg : 'rgba(255,255,255,0.05)',
-                        border: idx === keptIdx ? `1px solid ${theme.border}` : '1px solid transparent',
+                        background: idx === keptIdx ? opt.bg : 'rgba(255,255,255,0.05)',
+                        border: idx === keptIdx ? `1px solid ${opt.border}` : '1px solid transparent',
                         textDecoration: idx === keptIdx ? 'none' : 'line-through',
                         opacity: idx === keptIdx ? 1 : 0.45,
                       }}

@@ -1,9 +1,14 @@
 import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
-import { DICE_PROMPT_EVENTS, STAT_KEYS, getStatTheme } from '../../shared/statTheme.js';
+import {
+  DICE_PROMPT_EVENTS,
+  getStatTheme,
+  normalizeRollOptionKey,
+  resolveRollOption,
+} from '../../shared/statTheme.js';
 import { BOARD_CONFIG, getGridDistanceFt } from '../../shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '../../shared/characters/index.js';
-import { computeCharacterStats } from '../../shared/skillsAndStats.js';
+import { SKILLS_18, computeCharacterStats } from '../../shared/skillsAndStats.js';
 import { MapScene } from '../models/MapScene.js';
 import { CombatSession } from '../models/CombatSession.js';
 import { CharacterState } from '../models/CharacterState.js';
@@ -141,16 +146,17 @@ function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, t
   });
 }
 
-async function buildModifiersMapForTokens(tokens = []) {
+// คำนวณทั้ง 6 ค่าหลัก (modifiers) และ 18 ความสามารถพิเศษ (skillBonuses) ให้แต่ละโทเคน
+async function buildCheckProfilesForTokens(tokens = []) {
   const heroIds = [...new Set(tokens.map((t) => resolveBlueprintForToken(t)?.id).filter(Boolean))];
   const states = heroIds.length
     ? await CharacterState.find({ characterId: { $in: heroIds } }).lean()
     : [];
   const stateById = new Map(states.map((s) => [s.characterId, s]));
 
-  const map = {};
+  const profiles = {};
   for (const token of tokens) {
-    const fallback = {
+    const fallbackMods = {
       STR: 1,
       DEX: Number(token.dexMod || 0),
       CON: 1,
@@ -160,11 +166,36 @@ async function buildModifiersMapForTokens(tokens = []) {
     };
     const bp = resolveBlueprintForToken(token);
     const st = bp ? stateById.get(bp.id) : null;
+
     if (bp && st?.claimed) {
-      map[token.id] = computeCharacterStats(bp, st.baseStats, st.chosenSkills || []).modifiers;
+      const computed = computeCharacterStats(bp, st.baseStats, st.chosenSkills || []);
+      profiles[token.id] = {
+        modifiers: computed.modifiers,
+        skillBonuses: computed.skillBonuses,
+      };
     } else {
-      map[token.id] = fallback;
+      const fallbackSkills = {};
+      for (const sk of SKILLS_18) {
+        fallbackSkills[sk.id] = {
+          mod: fallbackMods[sk.stat] ?? 0,
+          proficient: false,
+          fromRace: false,
+        };
+      }
+      profiles[token.id] = {
+        modifiers: fallbackMods,
+        skillBonuses: fallbackSkills,
+      };
     }
+  }
+  return profiles;
+}
+
+async function buildModifiersMapForTokens(tokens = []) {
+  const profiles = await buildCheckProfilesForTokens(tokens);
+  const map = {};
+  for (const [tokenId, prof] of Object.entries(profiles)) {
+    map[tokenId] = prof.modifiers;
   }
   return map;
 }
@@ -258,7 +289,7 @@ async function finalizeInitiativePhase(io, roomCode) {
 }
 
 export function registerCombatSocket(io, socket) {
-  // 1. ทอยเต๋าอิสระ, Stat Check 1 คลิก & ทอยลับของ GM
+  // 1. ทอยเต๋าอิสระ, Stat Check, 18 ความสามารถพิเศษ & ทอยลับของ GM
   socket.on(
     SOCKET_EVENTS.DICE_ROLL,
     async ({
@@ -270,6 +301,7 @@ export function registerCombatSocket(io, socket) {
       actorColor,
       statModifiers = {},
       statKey = '',
+      skillId = '',
       secretRoll = false,
     }) => {
       const code = roomCode || socket.data.roomCode;
@@ -278,17 +310,17 @@ export function registerCombatSocket(io, socket) {
       try {
         const isSecret = Boolean(secretRoll && socket.data.isGM);
         const result = rollFormula(formula, statModifiers, mode);
-        const effectiveStatKey = String(statKey || result.statKey || 'D20').toUpperCase();
-        const theme = getStatTheme(effectiveStatKey);
+        const opt = resolveRollOption(skillId || statKey || result.statKey || 'D20');
+        const effectiveStatKey = opt.statKey;
 
         const name = actorName || socket.data.playerName || 'นักผจญภัย';
-        const color = actorColor || theme.color;
+        const color = actorColor || opt.color;
         const modeTag = mode === 'avs' ? ' (AVS)' : mode === 'dis' ? ' (DIS)' : '';
 
         const log = createLogEntry({
           type: 'dice',
           actorName: name,
-          actorColor: theme.color,
+          actorColor: opt.color,
           title: `${isSecret ? '🔒 [ทอยลับ GM] ' : '🎲 '}${label}${modeTag}`,
           detail: `${result.formula} → ${result.breakdown}`,
           total: result.total,
@@ -299,9 +331,12 @@ export function registerCombatSocket(io, socket) {
         const payload = {
           id: crypto.randomUUID(),
           ...result,
+          skillId: opt.kind === 'skill' ? opt.key : '',
+          skillName: opt.kind === 'skill' ? opt.label : '',
+          skillNameTh: opt.kind === 'skill' ? opt.labelTh : '',
           statKey: effectiveStatKey,
-          statColor: theme.color,
-          statSecondary: theme.secondary,
+          statColor: opt.color,
+          statSecondary: opt.secondary,
           secret: isSecret,
           label,
           actorName: name,
@@ -335,7 +370,7 @@ export function registerCombatSocket(io, socket) {
           io.to(code).emit(SOCKET_EVENTS.COMBAT_VFX, {
             id: crypto.randomUUID(),
             casterId: casterToken.id,
-            color: theme.color,
+            color: opt.color,
             style: 'none',
             sfx: result.isNat20 ? 'nat20' : result.isNat1 ? 'nat1' : 'dice',
             casterRoll: {
@@ -345,7 +380,8 @@ export function registerCombatSocket(io, socket) {
               mod: result.mod ?? 0,
               total: result.total,
               statKey: effectiveStatKey,
-              statColor: theme.color,
+              statColor: opt.color,
+              skillId: opt.kind === 'skill' ? opt.key : '',
               isNat20: Boolean(result.isNat20),
               isNat1: Boolean(result.isNat1),
               auto: false,
@@ -367,7 +403,7 @@ export function registerCombatSocket(io, socket) {
     socket.emit(DICE_PROMPT_EVENTS.STATE, activeRollPrompts.get(code) || null);
   });
 
-  // 1C. GM สร้างคำขอทอยลูกเต๋าให้ผู้เล่น (ส่งป๊อปอัปให้ทุกคนในห้องชมพร้อมกัน)
+  // 1C. GM สร้างคำขอทอยลูกเต๋าให้ผู้เล่น (รองรับทั้ง 6 ค่าสถานะ, D20 และ 18 ความสามารถพิเศษ)
   socket.on(
     DICE_PROMPT_EVENTS.CREATE,
     async ({
@@ -395,12 +431,14 @@ export function registerCombatSocket(io, socket) {
         return;
       }
 
-      const validAllowedStats = [...new Set(
-        (Array.isArray(allowedStats) ? allowedStats : ['D20'])
-          .map((s) => String(s || '').toUpperCase())
-          .filter((s) => STAT_KEYS.includes(s))
-      )];
-      const finalStats = validAllowedStats.length > 0 ? validAllowedStats : ['D20'];
+      const validAllowedChecks = [
+        ...new Set(
+          (Array.isArray(allowedStats) ? allowedStats : ['D20'])
+            .map((s) => normalizeRollOptionKey(s))
+            .filter(Boolean)
+        ),
+      ];
+      const finalChecks = validAllowedChecks.length > 0 ? validAllowedChecks : ['D20'];
 
       const safeIds = Array.isArray(targetTokenIds) ? [...new Set(targetTokenIds)] : [];
       if (safeIds.length === 0) {
@@ -418,27 +456,32 @@ export function registerCombatSocket(io, socket) {
           return;
         }
 
-        const modifiersMap = await buildModifiersMapForTokens(selectedTokens);
+        const profilesMap = await buildCheckProfilesForTokens(selectedTokens);
         const parsedAc =
           ac === '' || ac === null || ac === undefined || Number.isNaN(Number(ac))
             ? null
             : Math.max(1, Math.min(40, Math.round(Number(ac))));
         const safeMode = mode === 'avs' || mode === 'dis' ? mode : 'normal';
-        const primaryTheme = getStatTheme(finalStats[0]);
+        const primaryOpt = resolveRollOption(finalChecks[0]);
 
         const prompt = {
           id: crypto.randomUUID(),
           roomCode: code,
           actionTitle: cleanTitle,
-          allowedStats: finalStats,
-          primaryStat: finalStats[0],
-          primaryColor: primaryTheme.color,
+          allowedStats: finalChecks,
+          primaryKey: primaryOpt.key,
+          primaryStat: primaryOpt.statKey,
+          primaryColor: primaryOpt.color,
           ac: parsedAc,
           hideAc: Boolean(hideAc),
           mode: safeMode,
           createdAt: Date.now(),
           targets: selectedTokens.map((token) => {
             const bp = resolveBlueprintForToken({ ...token });
+            const profile = profilesMap[token.id] || {
+              modifiers: { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 },
+              skillBonuses: {},
+            };
             return {
               tokenId: token.id,
               characterId: token.characterId || bp?.id || '',
@@ -447,7 +490,8 @@ export function registerCombatSocket(io, socket) {
               color: token.color || bp?.color || '#F2C679',
               avatar: bp?.avatar || '',
               palette: bp?.palette || [token.color || '#F2C679', '#FFF3D1', '#3B3F58'],
-              modifiers: modifiersMap[token.id] || { STR: 0, DEX: 0, CON: 0, INT: 0, WIS: 0, CHA: 0 },
+              modifiers: profile.modifiers,
+              skillBonuses: profile.skillBonuses,
               rolled: false,
               rollResult: null,
             };
@@ -462,7 +506,7 @@ export function registerCombatSocket(io, socket) {
     }
   );
 
-  // 1D. ผู้เล่นที่ถูกเรียก (หรือ GM ทอยแทน) กดทอยลูกเต๋าในหน้าต่างคำขอ
+  // 1D. ผู้เล่นที่ถูกเรียก (หรือ GM ทอยแทน) กดทอยลูกเต๋าในหน้าต่างคำขอ (รองรับทั้ง Stat และ 18 ทักษะ)
   socket.on(
     DICE_PROMPT_EVENTS.ROLL,
     async ({ roomCode, promptId, tokenId, statKey } = {}) => {
@@ -475,7 +519,6 @@ export function registerCombatSocket(io, socket) {
       const entry = prompt.targets.find((t) => t.tokenId === tokenId);
       if (!entry || entry.rolled) return;
 
-      // อนุญาตเฉพาะเจ้าของตัวละครนั้น หรือ GM (กรณีทอยแทน) เท่านั้น
       const isOwner = Boolean(socket.data.characterId && entry.characterId === socket.data.characterId);
       if (!isOwner && !socket.data.isGM) {
         socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
@@ -485,14 +528,24 @@ export function registerCombatSocket(io, socket) {
       }
 
       try {
-        const chosenStat = String(statKey || '').toUpperCase();
-        const finalStat = prompt.allowedStats.includes(chosenStat)
-          ? chosenStat
+        const chosenKey = normalizeRollOptionKey(statKey);
+        const finalKey = prompt.allowedStats.includes(chosenKey)
+          ? chosenKey
           : prompt.allowedStats[0] || 'D20';
-        const theme = getStatTheme(finalStat);
-        const mod = finalStat === 'D20' ? 0 : Number(entry.modifiers?.[finalStat] ?? 0);
+        const opt = resolveRollOption(finalKey);
+        const parentTheme = getStatTheme(opt.statKey);
 
-        const rolled = rollD20({ mod, mode: prompt.mode, statKey: finalStat });
+        let mod = 0;
+        let proficient = false;
+        if (opt.kind === 'skill') {
+          const sb = entry.skillBonuses?.[opt.key];
+          mod = Number(sb?.mod ?? entry.modifiers?.[opt.statKey] ?? 0);
+          proficient = Boolean(sb?.proficient);
+        } else if (opt.kind === 'stat') {
+          mod = Number(entry.modifiers?.[opt.statKey] ?? 0);
+        }
+
+        const rolled = rollD20({ mod, mode: prompt.mode, statKey: opt.statKey });
         const hasTargetAc = prompt.ac !== null && prompt.ac !== undefined;
         const passed = hasTargetAc
           ? rolled.isNat20 || (!rolled.isNat1 && rolled.total >= prompt.ac)
@@ -500,10 +553,15 @@ export function registerCombatSocket(io, socket) {
 
         const rollResult = {
           rollId: crypto.randomUUID(),
-          statKey: finalStat,
-          statLabelTh: theme.labelTh,
-          statColor: theme.color,
-          statSecondary: theme.secondary,
+          checkKey: opt.key,
+          checkKind: opt.kind,
+          checkLabel: opt.label,
+          checkLabelTh: opt.labelTh,
+          proficient,
+          statKey: opt.statKey,
+          statLabelTh: parentTheme.labelTh,
+          statColor: opt.color,
+          statSecondary: opt.secondary,
           rolls: rolled.rolls,
           chosen: rolled.chosen,
           mod: rolled.mod,
@@ -530,7 +588,12 @@ export function registerCombatSocket(io, socket) {
                 ? '✗ ไม่ผ่าน'
                 : '';
         const acDetail = hasTargetAc && !prompt.hideAc ? ` vs AC ${prompt.ac}` : '';
-        const statTag = finalStat === 'D20' ? 'D20' : `${finalStat} (${theme.labelTh})`;
+        const checkTag =
+          opt.kind === 'skill'
+            ? `${opt.label} (${opt.labelTh} · ${opt.statKey}${proficient ? ' ★ชำนาญ' : ''})`
+            : opt.kind === 'raw'
+              ? 'D20'
+              : `${opt.label} (${opt.labelTh})`;
 
         const combat = await getOrCreateCombat(code);
         appendLogs(
@@ -538,8 +601,8 @@ export function registerCombatSocket(io, socket) {
           createLogEntry({
             type: 'dice',
             actorName: entry.name,
-            actorColor: theme.color,
-            title: `📣 ${entry.name} ทอย ${statTag}: ${prompt.actionTitle}`,
+            actorColor: opt.color,
+            title: `📣 ${entry.name} ทอย ${checkTag}: ${prompt.actionTitle}`,
             detail: `${rolled.breakdown}${acDetail}${outcomeText ? ` → ${outcomeText}` : ''}`,
             total: rolled.total,
             isNat20: rolled.isNat20,
@@ -745,7 +808,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 6. เลื่อนเทิร์นถัดไป + ส่ง COMBAT_VFX ก่อน TOKEN_UPDATE เพื่อกันภาพกระพริบ
+  // 6. เลื่อนเทิร์นถัดไป
   socket.on(SOCKET_EVENTS.COMBAT_NEXT_TURN, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || roomActionLocks.has(code)) return;
@@ -794,7 +857,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 7. ร่ายท่าต่อสู้ 4 หมวด + ส่ง COMBAT_VFX ก่อน TOKEN_UPDATE เพื่อกันมอนกระพริบตาย
+  // 7. ร่ายท่าต่อสู้ 4 หมวด
   socket.on(
     SOCKET_EVENTS.COMBAT_CAST,
     async ({
