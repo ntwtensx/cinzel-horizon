@@ -9,6 +9,7 @@ import { Server } from 'socket.io';
 import { connectDB } from './config/db.js';
 import { setupSockets } from './sockets/index.js';
 import characterRoutes from './routes/characterRoutes.js';
+import healthRoutes from './routes/healthRoutes.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -22,14 +23,8 @@ const allowedOrigin = process.env.CLIENT_URL || true;
 app.use(cors({ origin: allowedOrigin, credentials: true }));
 app.use(express.json());
 
-// Endpoint เช็กสุขภาพเซิร์ฟเวอร์สำหรับ Render และระบบ Keep-Alive
-app.get('/api/health', (_req, res) => {
-  res.json({
-    status: 'ok',
-    project: 'Cinzel Horizon',
-    uptimeSec: Math.floor(process.uptime()),
-  });
-});
+// Endpoint เช็กสุขภาพเซิร์ฟเวอร์ + ค่า RAM จริง (Render & Cron-job Keep-Alive)
+app.use('/api/health', healthRoutes);
 
 // REST API ระบบทะเบียนตัวละคร, การสร้างตัวละคร และรหัส PIN 4 หลัก
 app.use('/api/characters', characterRoutes);

@@ -36,6 +36,11 @@ import TokenNode from './TokenNode.jsx';
 import AmbientBoardLayer from './AmbientBoardLayer.jsx';
 import SkillVfxLayer, { AnimatedGroundZones } from './SkillVfxLayer.jsx';
 
+// คุมความละเอียด Canvas 2D ไม่เกิน 1.5x (เท่ากับฝั่ง PixiJS) ลดภาระจอมือถือ 3x DPR ลงสูงสุด 4 เท่า
+if (typeof window !== 'undefined') {
+  Konva.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
+}
+
 function getTouchDistance(t1, t2) {
   return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
 }
@@ -86,8 +91,9 @@ function PingRipple({ ping }) {
         stroke={ping.color || '#F2C679'}
         strokeWidth={3}
         opacity={0.95}
+        perfectDrawEnabled={false}
       />
-      <Circle radius={4} fill={ping.color || '#F2C679'} />
+      <Circle radius={4} fill={ping.color || '#F2C679'} perfectDrawEnabled={false} />
       <Text
         text={ping.playerName}
         x={-40}
@@ -97,6 +103,10 @@ function PingRipple({ ping }) {
         fontSize={11}
         fontFamily="Noto Sans Thai"
         fill="#F2C679"
+        stroke="#090B12"
+        strokeWidth={2.2}
+        fillAfterStrokeEnabled
+        perfectDrawEnabled={false}
       />
     </Group>
   );
@@ -545,7 +555,7 @@ function VfxFloatText({ x, y, text, color, kind, delayMs = 0 }) {
         strokeWidth={4.5}
         fillAfterStrokeEnabled
         shadowColor={color || '#000000'}
-        shadowBlur={kind === 'crit' ? 18 : 10}
+        shadowBlur={kind === 'crit' ? 16 : 6}
       />
     </Group>
   );
@@ -589,6 +599,7 @@ export default function BattleCanvas({ stageRef }) {
   });
   const [ruler, setRuler] = useState(null);
 
+  const staticBoardLayerRef = useRef(null);
   const baseLayerRef = useRef(null);
   const tokenLayerRef = useRef(null);
   const vfxLayerRef = useRef(null);
@@ -607,7 +618,6 @@ export default function BattleCanvas({ stageRef }) {
   const boardW = cols * tileSize;
   const boardH = rows * tileSize;
 
-  // ใช้ฟังก์ชันกลางจาก useMapStore เพื่อให้ทุกจุดบนหน้าจอหน่วง HP/ความตายตรงกันเป๊ะ
   const displayTokens = useMemo(
     () => applyVfxOverrides(tokens, vfxOverrides),
     [tokens, vfxOverrides]
@@ -648,7 +658,7 @@ export default function BattleCanvas({ stageRef }) {
     });
   }, [stageRef, boardW, boardH]);
 
-  // Impact Juice: หรี่ฉาก + สั่นหน้าจอ + แฟลชวาบ (งดหรี่/สั่นแรงหากทอยพลาด MISS หรือ Nat 1)
+  // Impact Juice: หรี่ฉาก + สั่นหน้าจอพร้อมกันทั้ง 4 เลเยอร์ (PixiVfxOverlay ซิงค์ตามอัตโนมัติ)
   useEffect(() => {
     const latest = vfxList[vfxList.length - 1];
     if (!latest || latest.id === lastProcessedVfxIdRef.current) return;
@@ -666,7 +676,12 @@ export default function BattleCanvas({ stageRef }) {
       !isMissedOrFumble &&
       (latest.targets || []).some((t) => t.kind === 'damage' || t.kind === 'crit');
 
-    const layers = [baseLayerRef.current, tokenLayerRef.current, vfxLayerRef.current].filter(Boolean);
+    const layers = [
+      staticBoardLayerRef.current,
+      baseLayerRef.current,
+      tokenLayerRef.current,
+      vfxLayerRef.current,
+    ].filter(Boolean);
     const dimNode = dimOverlayRef.current;
     const flashNode = flashOverlayRef.current;
 
@@ -1307,8 +1322,17 @@ export default function BattleCanvas({ stageRef }) {
       }}
       style={{ cursor: targetingAbility ? 'crosshair' : 'grab' }}
     >
-      {/* เลเยอร์ 1: พื้นกระดาน, เส้นกริด, บรรยากาศแสงเทียน, พื้นอาณาเขต และกรอบเล็งระยะ/AoE */}
-      <Layer ref={baseLayerRef} listening={false}>
+      {/* เลเยอร์ 1 (นิ่ง 100%): พื้นกระดาน + เส้นกริด แยกออกจากหิ่งห้อย 60fps เพื่อไม่ให้วาดซ้ำทุกเฟรม */}
+      <Layer ref={staticBoardLayerRef} listening={false}>
+        <Rect
+          x={-8}
+          y={-6}
+          width={boardW + 16}
+          height={boardH + 18}
+          fill="rgba(0, 0, 0, 0.38)"
+          cornerRadius={18}
+          perfectDrawEnabled={false}
+        />
         <Rect
           x={0}
           y={0}
@@ -1318,9 +1342,8 @@ export default function BattleCanvas({ stageRef }) {
           cornerRadius={14}
           stroke="rgba(242, 198, 121, 0.35)"
           strokeWidth={2}
-          shadowColor="#000000"
-          shadowBlur={40}
-          shadowOpacity={0.65}
+          perfectDrawEnabled={false}
+          shadowForStrokeEnabled={false}
         />
 
         {gridLines.map((line) => (
@@ -1329,9 +1352,14 @@ export default function BattleCanvas({ stageRef }) {
             points={line.points}
             stroke="rgba(242, 198, 121, 0.09)"
             strokeWidth={1}
+            perfectDrawEnabled={false}
+            shadowForStrokeEnabled={false}
           />
         ))}
+      </Layer>
 
+      {/* เลเยอร์ 2 (พื้นเคลื่อนไหว): แสงเทียนหิ่งห้อย, พื้นอาณาเขตค้าง และกรอบเล็งระยะ/AoE */}
+      <Layer ref={baseLayerRef} listening={false}>
         <AmbientBoardLayer boardW={boardW} boardH={boardH} />
 
         <AnimatedGroundZones zones={displayZones} cols={cols} rows={rows} tileSize={tileSize} />
@@ -1360,6 +1388,7 @@ export default function BattleCanvas({ stageRef }) {
                     stroke={`${targetingVisual.accent}88`}
                     strokeWidth={1.8}
                     dash={[8, 5]}
+                    perfectDrawEnabled={false}
                   />
                 );
               })()}
@@ -1378,6 +1407,7 @@ export default function BattleCanvas({ stageRef }) {
                     fill={isHovered ? `${targetingVisual.accent}52` : `${targetingVisual.accent}22`}
                     stroke={isHovered ? '#FFFBEB' : `${targetingVisual.accent}99`}
                     strokeWidth={isHovered ? 2.2 : 1.2}
+                    perfectDrawEnabled={false}
                   />
                 );
               })}
@@ -1406,9 +1436,7 @@ export default function BattleCanvas({ stageRef }) {
                       fill={`${aoeColor}30`}
                       stroke={aoeColor}
                       strokeWidth={2.5}
-                      shadowColor={aoeColor}
-                      shadowBlur={16}
-                      shadowOpacity={0.75}
+                      perfectDrawEnabled={false}
                     />
                     <Text
                       x={aoeBox.x + 8}
@@ -1452,6 +1480,7 @@ export default function BattleCanvas({ stageRef }) {
                     stroke="#FFD758"
                     strokeWidth={2}
                     dash={[5, 4]}
+                    perfectDrawEnabled={false}
                   />
                 );
               })()}
@@ -1467,8 +1496,7 @@ export default function BattleCanvas({ stageRef }) {
                   stroke={targetingVisual.accent}
                   strokeWidth={2.5}
                   dash={[6, 4]}
-                  shadowColor={targetingVisual.accent}
-                  shadowBlur={16}
+                  perfectDrawEnabled={false}
                 />
               );
             })}
@@ -1485,11 +1513,12 @@ export default function BattleCanvas({ stageRef }) {
             fill={overSpeed ? 'rgba(251, 113, 133, 0.16)' : 'rgba(242, 198, 121, 0.15)'}
             stroke={rulerColor}
             strokeWidth={1.5}
+            perfectDrawEnabled={false}
           />
         )}
       </Layer>
 
-      {/* เลเยอร์ 2: โทเคนทั้งหมดบนกระดาน (ใช้ displayTokens เพื่อหน่วงความตาย/HP ให้ตรงจังหวะปะทะ) */}
+      {/* เลเยอร์ 3: โทเคนทั้งหมดบนกระดาน */}
       <Layer ref={tokenLayerRef}>
         {displayTokens.map((token) => (
           <TokenNode
@@ -1510,7 +1539,7 @@ export default function BattleCanvas({ stageRef }) {
         ))}
       </Layer>
 
-      {/* เลเยอร์ 3: หรี่ฉาก, แฟลชปะทะ, ไม้บรรทัด, วงแหวนเวท & ลำแสง VFX, ลูกเต๋า และดาเมจ */}
+      {/* เลเยอร์ 4: หรี่ฉาก, แฟลชปะทะ, ไม้บรรทัด, Ping, ลูกเต๋า และตัวเลขดาเมจ */}
       <Layer ref={vfxLayerRef} listening={false}>
         <Rect
           ref={dimOverlayRef}
@@ -1520,6 +1549,7 @@ export default function BattleCanvas({ stageRef }) {
           height={boardH + 800}
           fill="#05070E"
           opacity={0}
+          perfectDrawEnabled={false}
         />
 
         <Rect
@@ -1531,6 +1561,7 @@ export default function BattleCanvas({ stageRef }) {
           fill="#FFFBEB"
           opacity={0}
           globalCompositeOperation="lighter"
+          perfectDrawEnabled={false}
         />
 
         {ruler && ruler.distFt > 0 && (
@@ -1541,6 +1572,7 @@ export default function BattleCanvas({ stageRef }) {
               strokeWidth={3}
               dash={[8, 6]}
               lineCap="round"
+              perfectDrawEnabled={false}
             />
             <Label
               x={(ruler.from.x + ruler.to.x) / 2}
@@ -1573,7 +1605,6 @@ export default function BattleCanvas({ stageRef }) {
 
         <SkillVfxLayer vfxList={vfxList} tokens={displayTokens} tileSize={tileSize} />
 
-        {/* เฟส 1: ลูกเต๋าเหนือหัว (ยึดช่องเริ่มต้น vfx.origin) */}
         {vfxList.map((vfx) => {
           const tl = getVfxTimeline(vfx);
           if (!vfx.casterId || !tl.hasRoll) return null;
@@ -1595,7 +1626,6 @@ export default function BattleCanvas({ stageRef }) {
           );
         })}
 
-        {/* เฟส 4: ตัวเลขดาเมจ/ฮีล/MISS (นับชั้นซ้อนแยกตาม tokenId เพื่อไม่ให้ตัวเลข AoE ลอยหลุดจอ) */}
         {vfxList.map((vfx) => {
           const tl = getVfxTimeline(vfx);
           const stackByToken = {};

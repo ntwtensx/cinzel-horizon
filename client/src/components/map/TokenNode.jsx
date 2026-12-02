@@ -195,15 +195,12 @@ function FloatingTurnArrow({ baseY, color }) {
         fill={color || '#FACC15'}
         stroke="#FFFBEB"
         strokeWidth={1.6}
-        shadowColor={color || '#FACC15'}
-        shadowBlur={16}
-        shadowOpacity={0.95}
+        perfectDrawEnabled={false}
       />
     </Group>
   );
 }
 
-// ออร่าสถานะเคลื่อนไหวรอบตัวโทเคน
 function LiveStatusAura({ statusKey, radius, isDead }) {
   const rootRef = useRef(null);
 
@@ -250,6 +247,7 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
             strokeWidth: k === 0 ? 3.2 : 1.8,
             dash: k === 1 ? [5, 5] : undefined,
             globalCompositeOperation: 'lighter',
+            perfectDrawEnabled: false,
           })
         );
       }
@@ -272,6 +270,7 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
           lineCap: 'round',
           opacity: 0,
           globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
         });
         root.add(arc);
         bolts.push(arc);
@@ -286,6 +285,7 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
           dash: [6, 5],
           opacity: 0.85,
           globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
         });
         root.add(lockRing);
       }
@@ -322,22 +322,25 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
         strokeWidth: 2,
         opacity: 0.7,
         globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
       });
       const note1 = new Konva.Text({
         text: '♪',
         fontSize: 13,
         fontStyle: 'bold',
         fill: '#ECC35A',
-        shadowColor: '#ECC35A',
-        shadowBlur: 8,
+        stroke: '#090B12',
+        strokeWidth: 2,
+        fillAfterStrokeEnabled: true,
       });
       const note2 = new Konva.Text({
         text: '♫',
         fontSize: 12,
         fontStyle: 'bold',
         fill: '#F4DDA7',
-        shadowColor: '#7C3B4F',
-        shadowBlur: 8,
+        stroke: '#090B12',
+        strokeWidth: 2,
+        fillAfterStrokeEnabled: true,
       });
       root.add(wave, note1, note2);
 
@@ -395,6 +398,7 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
         strokeWidth: 2.2,
         opacity: 0.65,
         globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
       });
       root.add(glowRing);
       updaters.push((t) => {
@@ -411,6 +415,7 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
           outerRadius: 4.8,
           fill: i % 2 === 0 ? '#FACC15' : '#C084FC',
           globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
         });
         root.add(st);
         stars.push({ node: st, phase: (i / 3) * Math.PI * 2 });
@@ -810,9 +815,8 @@ export default function TokenNode({
             align="center"
             fontSize={12}
             fill="#F5EFE6"
-            shadowColor="#000000"
-            shadowBlur={5}
             listening={false}
+            perfectDrawEnabled={false}
           />
         )}
 
@@ -826,9 +830,11 @@ export default function TokenNode({
           fontStyle="bold"
           fontFamily="Noto Sans Thai"
           fill={isDead ? '#FDA4AF' : '#F5EFE6'}
-          shadowColor="#000000"
-          shadowBlur={5}
+          stroke="#090B12"
+          strokeWidth={2.8}
+          fillAfterStrokeEnabled
           listening={false}
+          perfectDrawEnabled={false}
         />
 
         <Rect
@@ -841,6 +847,7 @@ export default function TokenNode({
           stroke="rgba(255, 255, 255, 0.16)"
           strokeWidth={0.8}
           listening={false}
+          perfectDrawEnabled={false}
         />
         <Rect
           x={-24}
@@ -850,18 +857,17 @@ export default function TokenNode({
           cornerRadius={3}
           fill={hpColor}
           listening={false}
+          perfectDrawEnabled={false}
         />
 
         {(isActiveTurn || isSelected) && !isDead && (
           <Circle
             radius={outerRadius + 4}
             stroke={isSelected ? '#F2C679' : accentColor}
-            strokeWidth={isSelected ? 2.2 : 1.8}
+            strokeWidth={isSelected ? 2.4 : 2.0}
             dash={isSelected ? [6, 4] : undefined}
-            shadowColor={isSelected ? '#F2C679' : accentColor}
-            shadowBlur={16}
-            shadowOpacity={0.9}
             listening={false}
+            perfectDrawEnabled={false}
           />
         )}
 
@@ -871,9 +877,8 @@ export default function TokenNode({
             stroke="#FACC15"
             strokeWidth={2}
             dash={[4, 3]}
-            shadowColor="#FACC15"
-            shadowBlur={10}
             listening={false}
+            perfectDrawEnabled={false}
           />
         )}
 
@@ -882,19 +887,24 @@ export default function TokenNode({
             radius={outerRadius + 1.5}
             stroke="#6EE7B7"
             strokeWidth={2}
-            shadowColor="#6EE7B7"
-            shadowBlur={12}
             listening={false}
+            perfectDrawEnabled={false}
           />
         )}
+
+        {/* วงเงาฐานแบบ Flat Alpha แทน shadowBlur เพื่อลดภาระ CPU บนเลเยอร์โทเคน */}
+        <Circle
+          y={4}
+          radius={outerRadius + 2}
+          fill="rgba(0, 0, 0, 0.42)"
+          listening={false}
+          perfectDrawEnabled={false}
+        />
 
         <Circle
           radius={outerRadius}
           fill="#10131E"
-          shadowColor="#000000"
-          shadowBlur={14}
-          shadowOpacity={0.7}
-          shadowOffsetY={4}
+          perfectDrawEnabled={false}
         />
 
         <Group
@@ -971,13 +981,14 @@ export default function TokenNode({
           fontSize={11}
           fontFamily="Noto Sans Thai"
           fill={isDead ? '#94A3B8' : '#F5EFE6'}
-          shadowColor="#000000"
-          shadowBlur={5}
+          stroke="#090B12"
+          strokeWidth={2.8}
+          fillAfterStrokeEnabled
           listening={false}
+          perfectDrawEnabled={false}
         />
       </Group>
 
-      {/* เลเยอร์เอฟเฟกต์ Defeat Dissolve แยกนอกความโปร่งใสเพื่อให้ควันและประกายสว่างเต็มที่ */}
       <Group ref={defeatFxRef} listening={false} />
     </Group>
   );
