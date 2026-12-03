@@ -30,8 +30,17 @@ export const ABILITY_SHORT_SUMMARIES = {
   wrath_of_lightning: 'เรียกฟ้าผ่าสวนกลับศัตรูระยะ 4 ft (ระเบิดประจุนำไฟฟ้าเพิ่มดาเมจและสตั๊น)',
   cataclysmic_horizon: 'เรียกพายุสายฟ้า 5×5 ค้างบนกระดาน 2 เทิร์น ผ่าดาเมจและติดนำไฟฟ้าต่อเนื่อง',
 
+  // เอลิเซีย (Elysia Almastella)
+  starfall_bolts: 'เรียกกระสุนดาวตกโปรยถล่มพื้นที่ 3×3 ระยะ 5 ft ทำดาเมจ 1D8+INT และเก็บเกจ Burst',
+  celestial_aegis_dome: 'กางโดมโล่ดารา 5×5 รอบตัว ทอย 1D20+INT เป็นค่า AC โดม กันดาเมจให้ทุกคนจนกว่าจะแตก',
+  supernova_detonation: 'จุดระเบิดดาราอัดแน่นพื้นที่ 5×5 ระยะ 6 ft ทำดาเมจ 2D8 แก่ศัตรูทุกตัวในวง',
+  starlight_mend: 'ใช้ Reaction โปรยละอองดาวเยียวยาเป้าหมายเดี่ยวระยะ 5 ft ทันที 1D4 HP',
+  astral_stasis: 'ใช้ Reaction หยุดการกระทำของศัตรูในระยะ 6 ft ทันที เป้าหมายหยุดนิ่งและข้ามเทิร์น',
+  astral_dragons_breath: 'ปลดปล่อยลำแสงมังกรดารากว้าง 3 ช่องยาวสุดขอบแมพ ทำดาเมจ 2D12+INT (ต้าน CON ลดครึ่ง)',
+
   // มอนสเตอร์
   monster_strike: 'กรงเล็บจู่โจมเป้าหมายเดี่ยวในระยะ 2 ft',
+  monster_blast: 'กางตราผนึกอสูรยิงพลังทมิฬใส่เป้าหมายเดี่ยวระยะ 5 ft',
 };
 
 // คู่มือกติกาการต่อสู้สำหรับปุ่ม "? กติกา"
@@ -52,7 +61,7 @@ export const COMBAT_GLOSSARY = [
     color: '#FB923C',
     summary: 'แทรกจังหวะใช้ได้แม้นอกเทิร์นตัวเอง ได้ 1 ครั้งต่อรอบ (รีเซ็ตเมื่อวนมาถึงเทิร์นหน้า)',
     details:
-      'ออกแบบมาเพื่อโต้ตอบจังหวะสำคัญ เช่น กางโล่รับดาเมจ, หลบถอย, วาร์ปหนี หรือยิงฟ้าผ่าสวนกลับตอนมอนสเตอร์เริ่มเทิร์น/สั่งโจมตี ควรเก็บไว้ใช้ยามจำเป็นเพราะหักพลังงานและมีเพียง 1 ครั้งต่อรอบ',
+      'ออกแบบมาเพื่อโต้ตอบจังหวะสำคัญ เช่น กางโล่รับดาเมจ, หลบถอย, วาร์ปหนี, หยุดเทิร์นศัตรู หรือฮีลเพื่อนฉับพลันตอนมอนสเตอร์เริ่มเทิร์น/สั่งโจมตี ควรเก็บไว้ใช้ยามจำเป็นเพราะหักพลังงานและมีเพียง 1 ครั้งต่อรอบ',
   },
   {
     id: 'movement',
@@ -70,7 +79,7 @@ export const COMBAT_GLOSSARY = [
     color: '#38BDF8',
     summary: 'ทรัพยากรสำหรับร่ายสกิลระดับ Ⅰ–Ⅲ และท่า Reaction บางท่า',
     details:
-      'แสดงเป็นช่องบาร์ตามพลังงานสูงสุดของตัวละคร ท่า Basic (ระดับ 0) ใช้ฟรีไม่เสียพลังงาน และพลังงานจะฟื้นฟูเต็มเมื่อ GM กดตั้งแคมป์พักผ่อน (Short / Long Rest)',
+      'แสดงเป็นช่องบาร์ตามพลังงานสูงสุดของตัวละคร ท่า Basic ใช้ฟรีไม่เสียพลังงาน ฟื้นฟู +1 ช่องเมื่อวนมาถึงเทิร์นตัวเอง และฟื้นฟูเต็มเมื่อ GM กดตั้งแคมป์พักผ่อน (Short / Long Rest)',
   },
   {
     id: 'burst',
@@ -93,11 +102,11 @@ export const COMBAT_GLOSSARY = [
   {
     id: 'escape',
     iconKey: 'control',
-    title: 'การทอยสลัดสถานะ & พื้นอาณาเขต',
+    title: 'การทอยสลัดสถานะ, โดมโล่ & พื้นอาณาเขต',
     color: '#F4DDA7',
-    summary: 'เมื่อโดนรากไม้ตรึงหรือโซ่สายฟ้า สามารถใช้ 1 Action ทอย D20+Stat เพื่อสลัดหลุด',
+    summary: 'สลัดสถานะตรึงด้วย 1 Action · พื้นอาณาเขตและโดมโล่ส่งผลอัตโนมัติบนกระดาน',
     details:
-      'พื้นอาณาเขตจากท่า Burst (เช่น มหาพฤกษาพิพากษา หรือ พายุอัสนี) จะค้างบนกระดานตามจำนวนเทิร์น และส่งผลฮีล/ทำดาเมจ/ตรึงขาอัตโนมัติเมื่อผู้เข้าศึกเริ่มเทิร์นในวง',
+      'พื้นอาณาเขตจากท่า Burst (เช่น มหาพฤกษาพิพากษา หรือ พายุอัสนี) จะค้างบนกระดานตามจำนวนเทิร์น ส่วนโดมโล่กาลพิทักษ์ (Aegis Dome) จะปกป้องทุกคนข้างในจนกว่าศัตรูจะตีทะลุค่า AC โดมแตก (และรับดาเมจครั้งนั้นแทน 100%)',
   },
 ];
 
@@ -120,8 +129,12 @@ export function getAbilityRoleMeta(ability) {
   if (cat === 'burst') {
     return { key: 'burst', label: 'ท่าไม้ตาย Burst', color: ability?.vfxColor || '#FACC15' };
   }
-  if (eff === 'shield') {
-    return { key: 'shield', label: 'เกราะป้องกัน', color: '#6EE7B7' };
+  if (eff === 'shield' || eff === 'aegis_dome') {
+    return {
+      key: 'shield',
+      label: eff === 'aegis_dome' ? 'โดมพิทักษ์ (AC)' : 'เกราะป้องกัน',
+      color: ability?.vfxColor || '#6EE7B7',
+    };
   }
   if (eff === 'heal' || eff === 'heal_and_push') {
     return { key: 'heal', label: 'ฟื้นฟูพลังชีวิต', color: '#34D399' };
@@ -139,7 +152,7 @@ export function getAbilityRoleMeta(ability) {
     return { key: 'buff', label: 'บัฟเสริมพลัง', color: '#ECC35A' };
   }
   if (eff === 'debuff' || (!eff && ability?.statusApplied)) {
-    return { key: 'control', label: 'ควบคุม / ดีบัฟ', color: '#C084FC' };
+    return { key: 'control', label: 'ควบคุม / ดีบัฟ', color: ability?.vfxColor || '#C084FC' };
   }
   if (ability?.flags?.movement === 'dash_to_target') {
     return { key: 'attack', label: 'พุ่งโจมตี', color: ability?.vfxColor || '#38BDF8' };
@@ -234,6 +247,9 @@ export function formatAbilityRange(ability) {
   if (shape === 'self_aura') {
     return `ออร่ารอบตัว ${dim}×${dim} (รัศมี ${radiusFt} ft)`;
   }
+  if (shape === 'line') {
+    return `แนวเส้นตรงกว้าง ${spec.widthFt ?? 3} ช่อง × สุดขอบแมพ`;
+  }
   if (shape === 'circle') {
     return `ระยะร่าย ${rangeFt} ft · พื้นที่ ${dim}×${dim} (รัศมี ${radiusFt} ft)`;
   }
@@ -247,6 +263,11 @@ export function formatAbilityRoll(ability) {
   const roll = ability?.roll || {};
   const flags = ability?.flags || {};
   const parts = [];
+
+  if (roll.effectType === 'aegis_dome') {
+    parts.push(`ทอย 1D20 + ${roll.casterStat || 'INT'} เป็นค่า AC ของโดมโล่`);
+    return parts.join(' · ');
+  }
 
   if (flags.autoSuccess || flags.autoHit) {
     parts.push('ทำงานทันที (Auto)');
@@ -299,6 +320,11 @@ export function getAbilitySpecialNotes(ability) {
     notes.push(`ระเบิดนำไฟฟ้า: ดาเมจเพิ่ม +${String(flags.detonateBonusDice || '1d6').toUpperCase()}${flags.stunOnConductive ? ' & สตั๊น 1 เทิร์น' : ''}`);
   }
   if (flags.charges === 1 && flags.breakOnHit) notes.push('โล่รับดาเมจได้ 1 ครั้งแล้วแตก');
+  if (flags.maxOneDome) notes.push('กางได้สูงสุด 1 โดม (อยู่ตลอดจนกว่าจะถูกตีทะลุ AC แตก)');
+  if (ability?.roll?.effectType === 'aegis_dome') {
+    notes.push('เมื่อถูกตีทะลุ AC โดมจะแตกแทน (คนข้างใน 0 ดาเมจ)');
+  }
+  if (flags.cancelTurn) notes.push('เป้าหมายหยุดนิ่งทำอะไรไม่ได้และถูกตัดจบเทิร์นทันที');
   if (ability?.duration?.type === 'ground_zone') {
     notes.push(`วางพื้นอาณาเขตค้างบนกระดาน ${ability.duration.value} เทิร์น`);
   }

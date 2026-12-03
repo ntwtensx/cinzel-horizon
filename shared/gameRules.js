@@ -107,6 +107,70 @@ export function getTokenDistanceFt(tokenA, tokenB) {
   return Number.isFinite(best) ? best : 0;
 }
 
+// คำนวณช่องตารางทั้งหมดของลำแสงแนวเส้นตรงกว้าง widthTiles ช่อง พุ่งจากจุดเริ่มต้นจนสุดขอบแมพ
+export function getLineBeamTiles(
+  originCol,
+  originRow,
+  targetCol,
+  targetRow,
+  widthTiles = 3,
+  cols = BOARD_CONFIG.DEFAULT_COLS,
+  rows = BOARD_CONFIG.DEFAULT_ROWS
+) {
+  const oC = Math.max(0, Math.min(cols - 1, Math.round(Number(originCol) || 0)));
+  const oR = Math.max(0, Math.min(rows - 1, Math.round(Number(originRow) || 0)));
+  const tC = Math.round(Number(targetCol ?? oC + 1));
+  const tR = Math.round(Number(targetRow ?? oR));
+
+  let dx = tC - oC;
+  let dy = tR - oR;
+  if (dx === 0 && dy === 0) {
+    dx = 1;
+    dy = 0;
+  }
+
+  const len = Math.hypot(dx, dy) || 1;
+  const ux = dx / len;
+  const uy = dy / len;
+
+  // หาจุดตัดขอบกระดานที่ปลายลำแสง
+  let tMax = Infinity;
+  if (ux > 1e-6) tMax = Math.min(tMax, (cols - 1 - oC) / ux);
+  else if (ux < -1e-6) tMax = Math.min(tMax, (0 - oC) / ux);
+  if (uy > 1e-6) tMax = Math.min(tMax, (rows - 1 - oR) / uy);
+  else if (uy < -1e-6) tMax = Math.min(tMax, (0 - oR) / uy);
+  if (!Number.isFinite(tMax) || tMax < 0) tMax = Math.max(cols, rows);
+
+  const endCol = Math.max(0, Math.min(cols - 1, Math.round(oC + ux * tMax)));
+  const endRow = Math.max(0, Math.min(rows - 1, Math.round(oR + uy * tMax)));
+
+  // ครึ่งความกว้าง: widthTiles=3 -> 1.25 ช่อง (ให้แนวตรงกว้างเป๊ะ 3 ช่อง และแนวทแยงกว้างสมดุล ~3 ช่อง)
+  const halfWidth = Math.max(0.5, Number(widthTiles || 3) / 2 - 0.25);
+  const tiles = [];
+
+  for (let c = 0; c < cols; c++) {
+    for (let r = 0; r < rows; r++) {
+      if (c === oC && r === oR) continue;
+      const vx = c - oC;
+      const vy = r - oR;
+      const proj = vx * ux + vy * uy;
+      if (proj < 0.5) continue;
+      const perp = Math.abs(vx * -uy + vy * ux);
+      if (perp <= halfWidth) {
+        tiles.push({ col: c, row: r });
+      }
+    }
+  }
+
+  return {
+    tiles,
+    origin: { col: oC, row: oR },
+    end: { col: endCol, row: endRow },
+    dirX: ux,
+    dirY: uy,
+  };
+}
+
 export function isWithinRadiusFt(originCol, originRow, targetCol, targetRow, radiusFt) {
   return getGridDistanceFt(originCol, originRow, targetCol, targetRow) <= radiusFt;
 }

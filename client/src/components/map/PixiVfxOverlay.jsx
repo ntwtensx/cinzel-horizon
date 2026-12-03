@@ -24,6 +24,7 @@ import { PIXI_ELRANDO_HANDLERS } from './pixi/pixiElrandoVfx.js';
 import { PIXI_NADIA_HANDLERS } from './pixi/pixiNadiaVfx.js';
 import { PIXI_DEMIAN_HANDLERS } from './pixi/pixiDemianVfx.js';
 import { PIXI_MAPLE_HANDLERS } from './pixi/pixiMapleVfx.js';
+import { PIXI_ELYSIA_HANDLERS } from './pixi/pixiElysiaVfx.js';
 import { PIXI_MONSTER_HANDLERS, runPixiFallbackVfx } from './pixi/pixiMonsterVfx.js';
 
 const PIXI_VFX_REGISTRY = {
@@ -31,13 +32,19 @@ const PIXI_VFX_REGISTRY = {
   ...PIXI_NADIA_HANDLERS,
   ...PIXI_DEMIAN_HANDLERS,
   ...PIXI_MAPLE_HANDLERS,
+  ...PIXI_ELYSIA_HANDLERS,
   ...PIXI_MONSTER_HANDLERS,
 };
+
+const ELYSIA_STYLES = new Set(Object.keys(PIXI_ELYSIA_HANDLERS));
 
 // จับคู่พาเลตต์สีวงแหวนชาร์จตามตัวละครและสกิล
 function resolveChargePalette(variant, style, baseColor, isCrit, isFumble) {
   if (isFumble) {
     return { primary: '#94A3B8', secondary: '#EF4444', tertiary: '#64748B' };
+  }
+  if (ELYSIA_STYLES.has(style)) {
+    return { primary: '#3BAD82', secondary: '#EAB37B', tertiary: '#A7F3D0' };
   }
   if (style === 'wrath_of_the_ancient_tree') {
     return { primary: '#C084FC', secondary: '#F4DDA7', tertiary: '#E879F9' };
@@ -159,7 +166,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
   mainGroup.visible = launchDelay === 0;
   wrapper.addChild(castGroup, mainGroup);
 
-  // ==================== เฟส 3: วงแหวนเวทเฉพาะตัว 4 ฮีโร่ / ตราอสูร / Predatory Telegraph ไร้กงล้อ ====================
+  // ==================== เฟส 3: วงแหวนเวทเฉพาะตัว / ตราอสูร / Predatory Telegraph ====================
   let castSigil = null;
   let focusRingG = null;
   let releaseWave = null;
@@ -182,7 +189,6 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
     });
     castGroup.addChild(castSigil.container);
 
-    // มอนสเตอร์โหมดตีประชิด (monster_strike) ไม่มีวงแหวน/เสาแสง/ลูกแก้วชาร์จ — ใช้แค่ Predatory Telegraph
     if (!isMeleePredator) {
       focusRingG = new Graphics();
       focusRingG.position.set(fxOrigin.x, fxOrigin.y);
@@ -196,7 +202,6 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
       releaseWave.blendMode = 'add';
       castGroup.addChild(releaseWave);
 
-      // เดเมียน: คลื่นเสียงซ้อน 2 ระลอกตอนปล่อยพลัง
       if (sigilVariant === 'demian' && !isFumble) {
         releaseWave2 = new Sprite(getShockwaveTexture(pal.primary));
         releaseWave2.anchor.set(0.5);
@@ -206,7 +211,6 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
         castGroup.addChild(releaseWave2);
       }
 
-      // เมเปิ้ล: วงคมมีดเสี้ยวหมุนเฉือนออกตอนปล่อยพลัง
       if (sigilVariant === 'maple' && !isFumble) {
         releaseBlade = new Sprite(getCrescentTexture(pal.primary, '#FFFFFF', 210));
         releaseBlade.anchor.set(0.5);
@@ -285,7 +289,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
     }
   }
 
-  // ==================== เฟส 4: เอฟเฟกต์หลักทุกตัวละครบน GPU (หรือเวทแตกเมื่อ Nat 1) ====================
+  // ==================== เฟส 4: เอฟเฟกต์หลักทุกตัวละครบน GPU ====================
   const fx = createPixiVfxBuilder(mainGroup);
   if (isFumble) {
     runPixiFumbleFizzle(fx, { fxOrigin });
@@ -293,7 +297,6 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
     const handler = PIXI_VFX_REGISTRY[style] || runPixiFallbackVfx;
     handler(fx, { fxOrigin, fxDest, fxCenter, hitPoints, areaR, ts: tileSize, color, data: vfx });
 
-    // นาเดีย: โปรยกลีบดอกไม้ออกตอนปลดปล่อยพลัง
     if (sigilVariant === 'nadia') {
       fx.spawnParticles(fxOrigin.x, fxOrigin.y, 12, [pal.primary, pal.secondary, pal.tertiary], {
         kind: 'petal',
@@ -327,7 +330,6 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
       const t = elapsedMs;
       const dtSec = Math.min(0.05, dtMs / 1000);
 
-      // อัปเดตเฟส 3: วงแหวนชาร์จพลัง / Predatory Telegraph
       if (launchDelay > castStart && castSigil) {
         const castEnd = launchDelay + (isMeleePredator ? 160 : 380);
         if (t >= castStart && t <= castEnd) {
@@ -340,7 +342,6 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
           const relP = isReleasing ? Math.min(1, (t - launchDelay) / relSpan) : 0;
 
           if (isMeleePredator) {
-            // โหมดตีประชิดไร้กงล้อ: อัปเดตเฉพาะควันเกร็งตัวและแสงแวบตานักล่า
             castSigil.container.position.set(
               fxOrigin.x + (isFumble && chargeP > 0.55 ? Math.sin(ct * 0.12) * 4 : 0),
               fxOrigin.y
@@ -481,7 +482,6 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
         }
       }
 
-      // อัปเดตเฟส 4: เอฟเฟกต์หลัก
       const mt = t - launchDelay;
       if (mt < 0) return false;
       mainGroup.visible = true;
@@ -620,7 +620,6 @@ export default function PixiVfxOverlay({ stageRef }) {
     };
   }, [stageRef]);
 
-  // รับทุกสกิลจาก vfxList เข้าเรนเดอร์บน PixiJS WebGL
   useEffect(() => {
     const world = worldRef.current;
     if (!world) return;

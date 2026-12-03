@@ -41,7 +41,6 @@ const tokenSchema = new mongoose.Schema(
     hideName: { type: Boolean, default: false },
     hiddenName: { type: String, default: '???' },
     dialogueScript: { type: String, default: '' },
-    // ข้อความกล่องความคิด / บริบทลอยบนหัวโทเคน (ผู้เล่นหรือ GM ตั้งค่าได้)
     thoughtText: { type: String, default: '' },
     thoughtType: {
       type: String,
@@ -75,6 +74,7 @@ const groundZoneSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
     abilityId: { type: String, default: '' },
+    zoneType: { type: String, default: 'domain' }, // 'domain' | 'aegis_dome'
     name: { type: String, required: true },
     icon: { type: String, default: '✦' },
     color: { type: String, default: '#34D399' },
@@ -84,6 +84,8 @@ const groundZoneSchema = new mongoose.Schema(
     casterTokenId: { type: String, default: '' },
     casterRole: { type: String, default: 'hero' },
     remainingTurns: { type: Number, default: 2 },
+    persistent: { type: Boolean, default: false },
+    domeAc: { type: Number, default: 0 },
     ensnareEnemies: { type: Boolean, default: false },
     healAlliesDice: { type: String, default: '' },
     damageEnemiesDice: { type: String, default: '' },

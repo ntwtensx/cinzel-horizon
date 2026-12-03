@@ -3,6 +3,7 @@ export const BURST_STYLES = new Set([
   'wrath_of_the_ancient_tree',
   'phantom_eclipse',
   'cataclysmic_horizon',
+  'astral_dragons_breath',
 ]);
 
 export const HEAVY_STYLES = new Set([
@@ -12,6 +13,9 @@ export const HEAVY_STYLES = new Set([
   'vanish_strike',
   'natures_wrath',
   'blossom_of_benevolence',
+  'supernova_detonation',
+  'celestial_aegis_dome',
+  'astral_stasis',
   'monster_strike',
   'monster_blast',
 ]);
@@ -20,6 +24,7 @@ const FAST_CHARGE_STYLES = new Set([
   'blink_step',
   'shadow_evasion',
   'razor_dash',
+  'starlight_mend',
 ]);
 
 export function resolveRollOutcome(vfx) {
@@ -36,63 +41,77 @@ export function resolveRollOutcome(vfx) {
   return null;
 }
 
-// จังหวะปะทะเป้าหมาย (นับจากวินาทีเริ่มปล่อยสกิล launchMs) ให้ตรงกับอนิเมชั่น ReBurst ทุกมิลลิวินาที
+// จังหวะปะทะเป้าหมาย (นับจากวินาทีเริ่มปล่อยสกิล launchMs)
 function getImpactOffsetMs(style, outcome) {
   if (outcome === 'fumble') return 80;
 
   switch (style) {
     // --- ท่าไม้ตาย Burst 3 องก์ ---
     case 'phantom_eclipse':
-      return 1560; // องก์ 1 ล้อมเงา -> องก์ 2 วาร์ปเฉือน 6 ที -> หยุด 150ms -> องก์ 3 จันทร์เสี้ยวคริมสันผ่ากลางวง
+      return 1560;
     case 'cataclysmic_horizon':
-      return 1360; // องก์ 1 Astrolabe 6 เสา -> องก์ 2 ผ่าไล่ 6 มุม -> องก์ 3 เสาอัสนีบาตยักษ์ทะลวงใจกลาง
+      return 1360;
     case 'grand_finale':
-      return 1260; // องก์ 1 สปอตไลต์ส่ายบรรจบ -> องก์ 2 Equalizer 3 จังหวะ -> องก์ 3 ระเบิดม่านแสงทองผลักศัตรู
+      return 1260;
     case 'wrath_of_the_ancient_tree':
-      return 1200; // องก์ 1 เถาวัลย์ 10 สายเลื้อย -> องก์ 2 มหาพฤกษาม่วงพุ่งแตกช่อ -> องก์ 3 คลื่นพฤกษา 3 ชั้นกวาดพื้น
+      return 1200;
+    case 'astral_dragons_breath':
+      return 1320; // องก์ 1 วงแหวนดาราใต้เท้า -> องก์ 2 ก่อพลังประกายดาว -> องก์ 3 ลำแสงมังกรดารา 3×ขอบแมพ
+
+    // --- เอลิเซีย (Elysia) ---
+    case 'starfall_bolts':
+      return 520;
+    case 'celestial_aegis_dome':
+      return 480;
+    case 'supernova_detonation':
+      return 640;
+    case 'starlight_mend':
+      return 340;
+    case 'astral_stasis':
+      return 420;
 
     // --- เอลรันโด (Elrando) ---
     case 'luminous_bolt':
-      return 980; // 0-460ms บอลสายฟ้า 3 ลูกวนรอบตัว -> ยิงแหลมคมทีละนัด ปะทะครบตรงนัดที่ 3
+      return 980;
     case 'lightning_shackles':
-      return 680; // 0-360ms ปั้นบอลกรงสายฟ้าครึ่งโทเคน -> 360-680ms ปาตรงชนเป้าและล็อกกรง
+      return 680;
     case 'forked_lightning':
-      return 580; // 0-300ms ก่อรูปหอกง่าม 3 แฉก -> 300-560ms ปาเสียบเป้าแรกแล้วแตกชิ่ง
+      return 580;
     case 'wrath_of_lightning':
-      return 280; // 0-260ms วงล็อกเป้า + ฟ้าแลบเตือน -> 260ms เสาฟ้าผ่า 3 สีฟาดลงเต็มแรง
+      return 280;
 
     // --- เมเปิ้ล (Maple) ---
     case 'vanish_strike':
-      return 800; // สลายเงา -> ล็อกเป้า -> ร่างเงาพุ่งตัดหลัง -> หยุดเก็บดาบ 120ms -> ระเบิดรอยฟันกากบาท 3 เส้น
+      return 800;
     case 'razor_dash':
-      return 450; // พุ่งทิ้งเงา 3 ร่าง -> ตวัด Iaijutsu คู่
+      return 450;
     case 'blink_step':
-      return 360; // ฉีกรอยแยกต้นทาง -> วาร์ปเปิดรอยแยกปลายทาง
+      return 360;
     case 'shadow_evasion':
-      return 260; // กระจกหกเหลี่ยมร้าวรับแรง -> แตกละเอียดเป็นเศษเงินตอนถอยหลบ
+      return 260;
 
     // --- เดเมียน (Demian) ---
     case 'vicious_chord':
-      return 620; // ดีดเงาพิณ 5 เส้น -> คลื่นเสียงโค้ง 3 ชั้นไร้เส้นตรงผ่าไปพร้อมหางริบบิ้น
+      return 620;
     case 'epic_tale_of_resilience':
-      return 540; // หน้าต่างกระจกสี 12 ช่องสว่างไล่ตามเข็มจนครบวงแล้วล็อกเกราะ
+      return 540;
     case 'ballad_of_valor':
-      return 520; // คลื่นแตรศึก + มงกุฎทองลอยลงสวมเหนือหัวเพื่อน
+      return 520;
     case 'melody_of_mesmerism':
-      return 450; // ก้นหอยสะกดจิตหมุนเนิบๆ พร้อมคลื่นลวงตา
+      return 450;
     case 'symphony_of_healing':
-      return 420; // ริบบิ้นกุญแจซอลกวาดวง -> เสาแสงมรกตลอยขึ้นบนตัวเพื่อน
+      return 420;
 
     // --- นาเดีย (Nadia) ---
     case 'thorn_whip':
-      return 580; // ฟาดคล้อง -> รัดตึง -> กระชากกลับแรงๆ
+      return 580;
     case 'vine_ensnarement':
-      return 520; // เถาวัลย์หนาม 8 สายเลื้อยแผ่ไล่ลำดับ -> กระชากรัดข้อเท้า
+      return 520;
     case 'natures_wrath':
-      return 480; // กลีบดอกรวบเป็นปากกระบอกบุปผา -> ลำแสง 4 ชั้นทะลวงเป้า
+      return 480;
     case 'sylvan_shield':
     case 'blossom_of_benevolence':
-      return 420; // สานโดมตาข่ายเถาวัลย์ / บุปผาบานพร้อมผีเสื้อ 6 ตัว
+      return 420;
 
     // --- มอนสเตอร์ 2 โหมด ---
     case 'monster_blast':
@@ -116,7 +135,6 @@ export function getVfxTimeline(vfx) {
   const outcome = resolveRollOutcome(vfx);
   const isFumble = outcome === 'fumble';
 
-  // เฟส 1: อนิเมชั่นทอยลูกเต๋า + หน่วงเวลาอ่านป้ายผล
   const diceStartMs = 0;
   const diceSpinMs = 560;
   const diceLockMs = hasRoll ? diceSpinMs : 0;
@@ -144,13 +162,11 @@ export function getVfxTimeline(vfx) {
     };
   }
 
-  // เฟส 2: คัตอินท่าไม้ตาย Burst 100% (ข้ามคัตอินหากออก Nat 1 เวทแตก)
   const showCutIn = isBurst && !isFumble;
   const cutInStartMs = showCutIn ? afterDiceMs : 0;
   const cutInDurationMs = showCutIn ? 950 : 0;
   const cutInExitClearMs = showCutIn ? cutInStartMs + cutInDurationMs + 140 : afterDiceMs;
 
-  // เฟส 3: สร้างวงแหวนเวทเฉพาะตัว (หรือจังหวะง้างล่าไร้กงล้อสำหรับ monster_strike)
   const castStartMs = cutInExitClearMs;
   const castDurationMs = isFumble
     ? 460
@@ -162,7 +178,6 @@ export function getVfxTimeline(vfx) {
           ? 520
           : 720;
 
-  // เฟส 4: ปล่อยลำแสง/สกิล -> ปะทะ -> ตัวเลขดาเมจ/MISS -> เก็บกวาด
   const launchMs = castStartMs + castDurationMs;
   const impactMs = launchMs + getImpactOffsetMs(style, outcome);
   const floatTextMs = impactMs + 90;

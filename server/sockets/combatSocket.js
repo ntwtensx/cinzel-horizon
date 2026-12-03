@@ -97,7 +97,9 @@ function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, t
       }
 
       const trig = ab.flags?.trigger || 'ANYTIME';
-      if (trigger === 'ON_ENEMY_TURN' && trig === 'ON_MELEE_TARGETED') continue;
+      if (trigger === 'ON_ENEMY_TURN' && (trig === 'ON_MELEE_TARGETED' || trig === 'ON_ALLY_TARGETED')) {
+        continue;
+      }
       if (
         trigger === 'ON_ENEMY_ATTACK' &&
         trig === 'ON_MELEE_TARGETED' &&
@@ -110,7 +112,8 @@ function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, t
       const shape = ab.targeting?.shape || 'single';
       const rangeFt = ab.targeting?.rangeFt ?? 0;
       if (shape === 'single' && rangeFt > 0) {
-        const dist = getTokenDistanceFt(token, actorToken);
+        const refToken = ab.targeting?.affects === 'allies' ? (targetToken || token) : actorToken;
+        const dist = getTokenDistanceFt(token, refToken);
         if (dist > rangeFt) continue;
       }
 
@@ -119,6 +122,7 @@ function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, t
         nameTh: ab.nameTh,
         tier: ab.tier,
         shape,
+        affects: ab.targeting?.affects || 'enemies',
         vfxColor: ab.vfxColor || bp.color,
         cost,
         desc: ab.desc,
@@ -659,7 +663,6 @@ export function registerCombatSocket(io, socket) {
       const rows = Number(map.rows || BOARD_CONFIG.DEFAULT_ROWS);
       const occupied = new Set();
 
-      // Auto-Snap โทเคนทั้งหมดจากการวางอิสระกลับเข้าช่องตารางที่ใกล้ที่สุดโดยไม่ซ้อนกัน
       for (const token of map.tokens) {
         const span = getTokenSpan(token);
         const prefCol = Math.round(Number(token.col) || 0);
@@ -1025,6 +1028,15 @@ export function registerCombatSocket(io, socket) {
             casterEntry.reactionUsed = true;
           } else {
             casterEntry.actionUsed = true;
+          }
+        }
+
+        // กรณีท่าขัดจังหวะหยุดเทิร์น (เช่น ตราตรึงห้วงดารา): ตัด Action และระยะเดินของเป้าหมายทันที
+        if (ability.flags?.cancelTurn && targetTokenId) {
+          const victimEntry = combat.order.find((o) => o.tokenId === targetTokenId);
+          if (victimEntry && currentEntry?.tokenId === targetTokenId) {
+            victimEntry.actionUsed = true;
+            victimEntry.movementLeftFt = 0;
           }
         }
 

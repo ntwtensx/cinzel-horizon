@@ -32,6 +32,14 @@ const BURST_CATALOG = {
     nameTh: 'อัสนีบาตทลายนภา',
     tagline: 'เรียกมหาพายุอัสนีฟาดฟันทะลุขอบฟ้า',
   },
+  astral_dragons_breath: {
+    characterId: 'elysia',
+    nameEn: "ASTRAL DRAGON'S BREATH",
+    nameTh: 'ลมหายใจมังกรดารา',
+    tagline: 'วงแหวนดาราประกายมรกตปลดปล่อยลำแสงมังกรทะลวงสุดขอบฟ้า',
+    paletteOverride: ['#1D2A43', '#EAB37B', '#3BAD82'],
+    accentOverride: '#3BAD82',
+  },
 };
 
 export default function BurstCutInOverlay() {

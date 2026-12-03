@@ -410,6 +410,211 @@ export function playSfx(name) {
     applyMasterGain();
 
     switch (name) {
+      // ==================== เอลิเซีย (Elysia Almastella — ธีมดารา & แสงระยิบระยับ) ====================
+      case 'starfall_bolts': {
+        // ประกายดาวตกระยิบระยับ 4 นัดร่วงลงกลางวง 3×3
+        [0.05, 0.17, 0.29, 0.42].forEach((t, i) => {
+          playFMVoice(engine, {
+            freq: 1480 + i * 210,
+            endFreq: 520 + i * 70,
+            ratio: 2.75,
+            modIndex: 240,
+            start: t,
+            duration: 0.24,
+            gain: 0.1,
+            wet: 0.72,
+          });
+          playFilteredNoise(engine, {
+            filterType: 'bandpass',
+            freq: 2600 + i * 260,
+            endFreq: 950,
+            q: 2.0,
+            start: t,
+            duration: 0.16,
+            gain: 0.11,
+            wet: 0.62,
+          });
+        });
+        playSubImpact(engine, { startFreq: 138, endFreq: 48, start: 0.5, duration: 0.34, gain: 0.28, wet: 0.48 });
+        playFMVoice(engine, { freq: 1174.66, ratio: 2.0, modIndex: 130, start: 0.5, duration: 0.55, gain: 0.11, wet: 0.82 });
+        break;
+      }
+
+      case 'celestial_aegis_dome': {
+        // คอร์ดคริสตัลดารากางโดมพิทักษ์ 5×5
+        [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
+          playFMVoice(engine, {
+            freq: f,
+            ratio: 2.0,
+            modIndex: 105,
+            start: i * 0.075,
+            duration: 0.92,
+            gain: 0.095,
+            wet: 0.84,
+          });
+        });
+        playSubImpact(engine, { startFreq: 118, endFreq: 58, start: 0.46, duration: 0.46, gain: 0.24, wet: 0.6 });
+        playPluckString(engine, { freq: 523.25, start: 0.46, duration: 1.0, gain: 0.13, brightness: 3400, wet: 0.82 });
+        break;
+      }
+
+      case 'supernova_detonation': {
+        // อัดพลังดาราเข้าจุดศูนย์กลาง -> ระเบิดมหานวดารา 5×5 ที่ 0.64s
+        playVibratoPad(engine, {
+          freq: 260,
+          endFreq: 880,
+          type: 'triangle',
+          start: 0,
+          duration: 0.58,
+          gain: 0.11,
+          vibHz: 18,
+          vibDepth: 22,
+          wet: 0.7,
+        });
+        playFilteredNoise(engine, {
+          filterType: 'bandpass',
+          freq: 560,
+          endFreq: 3200,
+          q: 2.2,
+          start: 0.04,
+          duration: 0.54,
+          attack: 0.12,
+          gain: 0.16,
+          wet: 0.65,
+        });
+        playSubImpact(engine, { startFreq: 162, endFreq: 28, start: 0.62, duration: 0.78, gain: 0.44, wet: 0.6 });
+        playFilteredNoise(engine, {
+          filterType: 'lowpass',
+          freq: 1900,
+          endFreq: 170,
+          q: 1.0,
+          start: 0.62,
+          duration: 0.66,
+          gain: 0.3,
+          wet: 0.72,
+        });
+        [987.77, 1318.51, 1567.98].forEach((f, i) => {
+          playFMVoice(engine, { freq: f, ratio: 3.1, modIndex: 180, start: 0.63 + i * 0.045, duration: 0.72, gain: 0.095, wet: 0.84 });
+        });
+        break;
+      }
+
+      case 'starlight_mend': {
+        // หยาดละอองดาวเยียวยาฉับพลัน
+        [783.99, 987.77, 1174.66, 1567.98].forEach((f, i) => {
+          playFMVoice(engine, {
+            freq: f,
+            ratio: 2.0,
+            modIndex: 75,
+            start: i * 0.065,
+            duration: 0.72,
+            gain: 0.09,
+            wet: 0.84,
+          });
+        });
+        break;
+      }
+
+      case 'astral_stasis': {
+        // ระฆังหยุดเวลา + แรงหน่วงห้วงดาราตรึงเป้าหมายหยุดนิ่ง
+        playFMVoice(engine, {
+          freq: 1760,
+          endFreq: 1750,
+          ratio: 2.756,
+          modIndex: 220,
+          start: 0,
+          duration: 0.9,
+          gain: 0.12,
+          wet: 0.86,
+        });
+        playSubImpact(engine, { startFreq: 128, endFreq: 32, start: 0.38, duration: 0.64, gain: 0.34, wet: 0.64 });
+        playVibratoPad(engine, {
+          freq: 440,
+          endFreq: 185,
+          type: 'sine',
+          start: 0.12,
+          duration: 0.75,
+          gain: 0.11,
+          vibHz: 11,
+          vibDepth: 16,
+          wet: 0.8,
+        });
+        break;
+      }
+
+      case 'astral_dragons_breath': {
+        // องก์ 1 (0–0.58s): วงแหวนดาราขนาดยักษ์กางประกายระยิบระยับ
+        [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => {
+          playFMVoice(engine, {
+            freq: f,
+            ratio: 2.0,
+            modIndex: 115,
+            start: i * 0.08,
+            duration: 0.82,
+            gain: 0.09,
+            wet: 0.85,
+          });
+        });
+        // องก์ 2 (0.55–1.25s): พลังเวทดาราหมุนวนก่อตัวเป็นมังกร
+        playVibratoPad(engine, {
+          freq: 196,
+          endFreq: 680,
+          type: 'sawtooth',
+          start: 0.52,
+          duration: 0.74,
+          gain: 0.11,
+          vibHz: 16,
+          vibDepth: 24,
+          wet: 0.74,
+        });
+        playFilteredNoise(engine, {
+          filterType: 'bandpass',
+          freq: 420,
+          endFreq: 3600,
+          q: 1.8,
+          start: 0.58,
+          duration: 0.68,
+          attack: 0.14,
+          gain: 0.18,
+          wet: 0.72,
+        });
+        // องก์ 3 (1.30s): ลำแสงมังกรดาราคำรามพุ่งสุดขอบแมพ!
+        playSubImpact(engine, { startFreq: 155, endFreq: 24, start: 1.3, duration: 1.25, gain: 0.48, wet: 0.68 });
+        playFMVoice(engine, {
+          freq: 220,
+          endFreq: 98,
+          ratio: 2.45,
+          modIndex: 520,
+          modDecay: 0.85,
+          type: 'sawtooth',
+          start: 1.3,
+          duration: 1.15,
+          gain: 0.16,
+          wet: 0.78,
+        });
+        playFilteredNoise(engine, {
+          filterType: 'highpass',
+          freq: 2200,
+          endFreq: 260,
+          q: 0.85,
+          start: 1.3,
+          duration: 0.95,
+          gain: 0.32,
+          wet: 0.78,
+        });
+        [1046.5, 1318.51, 1567.98, 2093.0].forEach((f, i) => {
+          playPluckString(engine, {
+            freq: f,
+            start: 1.32 + i * 0.05,
+            duration: 1.1,
+            gain: 0.1,
+            brightness: 4200,
+            wet: 0.88,
+          });
+        });
+        break;
+      }
+
       // ==================== เดเมียน (Demian Maestro — ReBurst Pacing) ====================
       case 'vicious_chord': {
         [293.66, 369.99, 440.0, 587.33].forEach((f, i) => {
@@ -919,7 +1124,6 @@ export function playSfx(name) {
 
       // ==================== เสียงลูกเต๋า 3 จังหวะ & ระบบทั่วไป ====================
       case 'roll_bonus': {
-        // จังหวะ 2: แท็ก +โบนัส เด้งพุ่งเข้ารวมร่างกับหน้าเต๋า
         playFMVoice(engine, {
           freq: 523.25,
           endFreq: 1046.5,
@@ -943,7 +1147,6 @@ export function playSfx(name) {
       }
 
       case 'roll_burst': {
-        // จังหวะ 3: ระเบิดแสงปิดผลลัพธ์ (กรณีไม่มี AC หรือเน้นแสงระเบิด)
         playSubImpact(engine, { startFreq: 130, endFreq: 56, start: 0, duration: 0.32, gain: 0.24, wet: 0.48 });
         playFMVoice(engine, { freq: 659.25, ratio: 2.0, modIndex: 140, start: 0, duration: 0.45, gain: 0.11, wet: 0.72 });
         playFMVoice(engine, { freq: 987.77, ratio: 2.0, modIndex: 110, start: 0.04, duration: 0.52, gain: 0.095, wet: 0.78 });

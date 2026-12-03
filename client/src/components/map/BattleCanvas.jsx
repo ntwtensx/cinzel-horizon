@@ -14,6 +14,7 @@ import Konva from 'konva';
 import {
   BOARD_CONFIG,
   getGridDistanceFt,
+  getLineBeamTiles,
   getTokenCenterPx,
   getTokenDistanceFt,
   getTokenOccupiedTiles,
@@ -60,7 +61,6 @@ import {
   MapBrushCursor,
 } from './MapOverlayLayer.jsx';
 
-// คุมความละเอียด Canvas 2D ไม่เกิน 1.5x (เท่ากับฝั่ง PixiJS) ลดภาระจอมือถือ 3x DPR ลงสูงสุด 4 เท่า
 if (typeof window !== 'undefined') {
   Konva.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 }
@@ -266,7 +266,6 @@ export default function BattleCanvas({
 
   const isGM = session?.mode === 'gm';
   const isPrepMode = Boolean(isGM && map?.sceneId && activeSceneId && map.sceneId !== activeSceneId);
-  // นอกฉากต่อสู้หรือในโหมดแอบจัดฉาก วางโทเคนได้อิสระตามตำแหน่งจริงบนภาพ (เก้าอี้/บาร์)
   const freePlacement = combatPhase === 'idle' || isPrepMode;
 
   const myCharacterId = session?.character?.blueprint?.id || '';
@@ -343,7 +342,6 @@ export default function BattleCanvas({
     return computeSceneVisibility(map, displayTokens, viewers);
   }, [visionMode, map, displayTokens, isGM, myCharacterId, myNameTh]);
 
-  // ซ่อนมอนสเตอร์และ NPC นอกสายตา/ในหมอก (บอส 2×2 จะโผล่ทันทีถ้าเห็นแม้เพียง 1 ใน 4 ช่อง)
   const visibleDisplayTokens = useMemo(() => {
     if (isGM) return displayTokens;
 
@@ -603,6 +601,7 @@ export default function BattleCanvas({
     const shape = spec.shape || 'single';
     const rangeFt = spec.rangeFt ?? 0;
     const radiusFt = spec.radiusFt ?? 1;
+    const widthFt = spec.widthFt ?? 3;
     const accent = ab.vfxColor || caster.color || '#F2C679';
 
     const selectedToken = visibleDisplayTokens.find((t) => t.id === selectedTokenId) || null;
@@ -627,6 +626,9 @@ export default function BattleCanvas({
 
     let aoeCenter = null;
     let aoeInRange = true;
+    let lineTiles = [];
+    let lineEnd = null;
+
     if (shape === 'self_aura') {
       aoeCenter = { col: Math.round(caster.col), row: Math.round(caster.row) };
     } else if (shape === 'circle') {
@@ -644,12 +646,45 @@ export default function BattleCanvas({
             aoeCenter.row
           ) <= rangeFt;
       }
+    } else if (shape === 'line') {
+      const cCol = Math.round(caster.col);
+      const cRow = Math.round(caster.row);
+      let aim = null;
+      if (
+        hoverTile &&
+        isInsideBoard(hoverTile.col, hoverTile.row, cols, rows) &&
+        (hoverTile.col !== cCol || hoverTile.row !== cRow)
+      ) {
+        aim = hoverTile;
+      } else if (
+        selectedToken &&
+        selectedToken.id !== caster.id &&
+        (selectedToken.hp ?? 0) > 0
+      ) {
+        aim = { col: Math.round(selectedToken.col), row: Math.round(selectedToken.row) };
+      } else {
+        aim = { col: cCol < cols - 1 ? cCol + 1 : cCol - 1, row: cRow };
+      }
+
+      const beam = getLineBeamTiles(cCol, cRow, aim.col, aim.row, widthFt, cols, rows);
+      lineTiles = beam.tiles;
+      lineEnd = beam.end;
     }
 
     let highlightedTokens = [];
     let chainOrigin = null;
 
-    if (shape === 'self_aura' && aoeCenter) {
+    if (shape === 'line' && lineTiles.length > 0) {
+      const beamSet = new Set(lineTiles.map((cell) => `${cell.col},${cell.row}`));
+      highlightedTokens = livingTokens.filter((t) => {
+        if (t.id === caster.id) return false;
+        if (spec.affects === 'enemies' && (t.role === caster.role || t.role === 'npc')) {
+          return false;
+        }
+        if (spec.affects === 'allies' && t.role !== caster.role) return false;
+        return getTokenOccupiedTiles(t).some((cell) => beamSet.has(`${cell.col},${cell.row}`));
+      });
+    } else if (shape === 'self_aura' && aoeCenter) {
       highlightedTokens = livingTokens.filter((t) => {
         const hitAny = getTokenOccupiedTiles(t).some((cell) =>
           isWithinRadiusFt(aoeCenter.col, aoeCenter.row, cell.col, cell.row, radiusFt)
@@ -700,11 +735,14 @@ export default function BattleCanvas({
       shape,
       rangeFt,
       radiusFt,
+      widthFt,
       chainRadiusFt: spec.chainRadiusFt ?? 2,
       accent,
       validTiles,
       aoeCenter,
       aoeInRange,
+      lineTiles,
+      lineEnd,
       highlightedTokens,
       chainOrigin,
     };
@@ -791,6 +829,23 @@ export default function BattleCanvas({
       return;
     }
 
+    if (shape === 'line') {
+      if (clicked.id === caster.id) {
+        useRoomStore.getState().setError('กรุณาแตะช่องหรือศัตรูในทิศทางที่ต้องการปลดปล่อยลำแสง');
+        return;
+      }
+      socketActions.castAbility({
+        roomCode: room.code,
+        casterTokenId: caster.id,
+        abilityId: ab.id,
+        targetTokenId: clicked.id,
+        targetTile: { col: Math.round(clicked.col), row: Math.round(clicked.row) },
+        rollMode: targetingAbility.rollMode,
+      });
+      clearTargeting();
+      return;
+    }
+
     if (shape === 'circle') {
       const dist = getTokenDistanceFt(caster, clicked);
       if (rangeFt > 0 && dist > rangeFt) {
@@ -827,6 +882,10 @@ export default function BattleCanvas({
     }
     if (spec.affects === 'enemies' && clicked.role === caster.role) {
       useRoomStore.getState().setError('ท่านี้ใช้โจมตีศัตรูเท่านั้น กรุณาแตะเลือกศัตรู');
+      return;
+    }
+    if (spec.affects === 'allies' && clicked.role !== caster.role) {
+      useRoomStore.getState().setError('ท่านี้ใช้กับฝ่ายเดียวกันเท่านั้น กรุณาแตะเลือกเพื่อนร่วมทีมหรือตัวเอง');
       return;
     }
     const dist = getTokenDistanceFt(caster, clicked);
@@ -930,6 +989,23 @@ export default function BattleCanvas({
       tile.row
     );
 
+    if (shape === 'line') {
+      if (dist === 0) {
+        useRoomStore.getState().setError('กรุณาแตะช่องในทิศทางที่ต้องการปลดปล่อยลำแสง');
+        return;
+      }
+      socketActions.castAbility({
+        roomCode: room.code,
+        casterTokenId: caster.id,
+        abilityId: ab.id,
+        targetTokenId: caster.id,
+        targetTile: tile,
+        rollMode: targetingAbility.rollMode,
+      });
+      clearTargeting();
+      return;
+    }
+
     if (shape === 'tile') {
       if (dist === 0) {
         useRoomStore.getState().setError('กรุณาแตะช่องพื้นอื่นที่ไม่ใช่ช่องที่ยืนอยู่');
@@ -995,7 +1071,7 @@ export default function BattleCanvas({
     if (rangeFt > 0 && dist > rangeFt) {
       clearTargeting();
     } else {
-      useRoomStore.getState().setError('กรุณาแตะที่ตัวศัตรูในกรอบระยะเพื่อร่ายสกิล');
+      useRoomStore.getState().setError('กรุณาแตะที่เป้าหมายในกรอบระยะเพื่อร่ายสกิล');
     }
   };
 
@@ -1356,6 +1432,53 @@ export default function BattleCanvas({
                 );
               })()}
 
+            {/* กรอบเล็งลำแสงกว้าง 3 ช่องพาดยาวสุดขอบแมพ (ลมหายใจมังกรดารา) */}
+            {targetingVisual.shape === 'line' &&
+              targetingVisual.lineTiles.length > 0 && (() => {
+                const originPx = getTokenCenterPx(targetingVisual.caster, tileSize);
+                const endPx = targetingVisual.lineEnd
+                  ? gridToCenterPx(targetingVisual.lineEnd.col, targetingVisual.lineEnd.row, tileSize)
+                  : originPx;
+                return (
+                  <Group>
+                    {targetingVisual.lineTiles.map((t) => (
+                      <Rect
+                        key={`beam-${t.col}-${t.row}`}
+                        x={t.col * tileSize + 2}
+                        y={t.row * tileSize + 2}
+                        width={tileSize - 4}
+                        height={tileSize - 4}
+                        cornerRadius={6}
+                        fill={`${targetingVisual.accent}34`}
+                        stroke={`${targetingVisual.accent}AA`}
+                        strokeWidth={1.4}
+                        perfectDrawEnabled={false}
+                      />
+                    ))}
+                    <Line
+                      points={[originPx.x, originPx.y, endPx.x, endPx.y]}
+                      stroke="#EAB37B"
+                      strokeWidth={3}
+                      dash={[10, 6]}
+                      lineCap="round"
+                      perfectDrawEnabled={false}
+                    />
+                    <Text
+                      x={Math.min(boardW - 210, Math.max(8, (originPx.x + endPx.x) / 2 - 90))}
+                      y={Math.min(boardH - 24, Math.max(8, (originPx.y + endPx.y) / 2 - 22))}
+                      text={`🌟 ลำแสงกว้าง ${targetingVisual.widthFt} ช่อง × สุดขอบแมพ (โดน ${targetingVisual.highlightedTokens.length} เป้า)`}
+                      fontSize={11.5}
+                      fontStyle="bold"
+                      fontFamily="Noto Sans Thai"
+                      fill="#FFFBEB"
+                      stroke="#0A0C12"
+                      strokeWidth={3.2}
+                      fillAfterStrokeEnabled
+                    />
+                  </Group>
+                );
+              })()}
+
             {targetingVisual.shape === 'tile' &&
               targetingVisual.validTiles.map((t) => {
                 const isHovered = hoverTile?.col === t.col && hoverTile?.row === t.row;
@@ -1467,7 +1590,6 @@ export default function BattleCanvas({
           </Group>
         )}
 
-        {/* ไฮไลต์ช่องลงจอดเฉพาะตอนต่อสู้ (Snap Grid) หรือเมื่อทับกำแพง/ประตูปิด */}
         {ruler && (!ruler.freeMode || ruler.blocked) && (
           <Rect
             x={ruler.targetCol * tileSize + 2}

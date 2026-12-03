@@ -65,6 +65,16 @@ export const STATUS_EFFECTS = {
     lockAction: true,
     desc: 'เสียจังหวะ ไม่สามารถขยับหรือโจมตีได้ชั่วคราว',
   },
+  astral_stasis: {
+    id: 'astral_stasis',
+    name: 'ตราตรึงห้วงดารา',
+    icon: '✦',
+    color: '#EAB37B',
+    kind: 'debuff',
+    lockMove: true,
+    lockAction: true,
+    desc: 'ถูกผนึกห้วงดาราหยุดนิ่ง ไม่สามารถขยับหรือโจมตีได้และถูกตัดจบเทิร์นทันที',
+  },
   channeling: {
     id: 'channeling',
     name: 'บรรเลงต่อเนื่อง',

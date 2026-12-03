@@ -107,6 +107,25 @@ export default function ReactionPromptModal({ myCharacterId, myTokenId }) {
   const resolveFullAbility = (abSummary) =>
     blueprint?.abilities?.find((a) => a.id === abSummary.id) || abSummary;
 
+  const resolveReactionTarget = (abSummary, fullAbility) => {
+    const shape = abSummary.shape || fullAbility?.targeting?.shape || 'single';
+    const affects = abSummary.affects || fullAbility?.targeting?.affects || 'enemies';
+
+    if (shape === 'self_aura' || shape === 'self') {
+      return { tokenId: liveToken.id, name: liveToken.name };
+    }
+    if (affects === 'allies') {
+      return {
+        tokenId: reactionPrompt.targetTokenId || liveToken.id,
+        name: reactionPrompt.targetName || liveToken.name,
+      };
+    }
+    return {
+      tokenId: reactionPrompt.actorTokenId || liveToken.id,
+      name: reactionPrompt.actorName || 'ศัตรู',
+    };
+  };
+
   const handleConfirmExecute = () => {
     if (!confirmAbility) return;
     const fullAbility = resolveFullAbility(confirmAbility);
@@ -122,16 +141,13 @@ export default function ReactionPromptModal({ myCharacterId, myTokenId }) {
       return;
     }
 
-    const targetTokenId =
-      confirmAbility.shape === 'self_aura'
-        ? liveToken.id
-        : reactionPrompt.actorTokenId || liveToken.id;
+    const targetInfo = resolveReactionTarget(confirmAbility, fullAbility);
 
     socketActions.castAbility({
       roomCode: room.code,
       casterTokenId: liveToken.id,
       abilityId: confirmAbility.id,
-      targetTokenId,
+      targetTokenId: targetInfo.tokenId,
       rollMode: 'normal',
     });
     setConfirmAbility(null);
@@ -140,6 +156,8 @@ export default function ReactionPromptModal({ myCharacterId, myTokenId }) {
 
   const confirmFull = confirmAbility ? resolveFullAbility(confirmAbility) : null;
   const confirmCost = confirmFull ? formatAbilityCost(confirmFull, liveToken) : null;
+  const confirmTarget =
+    confirmAbility && confirmFull ? resolveReactionTarget(confirmAbility, confirmFull) : null;
 
   return (
     <AnimatePresence>
@@ -174,7 +192,7 @@ export default function ReactionPromptModal({ myCharacterId, myTokenId }) {
         />
 
         {confirmAbility && confirmFull && confirmCost ? (
-          /* ขั้นที่ 2: ยืนยันต้นทุนพลังงานและโควต้า Reaction แบบกะทัดรัด */
+          /* ขั้นที่ 2: ยืนยันต้นทุนพลังงาน เป้าหมาย และโควต้า Reaction */
           <div style={{ display: 'grid', gap: 6 }}>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 5, color: '#FDBA74', fontSize: '0.74rem', fontWeight: 700, minWidth: 0 }}>
@@ -203,6 +221,11 @@ export default function ReactionPromptModal({ myCharacterId, myTokenId }) {
                 gap: 3,
               }}
             >
+              {confirmAbility.shape !== 'tile' && confirmTarget && (
+                <div style={{ fontSize: '0.69rem', color: '#6EE7B7', fontWeight: 700 }}>
+                  เป้าหมาย: {confirmTarget.name}
+                </div>
+              )}
               <div style={{ fontSize: '0.69rem', color: '#FFFBEB', lineHeight: 1.35 }}>
                 {getAbilityShortSummary(confirmFull)}
               </div>
