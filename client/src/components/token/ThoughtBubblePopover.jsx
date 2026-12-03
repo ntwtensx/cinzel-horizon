@@ -38,6 +38,10 @@ export default function ThoughtBubblePopover({ isOpen, onClose, roomCode, token 
   const hasExisting = Boolean(String(token.thoughtText || '').trim());
   const trimmed = text.trim();
 
+  const rainbowBorderGradient = isAction
+    ? 'linear-gradient(125deg, #FB923C, #F472B6, #A855F7, #38BDF8, #34D399)'
+    : 'linear-gradient(125deg, #F472B6, #FDE047, #4ADE80, #38BDF8, #C084FC)';
+
   const submitThought = (nextText, nextType) => {
     if (!roomCode || !token?.id) return;
     socketActions.setTokenThought({
@@ -86,8 +90,9 @@ export default function ThoughtBubblePopover({ isOpen, onClose, roomCode, token 
           style={{
             width: 'min(440px, 100%)',
             padding: '15px 17px',
-            borderColor: `${accent}66`,
-            boxShadow: `0 18px 46px rgba(0, 0, 0, 0.78), 0 0 26px ${accent}22`,
+            borderColor: 'rgba(255, 255, 255, 0.32)',
+            boxShadow:
+              '0 18px 46px rgba(0, 0, 0, 0.78), 0 0 26px rgba(192, 132, 252, 0.22), 0 0 22px rgba(56, 189, 248, 0.16)',
             display: 'grid',
             gap: 11,
           }}
@@ -102,12 +107,13 @@ export default function ThoughtBubblePopover({ isOpen, onClose, roomCode, token 
                   borderRadius: 9,
                   display: 'grid',
                   placeItems: 'center',
-                  background: `${accent}22`,
-                  border: `1.5px solid ${accent}`,
+                  background: `linear-gradient(rgba(255,255,255,0.95), rgba(248,250,252,0.95)) padding-box, ${rainbowBorderGradient} border-box`,
+                  border: '2px solid transparent',
+                  boxShadow: '0 0 12px rgba(192, 132, 252, 0.4)',
                   flexShrink: 0,
                 }}
               >
-                {isAction ? <Sparkles size={16} color={accent} /> : <Cloud size={16} color={accent} />}
+                {isAction ? <Sparkles size={15} color="#4F46E5" /> : <Cloud size={15} color="#7C3AED" />}
               </div>
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFBEB', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
@@ -173,19 +179,21 @@ export default function ThoughtBubblePopover({ isOpen, onClose, roomCode, token 
             />
           </div>
 
-          {/* พรีวิวกล่องลอย */}
+          {/* พรีวิวกล่องสีขาวเรืองสายรุ้งตรงกับบนกระดาน */}
           {trimmed && (
-            <div style={{ display: 'flex', justifyContent: 'center', padding: '4px 0 2px' }}>
+            <div style={{ display: 'flex', justifyContent: 'center', padding: '6px 0 4px' }}>
               <div
                 style={{
                   maxWidth: '90%',
-                  padding: '6px 12px',
-                  borderRadius: isAction ? 9 : 14,
-                  background: isAction ? 'rgba(24, 18, 12, 0.94)' : 'rgba(17, 15, 32, 0.94)',
-                  border: `1.5px solid ${accent}`,
-                  color: isAction ? '#FEF3C7' : '#F3E8FF',
-                  fontSize: '0.78rem',
-                  fontWeight: 600,
+                  padding: '6px 13px',
+                  borderRadius: isAction ? 10 : 15,
+                  background: `linear-gradient(#FFFFFF, #F8FAFC) padding-box, ${rainbowBorderGradient} border-box`,
+                  border: '2px solid transparent',
+                  boxShadow:
+                    '0 0 12px rgba(244, 114, 182, 0.36), 0 0 18px rgba(56, 189, 248, 0.34), 0 0 24px rgba(192, 132, 252, 0.28)',
+                  color: '#1E1B4B',
+                  fontSize: '0.79rem',
+                  fontWeight: 700,
                   textAlign: 'center',
                   wordBreak: 'break-word',
                 }}
@@ -211,11 +219,9 @@ export default function ThoughtBubblePopover({ isOpen, onClose, roomCode, token 
                   style={{
                     padding: '4px 9px',
                     fontSize: '0.71rem',
-                    color: preset.type === 'action' ? '#FDE68A' : '#E9D5FF',
-                    borderColor:
-                      preset.type === 'action'
-                        ? 'rgba(242, 198, 121, 0.34)'
-                        : 'rgba(192, 132, 252, 0.34)',
+                    color: '#F8FAFC',
+                    borderColor: 'rgba(255, 255, 255, 0.24)',
+                    background: 'rgba(255, 255, 255, 0.06)',
                   }}
                 >
                   {preset.type === 'action' ? '✨' : '💭'} {preset.text}
