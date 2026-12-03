@@ -10,6 +10,103 @@ import {
   rgba,
 } from './vfx/vfxPrimitives.js';
 
+const COSMIC_DOME_PALETTE = [
+  '#3BAD82',
+  '#EAB37B',
+  '#38BDF8',
+  '#A855F7',
+  '#F472B6',
+  '#FDE047',
+  '#A7F3D0',
+  '#FFFBEB',
+];
+
+let cachedCosmicDomeSky = null;
+
+// สร้างผืนท้องฟ้ากลางคืนเนบิวลาหลากสีแบบ Offscreen Canvas ครั้งเดียวแล้วแคชไว้ใช้ซ้ำ (ลื่น 60fps บนมือถือ)
+function getCosmicDomeSkySprite() {
+  if (typeof document === 'undefined') return null;
+  if (cachedCosmicDomeSky) return cachedCosmicDomeSky;
+
+  const size = 256;
+  const cx = size / 2;
+  const cy = size / 2;
+  const r = size * 0.48;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // 1. พื้นท้องฟ้าห้วงอวกาศมืดลึกตัดแสงดาว
+  const base = ctx.createRadialGradient(cx, cy, r * 0.1, cx, cy, r);
+  base.addColorStop(0, 'rgba(5, 8, 24, 0.92)');
+  base.addColorStop(0.55, 'rgba(13, 21, 48, 0.84)');
+  base.addColorStop(0.84, 'rgba(29, 42, 67, 0.54)');
+  base.addColorStop(1, 'rgba(6, 10, 28, 0)');
+  ctx.fillStyle = base;
+  ctx.beginPath();
+  ctx.arc(cx, cy, r, 0, Math.PI * 2);
+  ctx.fill();
+
+  // 2. ก้อนเนบิวลาหลากสีด้านในโดม
+  const clouds = [
+    [cx - 38, cy - 28, 68, '#A855F7', 0.36],
+    [cx + 38, cy - 22, 66, '#3BAD82', 0.4],
+    [cx + 26, cy + 36, 66, '#38BDF8', 0.36],
+    [cx - 30, cy + 34, 62, '#F472B6', 0.34],
+    [cx, cy, 52, '#EAB37B', 0.24],
+  ];
+
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  for (const [nx, ny, nr, hex, alpha] of clouds) {
+    const ng = ctx.createRadialGradient(nx, ny, 2, nx, ny, nr);
+    ng.addColorStop(0, rgba(hex, alpha));
+    ng.addColorStop(0.55, rgba(hex, alpha * 0.32));
+    ng.addColorStop(1, rgba(hex, 0));
+    ctx.fillStyle = ng;
+    ctx.beginPath();
+    ctx.arc(nx, ny, nr, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  // 3. กลุ่มดาวละเอียดหลากสีฝังในผืนท้องฟ้า
+  for (let i = 0; i < 48; i++) {
+    const a = i * 2.39996;
+    const dist = Math.sqrt((i + 1) / 48) * (r * 0.86);
+    const sx = cx + Math.cos(a) * dist;
+    const sy = cy + Math.sin(a) * dist;
+    const hex = COSMIC_DOME_PALETTE[i % COSMIC_DOME_PALETTE.length];
+
+    if (i % 6 === 0) {
+      const len = 5 + (i % 3) * 1.4;
+      ctx.strokeStyle = rgba(hex, 0.9);
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(sx - len, sy);
+      ctx.lineTo(sx + len, sy);
+      ctx.moveTo(sx, sy - len);
+      ctx.lineTo(sx, sy + len);
+      ctx.stroke();
+      ctx.fillStyle = '#FFFFFF';
+      ctx.beginPath();
+      ctx.arc(sx, sy, 1.6, 0, Math.PI * 2);
+      ctx.fill();
+    } else {
+      ctx.fillStyle = rgba(hex, 0.82);
+      ctx.beginPath();
+      ctx.arc(sx, sy, 0.9 + (i % 3) * 0.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+  ctx.restore();
+
+  cachedCosmicDomeSky = canvas;
+  return canvas;
+}
+
 // ==================== 1. วงแหวนดาราจักรอัสนีสำหรับพื้นอาณาเขตเอลรันโด ====================
 function createStormZoneAstrolabe(cx, cy, radius, primaryHex = '#FFD758') {
   const container = new Konva.Group({ x: cx, y: cy, listening: false });
@@ -446,64 +543,76 @@ function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
   };
 }
 
-// ==================== 3. โดมม่านดารากาลพิทักษ์สำหรับเอลิเซีย (5×5 ประกายมรกต-ทองระยิบระยับ) ====================
+// ==================== 3. โดมม่านดารากาลพิทักษ์โฉมใหม่: ท้องฟ้ากลางคืนห้วงดาราหลากสี 5×5 ====================
 function createAegisDomeSigil(cx, cy, radius, primaryHex = '#3BAD82') {
   const container = new Konva.Group({ x: cx, y: cy, listening: false });
   const goldHex = '#EAB37B';
-  const cosmosHex = '#1D2A43';
+  const cyanHex = '#38BDF8';
+  const violetHex = '#A855F7';
+  const roseHex = '#F472B6';
 
-  const haloSprite = getGlowSprite(primaryHex);
-  if (haloSprite) {
-    const haloSize = radius * 2.25;
-    container.add(
-      new Konva.Image({
-        image: haloSprite,
-        width: haloSize,
-        height: haloSize,
-        offsetX: haloSize / 2,
-        offsetY: haloSize / 2,
-        opacity: 0.34,
-        globalCompositeOperation: 'lighter',
-        perfectDrawEnabled: false,
-      })
-    );
+  // ผืนท้องฟ้ายามค่ำคืนมืดลึกพร้อมเนบิวลาหลากสีรองหลัง (หมุนเนิบๆ สร้างมิติอวกาศ)
+  const skySprite = getCosmicDomeSkySprite();
+  let skyNode = null;
+  if (skySprite) {
+    const skySize = radius * 2.28;
+    skyNode = new Konva.Image({
+      image: skySprite,
+      width: skySize,
+      height: skySize,
+      offsetX: skySize / 2,
+      offsetY: skySize / 2,
+      opacity: 0.9,
+      perfectDrawEnabled: false,
+    });
+    container.add(skyNode);
   }
 
-  // ชั้นนอก: วงแหวนดาราคู่ + โค้งพิทักษ์ 8 ส่วน + ดาว 4 แฉกระยิบระยับ 8 ทิศ
+  // ชั้นนอก: วงแหวนดาราจักรหลากสี + โค้งพิทักษ์ 12 ส่วน + ดวงดาว 12 ทิศหลากสี
   const outer = new Konva.Group({ listening: false });
   outer.add(
     new Konva.Circle({
       radius,
-      fill: rgba(cosmosHex, 0.28),
       stroke: primaryHex,
-      strokeWidth: 2.5,
-      opacity: 0.92,
+      strokeWidth: 2.6,
+      opacity: 0.95,
       globalCompositeOperation: 'lighter',
       perfectDrawEnabled: false,
     }),
     new Konva.Circle({
-      radius: radius * 0.9,
+      radius: radius * 0.91,
       stroke: goldHex,
-      strokeWidth: 1.4,
+      strokeWidth: 1.5,
       dash: [7, 5],
-      opacity: 0.78,
+      opacity: 0.84,
+      globalCompositeOperation: 'lighter',
+      perfectDrawEnabled: false,
+    }),
+    new Konva.Circle({
+      radius: radius * 0.82,
+      stroke: violetHex,
+      strokeWidth: 1.2,
+      dash: [3, 6],
+      opacity: 0.72,
       globalCompositeOperation: 'lighter',
       perfectDrawEnabled: false,
     })
   );
 
   const rimStars = [];
-  for (let i = 0; i < 8; i++) {
-    const a = (i / 8) * Math.PI * 2;
-    const isMajor = i % 2 === 0;
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const isMajor = i % 3 === 0;
+    const starHex = COSMIC_DOME_PALETTE[i % COSMIC_DOME_PALETTE.length];
+
     outer.add(
       new Konva.Arc({
         innerRadius: radius * 1.03,
-        outerRadius: radius * 1.075,
-        angle: 26,
-        rotation: i * 45 - 13,
-        fill: isMajor ? goldHex : primaryHex,
-        opacity: 0.85,
+        outerRadius: radius * 1.08,
+        angle: 18,
+        rotation: i * 30 - 9,
+        fill: starHex,
+        opacity: 0.88,
         globalCompositeOperation: 'lighter',
         perfectDrawEnabled: false,
       })
@@ -514,75 +623,74 @@ function createAegisDomeSigil(cx, cy, radius, primaryHex = '#3BAD82') {
       y: Math.sin(a) * (radius * 0.95),
       numPoints: 4,
       innerRadius: Math.max(1.8, radius * 0.028),
-      outerRadius: Math.max(6.2, radius * (isMajor ? 0.115 : 0.082)),
-      fill: isMajor ? '#FFFBEB' : goldHex,
-      stroke: primaryHex,
-      strokeWidth: 0.7,
-      opacity: 0.94,
+      outerRadius: Math.max(6.2, radius * (isMajor ? 0.12 : 0.082)),
+      fill: starHex,
+      stroke: '#FFFBEB',
+      strokeWidth: 0.65,
+      opacity: 0.96,
       globalCompositeOperation: 'lighter',
       perfectDrawEnabled: false,
     });
     outer.add(star);
-    rimStars.push({ node: star, phase: i * 0.78 });
+    rimStars.push({ node: star, phase: i * 0.62 });
   }
   container.add(outer);
 
-  // ชั้นกลาง: ดาวแปดแฉกเรขาคณิต (สี่เหลี่ยมซ้อนกัน 45 องศา) + วงโคจรดารา
+  // ชั้นกลาง: ดารา 12 แฉก (สี่เหลี่ยม 3 ชั้นซ้อนกันมุม 30° ใน 3 เฉด มรกต · ทอง · ฟ้า) + วงโคจรชมพู
   const inner = new Konva.Group({ listening: false });
+  [
+    { rot: 0, hex: primaryHex, width: 1.9 },
+    { rot: 30, hex: goldHex, width: 1.75 },
+    { rot: 60, hex: cyanHex, width: 1.65 },
+  ].forEach((poly) => {
+    inner.add(
+      new Konva.RegularPolygon({
+        sides: 4,
+        radius: radius * 0.76,
+        rotation: poly.rot,
+        stroke: poly.hex,
+        strokeWidth: poly.width,
+        opacity: 0.86,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      })
+    );
+  });
+
   inner.add(
-    new Konva.RegularPolygon({
-      sides: 4,
-      radius: radius * 0.74,
-      rotation: 0,
-      stroke: primaryHex,
-      strokeWidth: 1.9,
-      opacity: 0.84,
-      globalCompositeOperation: 'lighter',
-      perfectDrawEnabled: false,
-    }),
-    new Konva.RegularPolygon({
-      sides: 4,
-      radius: radius * 0.74,
-      rotation: 45,
-      stroke: goldHex,
-      strokeWidth: 1.75,
-      opacity: 0.82,
-      globalCompositeOperation: 'lighter',
-      perfectDrawEnabled: false,
-    }),
     new Konva.Circle({
       radius: radius * 0.52,
-      stroke: '#A7F3D0',
-      strokeWidth: 1.25,
-      dash: [5, 6],
-      opacity: 0.65,
+      stroke: roseHex,
+      strokeWidth: 1.35,
+      dash: [6, 5],
+      opacity: 0.76,
       globalCompositeOperation: 'lighter',
       perfectDrawEnabled: false,
     })
   );
   container.add(inner);
 
-  // แกนกลาง: ตราดาราห้วงอวกาศสีน้ำเงินเข้มขอบทอง + ประกายดาว 8 แฉก
+  // แกนกลาง: ห้วงอวกาศมืดขอบทอง-มรกต + ดาว 8 แฉกสว่างจ้า
   const core = new Konva.Group({ listening: false });
   core.add(
     new Konva.Circle({
-      radius: radius * 0.24,
-      fill: rgba(cosmosHex, 0.85),
+      radius: radius * 0.25,
+      fill: 'rgba(6, 10, 28, 0.9)',
       stroke: goldHex,
-      strokeWidth: 2,
-      opacity: 0.94,
+      strokeWidth: 2.1,
+      opacity: 0.96,
       perfectDrawEnabled: false,
     })
   );
 
   const coreStar = new Konva.Star({
     numPoints: 8,
-    innerRadius: radius * 0.075,
-    outerRadius: radius * 0.21,
+    innerRadius: radius * 0.08,
+    outerRadius: radius * 0.22,
     fill: '#FFFBEB',
-    stroke: primaryHex,
-    strokeWidth: 1,
-    opacity: 0.95,
+    stroke: cyanHex,
+    strokeWidth: 1.1,
+    opacity: 0.98,
     globalCompositeOperation: 'lighter',
     perfectDrawEnabled: false,
   });
@@ -595,20 +703,21 @@ function createAegisDomeSigil(cx, cy, radius, primaryHex = '#3BAD82') {
     inner,
     updateExtras(tMs) {
       const sec = tMs / 1000;
-      const pulse = 0.92 + Math.sin(tMs * 0.0042) * 0.08;
+      if (skyNode) skyNode.rotation(sec * 5);
+
+      const pulse = 0.92 + Math.sin(tMs * 0.0044) * 0.09;
       core.scale({ x: pulse, y: pulse });
-      coreStar.rotation(sec * 22);
+      coreStar.rotation(sec * 26);
 
       for (const rs of rimStars) {
-        const sc = 0.78 + Math.sin(tMs * 0.0062 + rs.phase) * 0.26;
+        const sc = 0.74 + Math.sin(tMs * 0.0065 + rs.phase) * 0.3;
         rs.node.scale({ x: sc, y: sc });
-        rs.node.rotation(-sec * 36);
+        rs.node.rotation(-sec * 38);
       }
     },
   };
 }
 
-// ตัวช่วยวาดยอดเถาวัลย์ม้วนก้นหอยประดับ 4 มุมของอาณาเขตมหาพฤกษา
 function createCornerVineSpiral(x, y, rotDeg, colorHex = '#C084FC') {
   const pts = [];
   const steps = 18;
@@ -670,10 +779,10 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
       y: boxY,
       width: boxW,
       height: boxH,
-      cornerRadius: isAegisDome ? 20 : 14,
-      fill: isAegisDome ? 'rgba(29, 42, 67, 0.32)' : rgba(color, 0.14),
+      cornerRadius: isAegisDome ? 22 : 14,
+      fill: isAegisDome ? 'rgba(6, 10, 26, 0.72)' : rgba(color, 0.14),
       stroke: color,
-      strokeWidth: isAegisDome ? 2.6 : 2.2,
+      strokeWidth: isAegisDome ? 2.8 : 2.2,
       dash: isAegisDome ? [12, 5] : [10, 6],
       perfectDrawEnabled: false,
       shadowForStrokeEnabled: false,
@@ -683,16 +792,34 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
       y: boxY + 4,
       width: boxW - 8,
       height: boxH - 8,
-      cornerRadius: isAegisDome ? 16 : 11,
+      cornerRadius: isAegisDome ? 18 : 11,
       stroke: isAegisDome ? '#EAB37B' : isTree ? '#F4DDA7' : '#FFF7AE',
-      strokeWidth: isAegisDome ? 1.3 : 1,
-      opacity: isAegisDome ? 0.56 : 0.34,
+      strokeWidth: isAegisDome ? 1.4 : 1,
+      opacity: isAegisDome ? 0.68 : 0.34,
       perfectDrawEnabled: false,
       shadowForStrokeEnabled: false,
     });
     root.add(bgRect, innerBorder);
 
-    const sigilRadius = Math.min(boxW, boxH) * (isAegisDome ? 0.44 : 0.4);
+    if (isAegisDome) {
+      root.add(
+        new Konva.Rect({
+          x: boxX + 8,
+          y: boxY + 8,
+          width: boxW - 16,
+          height: boxH - 16,
+          cornerRadius: 15,
+          stroke: '#A855F7',
+          strokeWidth: 1,
+          dash: [4, 7],
+          opacity: 0.48,
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        })
+      );
+    }
+
+    const sigilRadius = Math.min(boxW, boxH) * (isAegisDome ? 0.45 : 0.4);
     const magic = isAegisDome
       ? createAegisDomeSigil(center.x, center.y, sigilRadius, color)
       : isTree
@@ -700,7 +827,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
         : createStormZoneAstrolabe(center.x, center.y, sigilRadius, color);
 
     magic.container.scale({ x: 1, y: 1 });
-    magic.container.opacity(isAegisDome ? 0.92 : 0.86);
+    magic.container.opacity(isAegisDome ? 0.96 : 0.86);
     root.add(magic.container);
 
     const ambientFlowers = [];
@@ -709,20 +836,53 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
     const domeTwinkles = [];
 
     if (isAegisDome) {
-      // ประกายดาว 4 แฉกมรกต-ทองระยิบระยับทั่วโดม 5×5
-      const starPalette = ['#FFFBEB', '#EAB37B', '#3BAD82', '#A7F3D0'];
-      for (let i = 0; i < 14; i++) {
+      // ดาว 4 มุมหลักสีต่างกัน (มรกต · ฟ้า · ชมพู · ทอง)
+      const cornerStars = [
+        { x: boxX + 20, y: boxY + 22, hex: '#3BAD82' },
+        { x: boxX + boxW - 20, y: boxY + 22, hex: '#38BDF8' },
+        { x: boxX + boxW - 20, y: boxY + boxH - 20, hex: '#F472B6' },
+        { x: boxX + 20, y: boxY + boxH - 20, hex: '#EAB37B' },
+      ];
+      cornerStars.forEach((cs, idx) => {
+        const st = new Konva.Star({
+          x: cs.x,
+          y: cs.y,
+          numPoints: 4,
+          innerRadius: 3,
+          outerRadius: 10.5,
+          fill: cs.hex,
+          stroke: '#FFFBEB',
+          strokeWidth: 0.8,
+          opacity: 0.92,
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        root.add(st);
+        domeTwinkles.push({
+          node: st,
+          x0: cs.x,
+          y0: cs.y,
+          minY: cs.y,
+          maxY: cs.y,
+          riseSpd: 0,
+          phase: idx * 1.4,
+          fixed: true,
+        });
+      });
+
+      // ดวงดาวหลากสี 20 ดวงลอยกะพริบทั่วโดมท้องฟ้ายามค่ำคืน
+      for (let i = 0; i < 20; i++) {
         const sx = rand(boxX + 18, boxX + boxW - 18);
         const sy = rand(boxY + 20, boxY + boxH - 18);
-        const outerR = rand(4, 7.5);
+        const outerR = rand(4, 8);
         const st = new Konva.Star({
           x: sx,
           y: sy,
           numPoints: 4,
           innerRadius: outerR * 0.28,
           outerRadius: outerR,
-          fill: starPalette[i % starPalette.length],
-          opacity: 0.75,
+          fill: COSMIC_DOME_PALETTE[i % COSMIC_DOME_PALETTE.length],
+          opacity: 0.82,
           globalCompositeOperation: 'lighter',
           perfectDrawEnabled: false,
         });
@@ -733,8 +893,9 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           y0: sy,
           minY: boxY + 14,
           maxY: boxY + boxH - 14,
-          riseSpd: rand(6, 14),
+          riseSpd: rand(7, 16),
           phase: rand(0, Math.PI * 2),
+          fixed: false,
         });
       }
     } else if (isTree) {
@@ -820,8 +981,8 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
       fontStyle: 'bold',
       fontFamily: 'Noto Sans Thai',
       fill: isAegisDome ? '#EAB37B' : '#FFFBEB',
-      stroke: '#0A0C12',
-      strokeWidth: 3.5,
+      stroke: '#050712',
+      strokeWidth: 3.6,
       fillAfterStrokeEnabled: true,
       perfectDrawEnabled: false,
     });
@@ -834,21 +995,23 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
       const sec = t / 1000;
       const dtSec = Math.min(0.05, (frame.timeDiff || 16) / 1000);
 
-      magic.outer.rotation(sec * (isAegisDome ? 10 : isTree ? 12 : 20));
-      magic.inner.rotation(sec * (isAegisDome ? -14 : isTree ? -18 : -30));
+      magic.outer.rotation(sec * (isAegisDome ? 11 : isTree ? 12 : 20));
+      magic.inner.rotation(sec * (isAegisDome ? -16 : isTree ? -18 : -30));
       if (magic.updateExtras) magic.updateExtras(t);
-      bgRect.dashOffset(-sec * (isAegisDome ? 14 : 18));
+      bgRect.dashOffset(-sec * (isAegisDome ? 16 : 18));
 
       if (isAegisDome) {
         for (const tw of domeTwinkles) {
-          let nextY = tw.node.y() - tw.riseSpd * dtSec;
-          if (nextY < tw.minY) nextY = tw.maxY;
-          tw.node.x(tw.x0 + Math.sin(sec * 1.4 + tw.phase) * 7);
-          tw.node.y(nextY);
-          const sc = 0.6 + (Math.sin(t * 0.0055 + tw.phase) + 1) * 0.35;
+          if (!tw.fixed) {
+            let nextY = tw.node.y() - tw.riseSpd * dtSec;
+            if (nextY < tw.minY) nextY = tw.maxY;
+            tw.node.x(tw.x0 + Math.sin(sec * 1.45 + tw.phase) * 8);
+            tw.node.y(nextY);
+          }
+          const sc = 0.62 + (Math.sin(t * 0.0058 + tw.phase) + 1) * 0.36;
           tw.node.scale({ x: sc, y: sc });
-          tw.node.rotation(sec * 35 + tw.phase * 40);
-          tw.node.opacity(0.28 + (Math.sin(t * 0.0045 + tw.phase) + 1) * 0.34);
+          tw.node.rotation(sec * (tw.fixed ? 26 : 42) + tw.phase * 40);
+          tw.node.opacity(0.32 + (Math.sin(t * 0.0048 + tw.phase) + 1) * 0.34);
         }
       } else if (isTree) {
         for (const fl of ambientFlowers) {

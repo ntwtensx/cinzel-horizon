@@ -37,6 +37,15 @@ const PIXI_VFX_REGISTRY = {
 };
 
 const ELYSIA_STYLES = new Set(Object.keys(PIXI_ELYSIA_HANDLERS));
+const ELYSIA_STAR_PALETTE = [
+  '#3BAD82',
+  '#EAB37B',
+  '#38BDF8',
+  '#A855F7',
+  '#F472B6',
+  '#FDE047',
+  '#FFFBEB',
+];
 
 // จับคู่พาเลตต์สีวงแหวนชาร์จตามตัวละครและสกิล
 function resolveChargePalette(variant, style, baseColor, isCrit, isFumble) {
@@ -44,7 +53,7 @@ function resolveChargePalette(variant, style, baseColor, isCrit, isFumble) {
     return { primary: '#94A3B8', secondary: '#EF4444', tertiary: '#64748B' };
   }
   if (ELYSIA_STYLES.has(style)) {
-    return { primary: '#3BAD82', secondary: '#EAB37B', tertiary: '#A7F3D0' };
+    return { primary: '#3BAD82', secondary: '#EAB37B', tertiary: '#A855F7' };
   }
   if (style === 'wrath_of_the_ancient_tree') {
     return { primary: '#C084FC', secondary: '#F4DDA7', tertiary: '#E879F9' };
@@ -115,6 +124,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
   const launchDelay = tl.launchMs;
 
   const casterTok = curTokens.find((t) => t.id === vfx.casterId);
+  const isElysia = ELYSIA_STYLES.has(style) || casterTok?.characterId === 'elysia';
   const sigilVariant = resolveSigilVariant(style, casterTok?.characterId || '');
   const isMeleePredator = sigilVariant === 'monster_melee';
 
@@ -144,7 +154,6 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
   const baseCenter = center || origin;
   const baseHitPoints = pathPts.length > 0 ? pathPts : [baseCenter];
 
-  // เบี่ยงวิถีออกด้านข้างเมื่อทอย MISS
   const missSide = Math.random() < 0.5 ? 1 : -1;
   const shouldDeflect =
     isMissed && (vfx.shape === 'single' || vfx.shape === 'chain' || !vfx.shape);
@@ -166,7 +175,8 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
   mainGroup.visible = launchDelay === 0;
   wrapper.addChild(castGroup, mainGroup);
 
-  // ==================== เฟส 3: วงแหวนเวทเฉพาะตัว / ตราอสูร / Predatory Telegraph ====================
+  // ==================== เฟส 3: วงแหวนเวทเฉพาะตัว / ม่านห้วงดาราเอลิเซีย / Predatory Telegraph ====================
+  let castSkyBackdrop = null;
   let castSigil = null;
   let focusRingG = null;
   let releaseWave = null;
@@ -177,15 +187,23 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
   let chargeOrbG = null;
   const gatherMotes = [];
 
-  const castRadius = isBurst ? 74 : isCrit ? 58 : isMeleePredator ? 40 : 48;
+  const castRadius = isBurst ? 78 : isCrit ? 60 : isMeleePredator ? 40 : isElysia ? 54 : 48;
   const pal = resolveChargePalette(sigilVariant, style, color, isCrit, isFumble);
 
   if (launchDelay > castStart && fxOrigin) {
+    // ม่านท้องฟ้ากลางคืนมืดลึกใต้เท้าตอนเอลิเซียชาร์จพลัง เพื่อให้ดาวหลากสีตัดฉากสว่างจ้า
+    if (isElysia && !isFumble) {
+      castSkyBackdrop = new Graphics();
+      castSkyBackdrop.position.set(fxOrigin.x, fxOrigin.y);
+      castSkyBackdrop.blendMode = 'normal';
+      castGroup.addChild(castSkyBackdrop);
+    }
+
     castSigil = createPixiCharacterSigil(sigilVariant, fxOrigin.x, fxOrigin.y, castRadius, {
       primaryHex: pal.primary,
       secondaryHex: pal.secondary,
       tertiaryHex: pal.tertiary,
-      intense: isBurst || isCrit,
+      intense: isBurst || isCrit || isElysia,
     });
     castGroup.addChild(castSigil.container);
 
@@ -202,8 +220,10 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
       releaseWave.blendMode = 'add';
       castGroup.addChild(releaseWave);
 
-      if (sigilVariant === 'demian' && !isFumble) {
-        releaseWave2 = new Sprite(getShockwaveTexture(pal.primary));
+      if ((sigilVariant === 'demian' || isElysia) && !isFumble) {
+        releaseWave2 = new Sprite(
+          getShockwaveTexture(isElysia ? '#A855F7' : pal.primary)
+        );
         releaseWave2.anchor.set(0.5);
         releaseWave2.position.set(fxOrigin.x, fxOrigin.y);
         releaseWave2.alpha = 0;
@@ -220,11 +240,11 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
         castGroup.addChild(releaseBlade);
       }
 
-      castColumn = new Sprite(getBeamPillarTexture(pal.primary));
+      castColumn = new Sprite(getBeamPillarTexture(isElysia ? '#38BDF8' : pal.primary));
       castColumn.anchor.set(0.5, 1);
       castColumn.position.set(fxOrigin.x, fxOrigin.y + 18);
-      castColumn.width = isBurst ? 68 : 40;
-      castColumn.height = isBurst ? 185 : 118;
+      castColumn.width = isBurst ? 72 : 42;
+      castColumn.height = isBurst ? 195 : 124;
       castColumn.alpha = 0;
       castColumn.blendMode = 'add';
       castGroup.addChild(castColumn);
@@ -232,7 +252,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
       coreGlow = new Sprite(getGlowTexture(pal.primary));
       coreGlow.anchor.set(0.5);
       coreGlow.position.set(fxOrigin.x, fxOrigin.y);
-      const cgSize = isBurst ? 148 : 96;
+      const cgSize = isBurst ? 156 : 100;
       coreGlow.width = cgSize;
       coreGlow.height = cgSize;
       coreGlow.alpha = 0;
@@ -244,19 +264,29 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
       chargeOrbG.blendMode = 'add';
       castGroup.addChild(chargeOrbG);
 
-      const moteCount = isBurst ? 20 : isCrit ? 15 : 12;
+      const moteCount = isElysia
+        ? isBurst
+          ? 28
+          : 20
+        : isBurst
+          ? 20
+          : isCrit
+            ? 15
+            : 12;
       const rainbow = ['#FB7185', '#FACC15', '#34D399', '#38BDF8', '#C084FC'];
       for (let i = 0; i < moteCount; i++) {
-        const mHex = isCrit
-          ? rainbow[i % rainbow.length]
-          : i % 3 === 0
-            ? pal.primary
-            : i % 3 === 1
-              ? pal.secondary
-              : pal.tertiary;
+        const mHex = isElysia && !isFumble
+          ? ELYSIA_STAR_PALETTE[i % ELYSIA_STAR_PALETTE.length]
+          : isCrit
+            ? rainbow[i % rainbow.length]
+            : i % 3 === 0
+              ? pal.primary
+              : i % 3 === 1
+                ? pal.secondary
+                : pal.tertiary;
 
         let tex = getStarTexture(mHex);
-        const sz = isBurst ? rand(18, 30) : rand(13, 22);
+        const sz = isBurst ? rand(18, 32) : isElysia ? rand(14, 26) : rand(13, 22);
         let w = sz;
         let h = sz;
 
@@ -282,8 +312,8 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
         gatherMotes.push({
           node: mSp,
           ang: (i / moteCount) * Math.PI * 2 + rand(-0.2, 0.2),
-          startDist: rand(castRadius * 1.25, castRadius * 2.15),
-          spin: rand(2.4, 4.8),
+          startDist: rand(castRadius * 1.25, castRadius * 2.25),
+          spin: rand(2.6, 5.2),
         });
       }
     }
@@ -304,6 +334,17 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
         speedMax: 155,
         sizeMin: 14,
         sizeMax: 24,
+      });
+    }
+
+    // เอลิเซีย: โปรยประกายดาวหลากสีออกจากตัวทุกครั้งที่ปลดปล่อยเวท
+    if (isElysia) {
+      fx.spawnParticles(fxOrigin.x, fxOrigin.y, isBurst ? 26 : 16, ELYSIA_STAR_PALETTE, {
+        kind: 'star',
+        speedMin: 60,
+        speedMax: 195,
+        sizeMin: 14,
+        sizeMax: 28,
       });
     }
 
@@ -385,6 +426,23 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
             const fadeA = !isReleasing ? Math.min(1, ct / 110) : Math.max(0, 1 - relP);
             castSigil.container.alpha = fadeA * 0.96;
 
+            // อัปเดตม่านท้องฟ้ายามค่ำคืนใต้เท้าเอลิเซีย
+            if (castSkyBackdrop) {
+              castSkyBackdrop.clear();
+              const skyR = castRadius * sigilScale * 1.28;
+              castSkyBackdrop
+                .circle(0, 0, skyR)
+                .fill({ color: 0x060a1c, alpha: fadeA * 0.82 });
+              castSkyBackdrop
+                .circle(0, 0, skyR * 0.84)
+                .fill({ color: 0x1d2a43, alpha: fadeA * 0.45 });
+              castSkyBackdrop.circle(0, 0, skyR).stroke({
+                width: 2.2,
+                color: hexToInt('#A855F7'),
+                alpha: fadeA * 0.55,
+              });
+            }
+
             if (focusRingG) {
               focusRingG.clear();
               if (!isReleasing) {
@@ -394,12 +452,19 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
                   color: hexToInt(pal.secondary),
                   alpha: Math.sin(chargeP * Math.PI) * 0.92,
                 });
+                if (isElysia) {
+                  focusRingG.circle(0, 0, ringR * 0.84).stroke({
+                    width: 2,
+                    color: hexToInt('#38BDF8'),
+                    alpha: Math.sin(chargeP * Math.PI) * 0.78,
+                  });
+                }
               }
             }
 
             if (releaseWave) {
               if (isReleasing) {
-                const maxSz = (isBurst ? 148 : 98) * 2.3;
+                const maxSz = (isBurst ? 154 : 102) * 2.3;
                 const sz = 28 + easeOutExpo(relP) * maxSz;
                 releaseWave.width = sz;
                 releaseWave.height = sz;
@@ -410,13 +475,13 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
             }
 
             if (releaseWave2) {
-              if (isReleasing && relP > 0.12) {
-                const p2 = Math.min(1, (relP - 0.12) / 0.88);
-                const maxSz = (isBurst ? 132 : 86) * 2.25;
+              if (isReleasing && relP > 0.1) {
+                const p2 = Math.min(1, (relP - 0.1) / 0.9);
+                const maxSz = (isBurst ? 138 : 92) * 2.25;
                 const sz = 22 + easeOutExpo(p2) * maxSz;
                 releaseWave2.width = sz;
                 releaseWave2.height = sz;
-                releaseWave2.alpha = Math.pow(1 - p2, 1.35) * 0.85;
+                releaseWave2.alpha = Math.pow(1 - p2, 1.35) * 0.88;
               } else {
                 releaseWave2.alpha = 0;
               }
@@ -474,7 +539,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
                 fxOrigin.y + Math.sin(gm.ang + chargeP * 2.8) * dist
               );
               gm.node.rotation = (ct / 1000) * gm.spin;
-              gm.node.alpha = !isReleasing ? Math.sin(chargeP * Math.PI) * 0.96 : 0;
+              gm.node.alpha = !isReleasing ? Math.sin(chargeP * Math.PI) * 0.98 : 0;
             }
           }
         } else if (t > castEnd) {

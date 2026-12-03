@@ -1,111 +1,451 @@
-import { Container, Graphics, Sprite } from 'pixi.js';
+import { Container, Graphics, Sprite, Texture } from 'pixi.js';
 import {
   drawStrokePath,
   easeInOutCubic,
   easeOutCubic,
   easeOutExpo,
   getGlowTexture,
-  getSparkTexture,
   getStarTexture,
   getTaperedCutTexture,
   hexToInt,
+  hexToRgba,
   rand,
   sampleSineWavePath,
 } from './pixiPrimitives.js';
 
+const COSMOS_DEEP = '#060A1C';
+const COSMOS_NAVY = '#1D2A43';
 const EMERALD = '#3BAD82';
 const GOLD = '#EAB37B';
+const CYAN = '#38BDF8';
+const VIOLET = '#A855F7';
+const ROSE = '#F472B6';
 const MINT = '#A7F3D0';
 const STAR_WHITE = '#FFFBEB';
 
+const MULTICOLOR_STARS = [EMERALD, GOLD, CYAN, VIOLET, ROSE, MINT, '#FDE047', STAR_WHITE];
+
+const ELYSIA_TEX_CACHE = new Map();
+
+function getLocalTexture(key, w, h, drawFn) {
+  if (typeof document === 'undefined') return Texture.WHITE;
+  if (ELYSIA_TEX_CACHE.has(key)) return ELYSIA_TEX_CACHE.get(key);
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (ctx) drawFn(ctx, w, h);
+  const tex = Texture.from(canvas);
+  ELYSIA_TEX_CACHE.set(key, tex);
+  return tex;
+}
+
+// ==================== Texture 1: ม่านท้องฟ้ากลางคืนเนบิวลาหลากสี (โหมด normal เพื่อสร้างมิติอวกาศมืดตัดแสงดาว) ====================
+function getCosmicNightSkyTexture(variant = 'galaxy') {
+  return getLocalTexture(`elysia:nightsky:${variant}`, 256, 256, (ctx, w, h) => {
+    const cx = w / 2;
+    const cy = h / 2;
+    const r = w * 0.47;
+
+    // 1. พื้นท้องฟ้าห้วงอวกาศมืดสนิทไล่เฟดขอบนุ่ม
+    const base = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
+    base.addColorStop(0, 'rgba(5, 8, 22, 0.96)');
+    base.addColorStop(0.52, 'rgba(13, 21, 48, 0.88)');
+    base.addColorStop(0.78, 'rgba(29, 42, 67, 0.52)');
+    base.addColorStop(1, 'rgba(6, 10, 28, 0)');
+    ctx.fillStyle = base;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. ก้อนเมฆเนบิวลาหลากสีด้านในท้องฟ้ามืด
+    const clouds =
+      variant === 'supernova'
+        ? [
+            [cx - 34, cy - 26, 66, ROSE, 0.44],
+            [cx + 38, cy - 18, 62, GOLD, 0.46],
+            [cx + 16, cy + 36, 68, VIOLET, 0.46],
+            [cx - 32, cy + 28, 60, CYAN, 0.4],
+            [cx, cy, 56, EMERALD, 0.36],
+          ]
+        : [
+            [cx - 36, cy - 22, 68, VIOLET, 0.42],
+            [cx + 34, cy - 26, 64, EMERALD, 0.46],
+            [cx + 26, cy + 34, 66, CYAN, 0.4],
+            [cx - 28, cy + 30, 58, ROSE, 0.38],
+            [cx, cy - 4, 52, GOLD, 0.28],
+          ];
+
+    ctx.save();
+    ctx.globalCompositeOperation = 'lighter';
+    for (const [nx, ny, nr, hex, alpha] of clouds) {
+      const ng = ctx.createRadialGradient(nx, ny, 2, nx, ny, nr);
+      ng.addColorStop(0, hexToRgba(hex, alpha));
+      ng.addColorStop(0.55, hexToRgba(hex, alpha * 0.35));
+      ng.addColorStop(1, hexToRgba(hex, 0));
+      ctx.fillStyle = ng;
+      ctx.beginPath();
+      ctx.arc(nx, ny, nr, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. กาแล็กซี่เกลียวบางๆ + ดวงดาวหลากสีระยิบระยับ 56 ดวง
+    for (let i = 0; i < 56; i++) {
+      const a = i * 2.39996; // Golden angle กระจายดาวสม่ำเสมอไม่กระจุก
+      const dist = Math.sqrt((i + 1) / 56) * (r * 0.86);
+      const sx = cx + Math.cos(a) * dist;
+      const sy = cy + Math.sin(a) * dist;
+      const hex = MULTICOLOR_STARS[i % MULTICOLOR_STARS.length];
+      const isBright = i % 5 === 0;
+
+      if (isBright) {
+        const len = 5.5 + (i % 4) * 1.4;
+        ctx.strokeStyle = hexToRgba(hex, 0.92);
+        ctx.lineWidth = 1.25;
+        ctx.beginPath();
+        ctx.moveTo(sx - len, sy);
+        ctx.lineTo(sx + len, sy);
+        ctx.moveTo(sx, sy - len);
+        ctx.lineTo(sx, sy + len);
+        ctx.stroke();
+
+        ctx.fillStyle = '#FFFFFF';
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.9, 0, Math.PI * 2);
+        ctx.fill();
+      } else {
+        ctx.fillStyle = hexToRgba(hex, 0.85);
+        ctx.beginPath();
+        ctx.arc(sx, sy, 0.9 + (i % 3) * 0.45, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  });
+}
+
+// ==================== Texture 2: วงแหวนดาราจักร 12 แฉกหลากสีระยิบระยับ (GPU Sprite ลื่น 60fps) ====================
+function getCelestialMandalaTexture() {
+  return getLocalTexture('elysia:mandala_v2', 256, 256, (ctx, w, h) => {
+    const cx = w / 2;
+    const cy = h / 2;
+    const r = 112;
+
+    ctx.save();
+    // วงแหวนขอบนอกไล่สีปริซึมดารา
+    const ringGrad = ctx.createLinearGradient(16, 16, w - 16, h - 16);
+    ringGrad.addColorStop(0, EMERALD);
+    ringGrad.addColorStop(0.25, CYAN);
+    ringGrad.addColorStop(0.5, GOLD);
+    ringGrad.addColorStop(0.75, ROSE);
+    ringGrad.addColorStop(1, VIOLET);
+
+    ctx.strokeStyle = ringGrad;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = hexToRgba(GOLD, 0.78);
+    ctx.lineWidth = 1.4;
+    ctx.setLineDash([6, 5]);
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.88, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+
+    // ดาวเรขาคณิต 3 ชั้น (สี่เหลี่ยม 3 วงซ้อนมุม 30° เกิดเป็นดารา 12 แฉก)
+    const polyColors = [EMERALD, GOLD, CYAN];
+    for (let p = 0; p < 3; p++) {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate((p * Math.PI) / 6);
+      ctx.strokeStyle = hexToRgba(polyColors[p], 0.85);
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      for (let i = 0; i < 4; i++) {
+        const a = (i * Math.PI) / 2;
+        const px = Math.cos(a) * (r * 0.86);
+        const py = Math.sin(a) * (r * 0.86);
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // กลุ่มดาว 12 ทิศหลากสีตามขอบวงแหวน
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      const sx = cx + Math.cos(a) * (r * 0.94);
+      const sy = cy + Math.sin(a) * (r * 0.94);
+      const hex = MULTICOLOR_STARS[i % MULTICOLOR_STARS.length];
+      const starR = i % 3 === 0 ? 9 : 6;
+
+      ctx.fillStyle = hex;
+      ctx.beginPath();
+      ctx.moveTo(sx, sy - starR);
+      ctx.quadraticCurveTo(sx + 1.8, sy - 1.8, sx + starR, sy);
+      ctx.quadraticCurveTo(sx + 1.8, sy + 1.8, sx, sy + starR);
+      ctx.quadraticCurveTo(sx - 1.8, sy + 1.8, sx - starR, sy);
+      ctx.quadraticCurveTo(sx - 1.8, sy - 1.8, sx, sy - starR);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    // วงแหวนใจกลาง
+    ctx.strokeStyle = hexToRgba(STAR_WHITE, 0.85);
+    ctx.lineWidth = 1.8;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
+// ==================== Texture 3: หัวมังกรดาราอลังการ (Astral Dragon Crest พุ่งนำหน้าลำแสง Burst) ====================
+function getAstralDragonHeadTexture() {
+  return getLocalTexture('elysia:dragon_head_v1', 256, 160, (ctx, w, h) => {
+    const cy = h / 2;
+    ctx.save();
+
+    // ออร่าเนบิวลาหลากสีโอบรอบหัวมังกร
+    const aura = ctx.createRadialGradient(132, cy, 10, 128, cy, 118);
+    aura.addColorStop(0, 'rgba(255, 251, 235, 0.85)');
+    aura.addColorStop(0.28, hexToRgba(EMERALD, 0.65));
+    aura.addColorStop(0.58, hexToRgba(VIOLET, 0.42));
+    aura.addColorStop(0.82, hexToRgba(CYAN, 0.24));
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = aura;
+    ctx.fillRect(0, 0, w, h);
+
+    // แผงคอประกายดาวพริ้วไหวด้านหลัง (ม่วง-ชมพู-ฟ้า)
+    const maneColors = [VIOLET, ROSE, CYAN, EMERALD];
+    for (let i = 0; i < 4; i++) {
+      const dir = i % 2 === 0 ? -1 : 1;
+      const spread = 24 + Math.floor(i / 2) * 18;
+      ctx.beginPath();
+      ctx.moveTo(138, cy + dir * 10);
+      ctx.quadraticCurveTo(78, cy + dir * (spread + 18), 14, cy + dir * (spread + 6));
+      ctx.quadraticCurveTo(68, cy + dir * (spread - 2), 124, cy + dir * 4);
+      ctx.closePath();
+      ctx.fillStyle = hexToRgba(maneColors[i], 0.78);
+      ctx.fill();
+    }
+
+    // เขามังกรดาราคู่สีทอง-มรกตพุ่งไปด้านหลัง
+    for (const dir of [-1, 1]) {
+      const hornGrad = ctx.createLinearGradient(34, cy + dir * 56, 152, cy + dir * 16);
+      hornGrad.addColorStop(0, GOLD);
+      hornGrad.addColorStop(0.55, '#FFFBEB');
+      hornGrad.addColorStop(1, EMERALD);
+
+      ctx.beginPath();
+      ctx.moveTo(148, cy + dir * 16);
+      ctx.bezierCurveTo(116, cy + dir * 48, 72, cy + dir * 64, 24, cy + dir * 52);
+      ctx.bezierCurveTo(68, cy + dir * 48, 102, cy + dir * 34, 130, cy + dir * 12);
+      ctx.closePath();
+      ctx.fillStyle = hornGrad;
+      ctx.fill();
+      ctx.strokeStyle = '#FFFFFF';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+    }
+
+    // โครงกะโหลกและขากรรไกรมังกรดารา (ห้วงอวกาศมืดขอบทอง-มรกตสว่างจ้า)
+    const headGrad = ctx.createLinearGradient(88, cy, 242, cy);
+    headGrad.addColorStop(0, '#0B1330');
+    headGrad.addColorStop(0.45, '#1D2A43');
+    headGrad.addColorStop(0.78, EMERALD);
+    headGrad.addColorStop(1, '#FFFBEB');
+
+    ctx.beginPath();
+    ctx.moveTo(92, cy - 28);
+    ctx.lineTo(156, cy - 34);
+    ctx.lineTo(208, cy - 18);
+    ctx.lineTo(244, cy - 4); // ปลายจมูกบน
+    ctx.lineTo(212, cy + 4);
+    ctx.lineTo(234, cy + 16); // ขากรรไกรล่างอ้าพ่นพลัง
+    ctx.lineTo(188, cy + 28);
+    ctx.lineTo(142, cy + 32);
+    ctx.lineTo(92, cy + 24);
+    ctx.quadraticCurveTo(114, cy, 92, cy - 28);
+    ctx.closePath();
+    ctx.fillStyle = headGrad;
+    ctx.fill();
+    ctx.strokeStyle = GOLD;
+    ctx.lineWidth = 2.6;
+    ctx.stroke();
+
+    // ดวงตามังกรเรืองแสงทองขาวเจิดจ้า
+    ctx.beginPath();
+    ctx.moveTo(156, cy - 14);
+    ctx.lineTo(184, cy - 8);
+    ctx.lineTo(164, cy - 3);
+    ctx.closePath();
+    ctx.fillStyle = '#FFFFFF';
+    ctx.fill();
+    ctx.strokeStyle = '#FDE047';
+    ctx.lineWidth = 1.6;
+    ctx.stroke();
+
+    // ประกายดาวกลางหน้าผากมังกร
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.moveTo(136, cy - 10);
+    ctx.lineTo(140, cy - 2);
+    ctx.lineTo(148, cy);
+    ctx.lineTo(140, cy + 2);
+    ctx.lineTo(136, cy + 10);
+    ctx.lineTo(132, cy + 2);
+    ctx.lineTo(124, cy);
+    ctx.lineTo(132, cy - 2);
+    ctx.closePath();
+    ctx.fill();
+
+    ctx.restore();
+  });
+}
+
+// ตัวช่วยสร้างม่านท้องฟ้ากลางคืน (โหมด normal) ที่เฟดเข้า-ออกนุ่มนวลและหมุนช้าๆ
+function addCosmicNightBackdrop(fx, x, y, maxDiameter, { delay = 0, dur = 1600, peak = 0.88, variant = 'galaxy', rotSpeed = 0.28 } = {}) {
+  const sp = new Sprite(getCosmicNightSkyTexture(variant));
+  sp.anchor.set(0.5);
+  sp.position.set(x, y);
+  sp.width = maxDiameter * 0.25;
+  sp.height = maxDiameter * 0.25;
+  sp.alpha = 0;
+  sp.blendMode = 'normal';
+  fx.addChild(sp);
+
+  fx.addUpdater((mt) => {
+    const lt = mt - delay;
+    if (lt < 0 || lt > dur) {
+      sp.alpha = 0;
+      return;
+    }
+    const p = lt / dur;
+    const grow = easeOutExpo(Math.min(1, p / 0.24));
+    const sz = maxDiameter * (0.28 + grow * 0.72);
+    sp.width = sz;
+    sp.height = sz;
+    sp.rotation = (lt / 1000) * rotSpeed;
+    const fade = p < 0.16 ? p / 0.16 : p < 0.72 ? 1 : Math.max(0, 1 - (p - 0.72) / 0.28);
+    sp.alpha = fade * peak;
+  });
+
+  return sp;
+}
+
 export const PIXI_ELYSIA_HANDLERS = {
-  // 1. ศรดาราโปรยปราย (Starfall Bolts) — กระสุนดาวตก 5 นัดพุ่งเฉียงจากฟากฟ้าถล่มวง 3×3
+  // ==================== 1. ศรดาราโปรยปราย (Starfall Bolts) — ท้องฟ้ามืดเปิดรอยแยก + ดาวตก 7 สี + เส้นกลุ่มดาว 3×3 ====================
   starfall_bolts(fx, { fxCenter, hitPoints, areaR }) {
-    fx.setDuration(1850);
+    fx.setDuration(2050);
     const center = fxCenter;
 
-    // วงแหวนดาราเล็งพื้นที่ 3×3
-    fx.addAstrolabe(
-      center.x,
-      center.y,
-      areaR * 0.92,
-      {
-        primaryHex: EMERALD,
-        secondaryHex: GOLD,
-        tertiaryHex: MINT,
-        outerSpeed: 1.2,
-        midSpeed: -1.7,
-        arcInterval: 120,
-      },
-      1500
-    );
+    // ฉากท้องฟ้ากลางคืนมืดตัดประกายดาวรองพื้น 3×3
+    addCosmicNightBackdrop(fx, center.x, center.y, areaR * 2.55, {
+      dur: 1750,
+      peak: 0.82,
+      rotSpeed: 0.24,
+    });
 
-    // จุดตกของดาวตก 5 นัด (กระจายทั่ว 3×3 + เน้นจุดเป้าหมาย)
+    const mandala = new Sprite(getCelestialMandalaTexture());
+    mandala.anchor.set(0.5);
+    mandala.position.set(center.x, center.y);
+    mandala.width = areaR * 1.95;
+    mandala.height = areaR * 1.95;
+    mandala.blendMode = 'add';
+    fx.addSpinner(mandala, 0.7, 1, 1650);
+
+    // จุดตกของดาวตก 7 สีรอบพื้นที่ 3×3
     const impactPts = [
       hitPoints[0] || center,
-      { x: center.x - areaR * 0.45, y: center.y - areaR * 0.32 },
-      { x: center.x + areaR * 0.44, y: center.y - areaR * 0.25 },
-      { x: center.x - areaR * 0.34, y: center.y + areaR * 0.4 },
-      { x: center.x + areaR * 0.36, y: center.y + areaR * 0.34 },
+      { x: center.x - areaR * 0.56, y: center.y - areaR * 0.38 },
+      { x: center.x + areaR * 0.54, y: center.y - areaR * 0.34 },
+      { x: center.x - areaR * 0.48, y: center.y + areaR * 0.44 },
+      { x: center.x + areaR * 0.52, y: center.y + areaR * 0.38 },
+      { x: center.x, y: center.y - areaR * 0.54 },
+      { x: center.x + areaR * 0.12, y: center.y + areaR * 0.5 },
     ];
+
+    const cometPalette = [EMERALD, GOLD, CYAN, ROSE, VIOLET, MINT, '#FDE047'];
 
     const trailG = new Graphics();
     trailG.blendMode = 'add';
     fx.addChild(trailG);
 
     const meteors = impactPts.map((pt, idx) => {
-      const startAt = idx * 85;
-      const flightDur = 230;
+      const startAt = idx * 62;
+      const flightDur = 215;
       const hitAt = startAt + flightDur;
-      const skyPt = { x: pt.x - 125 + rand(-22, 22), y: pt.y - 260 + rand(-20, 20) };
-      const mainHex = idx % 2 === 0 ? EMERALD : GOLD;
+      const skyPt = { x: pt.x - 145 + rand(-24, 24), y: pt.y - 290 + rand(-24, 24) };
+      const mainHex = cometPalette[idx % cometPalette.length];
 
       const node = new Container();
       node.alpha = 0;
 
       const head = new Sprite(getTaperedCutTexture(mainHex, '#FFFFFF'));
       head.anchor.set(0.5);
-      head.width = 74;
-      head.height = 22;
+      head.width = 86;
+      head.height = 24;
       head.blendMode = 'add';
 
       const star = new Sprite(getStarTexture(STAR_WHITE));
       star.anchor.set(0.5);
-      star.x = 20;
-      star.width = 30;
-      star.height = 30;
+      star.x = 24;
+      star.width = 34;
+      star.height = 34;
       star.blendMode = 'add';
 
       node.addChild(head, star);
       fx.addChild(node);
 
-      fx.addGlowBurst(pt.x, pt.y, mainHex, 20, 140, hitAt, 460, 0.94);
-      fx.addShockwave(pt.x, pt.y, mainHex, 8, 66, hitAt, 520, 0.9);
-      fx.spawnParticles(pt.x, pt.y, 12, [EMERALD, GOLD, MINT, STAR_WHITE], {
+      fx.addGlowBurst(pt.x, pt.y, mainHex, 22, 154, hitAt, 480, 0.96);
+      fx.addShockwave(pt.x, pt.y, mainHex, 8, 72, hitAt, 560, 0.92);
+      fx.spawnParticles(pt.x, pt.y, 12, [mainHex, GOLD, STAR_WHITE, CYAN], {
         kind: 'star',
         delayBase: hitAt,
-        speedMin: 60,
-        speedMax: 195,
+        speedMin: 65,
+        speedMax: 215,
         sizeMin: 12,
-        sizeMax: 24,
+        sizeMax: 26,
       });
 
       return { skyPt, pt, startAt, flightDur, hitAt, mainHex, node, star };
     });
 
-    // ระลอกแสงปิดท้ายตรงจุดศูนย์กลาง (impactMs = 520ms)
-    fx.addShockwave(center.x, center.y, GOLD, 16, areaR * 1.05, 520, 620, 0.92);
-    fx.spawnParticles(center.x, center.y, 18, [EMERALD, GOLD, STAR_WHITE], {
+    // ปะทุแสงปริซึมปิดท้ายตรงจังหวะ Impact (520ms)
+    fx.addGlowBurst(center.x, center.y, STAR_WHITE, 34, areaR * 2.1, 520, 620, 0.94);
+    fx.addShockwave(center.x, center.y, GOLD, 16, areaR * 1.15, 520, 680, 0.95);
+    fx.addShockwave(center.x, center.y, VIOLET, 12, areaR * 1.24, 590, 660, 0.88);
+    fx.spawnParticles(center.x, center.y, 28, MULTICOLOR_STARS, {
       kind: 'spark',
-      delayBase: 510,
-      speedMin: 80,
-      speedMax: 240,
+      delayBase: 515,
+      speedMin: 95,
+      speedMax: 275,
       sizeMin: 12,
-      sizeMax: 24,
+      sizeMax: 26,
     });
 
     fx.addUpdater((mt) => {
       trailG.clear();
+
+      // เส้นกลุ่มดาว (Constellation Lines) เชื่อมจุดตกของดาวตกที่ลงพื้นแล้ว
+      const landed = meteors.filter((m) => mt >= m.hitAt && mt < 1450);
+      if (landed.length >= 2) {
+        const lineFade = mt < 1050 ? 0.72 : Math.max(0, 1 - (mt - 1050) / 400) * 0.72;
+        for (let i = 0; i < landed.length - 1; i++) {
+          const a = landed[i];
+          const b = landed[i + 1];
+          trailG.moveTo(a.pt.x, a.pt.y).lineTo(b.pt.x, b.pt.y);
+          trailG.stroke({ width: 2.2, color: hexToInt(a.mainHex), alpha: lineFade, cap: 'round' });
+          trailG.moveTo(a.pt.x, a.pt.y).lineTo(b.pt.x, b.pt.y);
+          trailG.stroke({ width: 1, color: 0xffffff, alpha: lineFade * 0.9 });
+        }
+      }
+
       for (const m of meteors) {
         const lt = mt - m.startAt;
         if (lt < 0 || lt > m.flightDur) {
@@ -120,254 +460,358 @@ export const PIXI_ELYSIA_HANDLERS = {
         m.node.alpha = 1;
         m.node.position.set(curX, curY);
         m.node.rotation = ang;
-        m.star.rotation = mt * 0.025;
+        m.star.rotation = mt * 0.03;
 
-        const tailP = Math.max(0, p - 0.52);
+        const tailP = Math.max(0, p - 0.56);
         const tailX = m.skyPt.x + (m.pt.x - m.skyPt.x) * tailP;
         const tailY = m.skyPt.y + (m.pt.y - m.skyPt.y) * tailP;
         trailG.moveTo(tailX, tailY).lineTo(curX, curY);
-        trailG.stroke({ width: 7, color: hexToInt(m.mainHex), alpha: 0.72, cap: 'round' });
+        trailG.stroke({ width: 10, color: hexToInt(m.mainHex), alpha: 0.45, cap: 'round' });
         trailG.moveTo(tailX, tailY).lineTo(curX, curY);
-        trailG.stroke({ width: 2.5, color: 0xffffff, alpha: 0.95, cap: 'round' });
+        trailG.stroke({ width: 4.2, color: hexToInt(m.mainHex), alpha: 0.85, cap: 'round' });
+        trailG.moveTo(tailX, tailY).lineTo(curX, curY);
+        trailG.stroke({ width: 1.8, color: 0xffffff, alpha: 0.98, cap: 'round' });
       }
     });
   },
 
-  // 2. ม่านดารากาลพิทักษ์ (Celestial Aegis Dome) — คลื่นโดมคริสตัล 5×5 แผ่กางออกรอบตัวเอลิเซีย
+  // ==================== 2. ม่านดารากาลพิทักษ์ (Celestial Aegis Dome) — โดมท้องฟ้ากลางคืน 5×5 + ออโรร่าหลากสี ====================
   celestial_aegis_dome(fx, { fxOrigin, areaR }) {
-    fx.setDuration(1950);
+    fx.setDuration(2200);
     const expandAt = 480;
+
+    addCosmicNightBackdrop(fx, fxOrigin.x, fxOrigin.y, areaR * 2.45, {
+      delay: 120,
+      dur: 1950,
+      peak: 0.9,
+      rotSpeed: 0.2,
+    });
+
+    const mandalaOuter = new Sprite(getCelestialMandalaTexture());
+    mandalaOuter.anchor.set(0.5);
+    mandalaOuter.position.set(fxOrigin.x, fxOrigin.y);
+    mandalaOuter.width = areaR * 2.12;
+    mandalaOuter.height = areaR * 2.12;
+    mandalaOuter.blendMode = 'add';
+    fx.addSpinner(mandalaOuter, 0.55, 1, 2000);
 
     fx.addAstrolabe(
       fxOrigin.x,
       fxOrigin.y,
-      areaR * 1.02,
+      areaR * 0.82,
       {
         primaryHex: EMERALD,
         secondaryHex: GOLD,
-        tertiaryHex: MINT,
+        tertiaryHex: CYAN,
         intense: true,
-        outerSpeed: 0.95,
-        midSpeed: -1.35,
-        arcInterval: 110,
+        outerSpeed: -0.95,
+        midSpeed: 1.4,
+        arcInterval: 95,
       },
-      1800
+      1950
     );
 
-    fx.addPillar(fxOrigin.x, fxOrigin.y + 18, EMERALD, 64, 240, 0, 560);
-    fx.addGlowBurst(fxOrigin.x, fxOrigin.y, EMERALD, 36, areaR * 2.1, expandAt, 760, 0.88);
-    fx.addShockwave(fxOrigin.x, fxOrigin.y, EMERALD, 18, areaR * 1.08, expandAt, 780, 0.96);
-    fx.addShockwave(fxOrigin.x, fxOrigin.y, GOLD, 12, areaR * 1.02, expandAt + 110, 740, 0.9);
+    fx.addPillar(fxOrigin.x, fxOrigin.y + 20, EMERALD, 78, 280, 0, 620);
+    fx.addPillar(fxOrigin.x, fxOrigin.y + 20, VIOLET, 44, 280, 70, 560);
 
-    fx.spawnParticles(fxOrigin.x, fxOrigin.y, 34, [EMERALD, GOLD, MINT, STAR_WHITE], {
+    fx.addGlowBurst(fxOrigin.x, fxOrigin.y, STAR_WHITE, 42, areaR * 2.35, expandAt, 760, 0.92);
+    fx.addShockwave(fxOrigin.x, fxOrigin.y, EMERALD, 20, areaR * 1.12, expandAt, 820, 0.98);
+    fx.addShockwave(fxOrigin.x, fxOrigin.y, GOLD, 16, areaR * 1.06, expandAt + 85, 800, 0.92);
+    fx.addShockwave(fxOrigin.x, fxOrigin.y, CYAN, 12, areaR * 1.18, expandAt + 170, 780, 0.88);
+    fx.addShockwave(fxOrigin.x, fxOrigin.y, VIOLET, 10, areaR * 1.24, expandAt + 250, 760, 0.82);
+
+    fx.spawnParticles(fxOrigin.x, fxOrigin.y, 48, MULTICOLOR_STARS, {
       kind: 'star',
       delayBase: expandAt,
+      spread: areaR * 0.45,
       speedMin: 55,
-      speedMax: 215,
-      upDraft: 24,
+      speedMax: 245,
+      upDraft: 34,
+      sizeMin: 14,
+      sizeMax: 32,
+    });
+  },
+
+  // ==================== 3. มหานวดาราปะทุ (Supernova Detonation) — หลุมดำกาแล็กซี่ดูดดาว -> ระเบิดมหานวดาราหลากสี 5×5 ====================
+  supernova_detonation(fx, { fxCenter, areaR }) {
+    fx.setDuration(2450);
+    const boomAt = 640;
+
+    // ฉากอวกาศมืดสนิทก่อนและหลังการปะทุ
+    addCosmicNightBackdrop(fx, fxCenter.x, fxCenter.y, areaR * 2.65, {
+      variant: 'supernova',
+      dur: 2250,
+      peak: 0.94,
+      rotSpeed: -0.45,
+    });
+
+    const mandala = new Sprite(getCelestialMandalaTexture());
+    mandala.anchor.set(0.5);
+    mandala.position.set(fxCenter.x, fxCenter.y);
+    mandala.width = areaR * 2.05;
+    mandala.height = areaR * 2.05;
+    mandala.blendMode = 'add';
+    fx.addSpinner(mandala, -1.1, 1, 2100);
+
+    const vortexG = new Graphics();
+    vortexG.blendMode = 'add';
+    fx.addChild(vortexG);
+
+    // ดาวหลากสี 18 ดวงถูกดูดวนเข้าสู่แกนก่อนระเบิด
+    const pullStars = Array.from({ length: 18 }).map((_, i) => {
+      const hex = MULTICOLOR_STARS[i % MULTICOLOR_STARS.length];
+      const sp = new Sprite(getStarTexture(hex));
+      sp.anchor.set(0.5);
+      const sz = rand(14, 26);
+      sp.width = sz;
+      sp.height = sz;
+      sp.alpha = 0;
+      sp.blendMode = 'add';
+      fx.addChild(sp);
+      return {
+        node: sp,
+        ang0: (i / 18) * Math.PI * 2,
+        r0: rand(areaR * 0.72, areaR * 1.15),
+      };
+    });
+
+    fx.addUpdater((mt) => {
+      vortexG.clear();
+      if (mt < boomAt) {
+        const p = easeInOutCubic(mt / boomAt);
+        const r = Math.max(6, areaR * 0.88 * (1 - p * 0.88));
+        // วงแหวนบีบอัด 3 สี
+        vortexG.circle(fxCenter.x, fxCenter.y, r).stroke({ width: 4.5, color: hexToInt(ROSE), alpha: 0.4 + p * 0.58 });
+        vortexG.circle(fxCenter.x, fxCenter.y, r * 0.75).stroke({ width: 3.2, color: hexToInt(CYAN), alpha: 0.4 + p * 0.55 });
+        vortexG.circle(fxCenter.x, fxCenter.y, r * 0.5).stroke({ width: 2.8, color: hexToInt(GOLD), alpha: 0.5 + p * 0.5 });
+
+        // แกนหลุมดำขอบขาวสว่างจัด
+        vortexG.circle(fxCenter.x, fxCenter.y, 10 + p * 26).fill({ color: hexToInt(COSMOS_DEEP), alpha: 0.95 });
+        vortexG.circle(fxCenter.x, fxCenter.y, 8 + p * 22).stroke({ width: 4, color: 0xffffff, alpha: 0.65 + p * 0.35 });
+
+        for (const ps of pullStars) {
+          const dist = ps.r0 * (1 - Math.pow(p, 1.3));
+          const a = ps.ang0 + p * 4.4;
+          ps.node.position.set(fxCenter.x + Math.cos(a) * dist, fxCenter.y + Math.sin(a) * dist);
+          ps.node.rotation = mt * 0.01;
+          ps.node.alpha = Math.sin(p * Math.PI) * 0.96;
+        }
+      } else {
+        for (const ps of pullStars) ps.node.alpha = 0;
+
+        // แฉกรัศมีดาวระเบิด 12 เส้นหลากสีหลังวินาทีปะทุ
+        const bt = mt - boomAt;
+        if (bt < 680) {
+          const bp = bt / 680;
+          const rayLen = areaR * (0.35 + easeOutExpo(bp) * 1.05);
+          const fade = Math.pow(1 - bp, 1.4);
+          for (let i = 0; i < 12; i++) {
+            const a = (i / 12) * Math.PI * 2 + bp * 0.25;
+            const hex = MULTICOLOR_STARS[i % MULTICOLOR_STARS.length];
+            vortexG
+              .moveTo(fxCenter.x, fxCenter.y)
+              .lineTo(fxCenter.x + Math.cos(a) * rayLen, fxCenter.y + Math.sin(a) * rayLen);
+            vortexG.stroke({ width: (i % 2 === 0 ? 7 : 4) * fade, color: hexToInt(hex), alpha: 0.85 * fade, cap: 'round' });
+          }
+        }
+      }
+    });
+
+    // คลื่นกระแทกมหานวดารา 4 ชั้นหลากสีที่ 640ms
+    fx.addGlowBurst(fxCenter.x, fxCenter.y, STAR_WHITE, 46, areaR * 2.65, boomAt, 760, 1.0);
+    fx.addGlowBurst(fxCenter.x, fxCenter.y, VIOLET, 34, areaR * 2.4, boomAt + 55, 880, 0.9);
+    fx.addShockwave(fxCenter.x, fxCenter.y, GOLD, 22, areaR * 1.18, boomAt, 880, 0.98);
+    fx.addShockwave(fxCenter.x, fxCenter.y, ROSE, 18, areaR * 1.26, boomAt + 80, 860, 0.94);
+    fx.addShockwave(fxCenter.x, fxCenter.y, CYAN, 14, areaR * 1.34, boomAt + 160, 840, 0.9);
+    fx.addShockwave(fxCenter.x, fxCenter.y, EMERALD, 10, areaR * 1.42, boomAt + 240, 820, 0.85);
+
+    fx.spawnParticles(fxCenter.x, fxCenter.y, 52, MULTICOLOR_STARS, {
+      kind: 'star',
+      delayBase: boomAt,
+      speedMin: 85,
+      speedMax: 340,
+      sizeMin: 14,
+      sizeMax: 34,
+    });
+    fx.spawnParticles(fxCenter.x, fxCenter.y, 40, MULTICOLOR_STARS, {
+      kind: 'spark',
+      delayBase: boomAt,
+      speedMin: 120,
+      speedMax: 365,
       sizeMin: 14,
       sizeMax: 30,
     });
   },
 
-  // 3. มหานวดาราปะทุ (Supernova Detonation) — อัดแสงดาวเข้าจุดศูนย์กลาง -> ระเบิดมหานวดารา 5×5
-  supernova_detonation(fx, { fxCenter, areaR }) {
-    fx.setDuration(2200);
-    const boomAt = 640;
-
-    const coreG = new Graphics();
-    coreG.blendMode = 'add';
-    fx.addChild(coreG);
-
-    fx.addAstrolabe(
-      fxCenter.x,
-      fxCenter.y,
-      areaR * 0.95,
-      {
-        primaryHex: GOLD,
-        secondaryHex: EMERALD,
-        tertiaryHex: STAR_WHITE,
-        intense: true,
-        outerSpeed: 1.5,
-        midSpeed: -2.2,
-        arcInterval: 80,
-      },
-      1900
-    );
-
-    fx.addUpdater((mt) => {
-      coreG.clear();
-      if (mt < boomAt) {
-        const p = easeInOutCubic(mt / boomAt);
-        const r = Math.max(4, areaR * 0.78 * (1 - p * 0.86));
-        coreG.circle(fxCenter.x, fxCenter.y, r).stroke({
-          width: 3 + p * 4,
-          color: hexToInt(GOLD),
-          alpha: 0.4 + p * 0.58,
-        });
-        coreG.circle(fxCenter.x, fxCenter.y, 6 + p * 24).fill({
-          color: 0xffffff,
-          alpha: 0.45 + p * 0.55,
-        });
-      }
-    });
-
-    // จังหวะระเบิด 640ms
-    fx.addGlowBurst(fxCenter.x, fxCenter.y, STAR_WHITE, 40, areaR * 2.45, boomAt, 720, 0.98);
-    fx.addGlowBurst(fxCenter.x, fxCenter.y, EMERALD, 30, areaR * 2.25, boomAt + 60, 820, 0.92);
-    fx.addShockwave(fxCenter.x, fxCenter.y, GOLD, 20, areaR * 1.15, boomAt, 860, 0.98);
-    fx.addShockwave(fxCenter.x, fxCenter.y, EMERALD, 14, areaR * 1.24, boomAt + 110, 840, 0.92);
-
-    fx.spawnParticles(fxCenter.x, fxCenter.y, 38, [GOLD, EMERALD, MINT, STAR_WHITE], {
-      kind: 'star',
-      delayBase: boomAt,
-      speedMin: 90,
-      speedMax: 310,
-      sizeMin: 14,
-      sizeMax: 32,
-    });
-    fx.spawnParticles(fxCenter.x, fxCenter.y, 32, [GOLD, EMERALD, STAR_WHITE], {
-      kind: 'spark',
-      delayBase: boomAt,
-      speedMin: 120,
-      speedMax: 340,
-      sizeMin: 14,
-      sizeMax: 28,
-    });
-  },
-
-  // 4. หยาดแสงดารา (Starlight Mend) — เสาแสงและละอองดาวเยียวยาเป้าหมายเดี่ยวฉับพลัน
+  // ==================== 4. หยาดแสงดารา (Starlight Mend) — วงท้องฟ้ายามค่ำ + ริบบิ้นแสงดาวหลากสีเยียวยา ====================
   starlight_mend(fx, { fxCenter, hitPoints }) {
-    fx.setDuration(1450);
+    fx.setDuration(1600);
     const pt = hitPoints[0] || fxCenter;
 
-    fx.addPillar(pt.x, pt.y + 18, MINT, 44, 195, 0, 760);
-    fx.addGlowBurst(pt.x, pt.y, EMERALD, 18, 130, 80, 620, 0.9);
-    fx.addShockwave(pt.x, pt.y, MINT, 8, 62, 160, 560, 0.88);
-    fx.addShockwave(pt.x, pt.y, GOLD, 6, 48, 280, 520, 0.82);
+    addCosmicNightBackdrop(fx, pt.x, pt.y, 142, { dur: 1450, peak: 0.78, rotSpeed: 0.35 });
 
-    fx.spawnParticles(pt.x, pt.y, 22, [MINT, EMERALD, GOLD, STAR_WHITE], {
+    fx.addPillar(pt.x, pt.y + 20, EMERALD, 52, 225, 0, 820);
+    fx.addPillar(pt.x, pt.y + 20, GOLD, 26, 225, 80, 740);
+    fx.addGlowBurst(pt.x, pt.y, EMERALD, 22, 152, 90, 680, 0.92);
+    fx.addShockwave(pt.x, pt.y, MINT, 8, 70, 140, 580, 0.92);
+    fx.addShockwave(pt.x, pt.y, GOLD, 6, 58, 250, 560, 0.88);
+    fx.addShockwave(pt.x, pt.y, CYAN, 6, 48, 360, 520, 0.82);
+
+    fx.spawnParticles(pt.x, pt.y, 32, [MINT, EMERALD, GOLD, CYAN, ROSE, STAR_WHITE], {
       kind: 'star',
-      delayBase: 40,
-      speedMin: 25,
-      speedMax: 115,
-      upDraft: 65,
+      delayBase: 30,
+      speedMin: 28,
+      speedMax: 135,
+      upDraft: 78,
       sizeMin: 12,
-      sizeMax: 24,
+      sizeMax: 26,
     });
   },
 
-  // 5. ตราตรึงห้วงดารา (Astral Stasis) — วงแหวนนาฬิกาดาราบีบล็อกเป้าหมายให้หยุดนิ่งทันที
+  // ==================== 5. ตราตรึงห้วงดารา (Astral Stasis) — สุริยคราสอวกาศ + นาฬิกาดารา 3 ชั้นหลากสีล็อกหยุดเวลา ====================
   astral_stasis(fx, { fxCenter, hitPoints }) {
-    fx.setDuration(1750);
+    fx.setDuration(1950);
     const pt = hitPoints[0] || fxCenter;
     const lockAt = 420;
 
-    fx.addAstrolabe(
-      pt.x,
-      pt.y,
-      58,
-      {
-        primaryHex: GOLD,
-        secondaryHex: EMERALD,
-        tertiaryHex: STAR_WHITE,
-        intense: true,
-        outerSpeed: 1.6,
-        midSpeed: -2.2,
-        arcInterval: 95,
-      },
-      1600
-    );
+    addCosmicNightBackdrop(fx, pt.x, pt.y, 178, { dur: 1800, peak: 0.92, rotSpeed: -0.35 });
 
-    const lockG = new Graphics();
-    lockG.blendMode = 'add';
-    fx.addChild(lockG);
+    const mandala = new Sprite(getCelestialMandalaTexture());
+    mandala.anchor.set(0.5);
+    mandala.position.set(pt.x, pt.y);
+    mandala.width = 148;
+    mandala.height = 148;
+    mandala.blendMode = 'add';
+    fx.addSpinner(mandala, 1.35, 1, 1750);
+
+    const clockG = new Graphics();
+    clockG.blendMode = 'add';
+    fx.addChild(clockG);
 
     fx.addUpdater((mt) => {
-      lockG.clear();
-      if (mt > 1350) return;
+      clockG.clear();
+      if (mt > 1580) return;
       const p = Math.min(1, mt / lockAt);
-      const fade = mt < 980 ? 1 : Math.max(0, 1 - (mt - 980) / 370);
-      const r = 74 - easeOutExpo(p) * 34;
+      const fade = mt < 1150 ? 1 : Math.max(0, 1 - (mt - 1150) / 430);
+      const r = 82 - easeOutExpo(p) * 36;
 
-      lockG.circle(pt.x, pt.y, r).stroke({ width: 3.2, color: hexToInt(GOLD), alpha: 0.94 * fade });
-      lockG.circle(pt.x, pt.y, r * 0.72).stroke({ width: 2, color: hexToInt(EMERALD), alpha: 0.88 * fade });
+      // วงนาฬิกากาลเวลา 3 สี
+      clockG.circle(pt.x, pt.y, r).stroke({ width: 3.4, color: hexToInt(GOLD), alpha: 0.95 * fade });
+      clockG.circle(pt.x, pt.y, r * 0.78).stroke({ width: 2.2, color: hexToInt(CYAN), alpha: 0.9 * fade });
+      clockG.circle(pt.x, pt.y, r * 0.56).stroke({ width: 2, color: hexToInt(VIOLET), alpha: 0.85 * fade });
 
-      // เข็มตรึงกาลเวลา 4 ทิศ
+      // เข็มนาฬิกาหยุดเวลา + โซ่แสง 4 ทิศล็อกเข้าหาเป้าหมาย
+      const handAng = (1 - easeOutExpo(p)) * Math.PI * 2.2 - Math.PI / 2;
+      clockG
+        .moveTo(pt.x, pt.y)
+        .lineTo(pt.x + Math.cos(handAng) * (r * 0.76), pt.y + Math.sin(handAng) * (r * 0.76));
+      clockG.stroke({ width: 3.2, color: 0xffffff, alpha: fade });
+
       for (let i = 0; i < 4; i++) {
-        const a = (i * Math.PI) / 2 + (1 - p) * 0.9;
-        lockG
-          .moveTo(pt.x + Math.cos(a) * (r - 10), pt.y + Math.sin(a) * (r - 10))
-          .lineTo(pt.x + Math.cos(a) * (r + 14), pt.y + Math.sin(a) * (r + 14));
-        lockG.stroke({ width: 2.8, color: 0xffffff, alpha: fade });
+        const a = (i * Math.PI) / 2 + (1 - p) * 1.1;
+        const hex = MULTICOLOR_STARS[i % MULTICOLOR_STARS.length];
+        clockG
+          .moveTo(pt.x + Math.cos(a) * (r - 12), pt.y + Math.sin(a) * (r - 12))
+          .lineTo(pt.x + Math.cos(a) * (r + 18), pt.y + Math.sin(a) * (r + 18));
+        clockG.stroke({ width: 3.2, color: hexToInt(hex), alpha: fade });
       }
     });
 
-    fx.addGlowBurst(pt.x, pt.y, GOLD, 22, 145, lockAt, 520, 0.94);
-    fx.addShockwave(pt.x, pt.y, GOLD, 12, 76, lockAt, 620, 0.95);
-    fx.spawnParticles(pt.x, pt.y, 20, [GOLD, EMERALD, STAR_WHITE], {
+    fx.addGlowBurst(pt.x, pt.y, GOLD, 24, 168, lockAt, 560, 0.96);
+    fx.addShockwave(pt.x, pt.y, GOLD, 12, 86, lockAt, 660, 0.96);
+    fx.addShockwave(pt.x, pt.y, CYAN, 10, 74, lockAt + 80, 620, 0.9);
+    fx.addShockwave(pt.x, pt.y, VIOLET, 8, 62, lockAt + 150, 580, 0.85);
+    fx.spawnParticles(pt.x, pt.y, 32, MULTICOLOR_STARS, {
       kind: 'star',
       delayBase: lockAt,
-      speedMin: 40,
-      speedMax: 165,
+      speedMin: 45,
+      speedMax: 195,
       sizeMin: 12,
-      sizeMax: 24,
+      sizeMax: 26,
     });
   },
 
-  // 6. ★ BURST 3 องก์: ลมหายใจมังกรดารา (Astral Dragon's Breath)
-  // องก์ 1 (0–620ms): วงแหวนดาราขนาดยักษ์ประกายระยิบระยับใต้เท้า
-  // องก์ 2 (620–1300ms): พลังดาราหมุนวนรวมตัวเป็นแกนพลังงานสีมรกต-ทองที่ตัว
-  // องก์ 3 (1300ms+): ยิงลำแสงมังกรดารากว้าง 3 ช่องพาดยาวสุดขอบแมพ!
+  // ==================== 6. ★ BURST 3 องก์สุดอลังการ: ลมหายใจมังกรดารา (Astral Dragon's Breath) ====================
+  // องก์ 1 (0–620ms): เปิดม่านท้องฟ้ากลางคืนกาแล็กซี่ยักษ์ + วงแหวนดารา 12 แฉกหลากสีหมุน 3 ชั้นใต้เท้าเอลิเซีย
+  // องก์ 2 (620–1300ms): กระแสดาวหลากสีหมุนวนรวมพลัง + หัวมังกรดาราอ้าปากคำรามก่อรูปเหนือตัวเล็งแนวยิง 3 ช่อง
+  // องก์ 3 (1300–3300ms): ปลดปล่อยลำแสงมังกรดารากาแล็กซี่หลากสีกว้าง 3 ช่องสุดขอบแมพ + หัวมังกรพุ่งนำหน้า + ริบบิ้นเกลียว 3 สี!
   astral_dragons_breath(fx, { fxOrigin, fxDest, fxCenter, hitPoints, ts }) {
-    fx.setDuration(3200);
+    fx.setDuration(3350);
     const p1 = fxOrigin;
     const rawP2 = fxDest || fxCenter;
     const dx = rawP2.x - p1.x;
     const dy = rawP2.y - p1.y;
     const rawDist = Math.hypot(dx, dy);
     const ang = rawDist > 4 ? Math.atan2(dy, dx) : 0;
-    const beamLen = Math.max(ts * 8, rawDist + ts * 1.2);
+    const beamLen = Math.max(ts * 9, rawDist + ts * 1.5);
     const p2 = {
       x: p1.x + Math.cos(ang) * beamLen,
       y: p1.y + Math.sin(ang) * beamLen,
     };
 
-    const fireAt = 1300; // ตรงกับ impactMs = 1320ms
-    const beamWidthPx = ts * 2.85; // กว้างครอบคลุม 3 ช่องกริดเต็มๆ
+    const fireAt = 1300; // ซิงค์เป๊ะกับ impactMs = 1320ms
+    const beamWidthPx = ts * 2.95; // กว้างเต็ม 3 ช่องกริด
 
-    // องก์ 1: วงแหวนดาราขนาดยักษ์ใต้เท้าเอลิเซีย
+    // --- องก์ 1: ม่านท้องฟ้ากลางคืนขนาดมหึมาใต้เท้าเอลิเซีย (normal blend เพื่อตัดแสงให้เด่นสุดๆ) ---
+    addCosmicNightBackdrop(fx, p1.x, p1.y, ts * 5.2, {
+      dur: 3150,
+      peak: 0.94,
+      rotSpeed: 0.22,
+    });
+
+    // ม่านพื้นหลังอวกาศมืดตามแนวลำแสง (normal blend) ให้ลำแสงกาแล็กซี่ดูลึกและตัดฉากสว่างได้ทุกรูปแบบ
+    const darkBeamG = new Graphics();
+    darkBeamG.blendMode = 'normal';
+    fx.addChild(darkBeamG);
+
+    // วงแหวนดาราจักร 12 แฉกหลากสีซ้อน 2 ชั้นหมุนสวนทางใต้เท้า
+    const mandalaOuter = new Sprite(getCelestialMandalaTexture());
+    mandalaOuter.anchor.set(0.5);
+    mandalaOuter.position.set(p1.x, p1.y);
+    mandalaOuter.width = ts * 4.5;
+    mandalaOuter.height = ts * 4.5;
+    mandalaOuter.blendMode = 'add';
+    fx.addSpinner(mandalaOuter, 0.72, 1, 3100);
+
+    const mandalaInner = new Sprite(getCelestialMandalaTexture());
+    mandalaInner.anchor.set(0.5);
+    mandalaInner.position.set(p1.x, p1.y);
+    mandalaInner.width = ts * 2.85;
+    mandalaInner.height = ts * 2.85;
+    mandalaInner.blendMode = 'add';
+    fx.addSpinner(mandalaInner, -1.25, 1, 3050);
+
     fx.addAstrolabe(
       p1.x,
       p1.y,
-      ts * 1.95,
+      ts * 1.7,
       {
         primaryHex: EMERALD,
         secondaryHex: GOLD,
-        tertiaryHex: MINT,
+        tertiaryHex: CYAN,
         intense: true,
-        outerSpeed: 0.9,
-        midSpeed: -1.45,
-        arcInterval: 65,
+        outerSpeed: 1.15,
+        midSpeed: -1.75,
+        arcInterval: 60,
       },
-      2950
+      3050
     );
 
-    // ละอองดาวระยิบระยับลอยรอบวงแหวนใต้เท้าตั้งแต่ต้น
-    fx.spawnParticles(p1.x, p1.y, 34, [EMERALD, GOLD, MINT, STAR_WHITE], {
+    // ละอองดาวหลากสีระยิบระยับพวยพุ่งรอบวงแหวนใต้เท้า
+    fx.spawnParticles(p1.x, p1.y, 54, MULTICOLOR_STARS, {
       kind: 'star',
-      delayBase: 40,
-      spread: ts * 1.35,
-      speedMin: 18,
-      speedMax: 78,
-      upDraft: 32,
+      delayBase: 30,
+      spread: ts * 1.9,
+      speedMin: 20,
+      speedMax: 95,
+      upDraft: 36,
       sizeMin: 14,
-      sizeMax: 30,
-      lifeMin: 900,
-      lifeMax: 1650,
+      sizeMax: 34,
+      lifeMin: 1000,
+      lifeMax: 1850,
     });
 
-    // องก์ 2 & 3: แกนพลังรวมตัว -> ลำแสงมังกรดารา 3 ชั้น + เกลียวคลื่นดาราคู่
+    // --- องก์ 2 & 3: ลำแสงกาแล็กซี่หลากสี + หัวมังกรดาราพุ่งคำราม ---
     const beamG = new Graphics();
     beamG.blendMode = 'add';
     fx.addChild(beamG);
@@ -379,138 +823,225 @@ export const PIXI_ELYSIA_HANDLERS = {
     coreGlow.blendMode = 'add';
     fx.addChild(coreGlow);
 
-    // แรงระเบิดปากกระบอกตอนยิงลำแสงออก
-    fx.addGlowBurst(p1.x, p1.y, STAR_WHITE, 46, 260, fireAt, 680, 0.98);
-    fx.addShockwave(p1.x, p1.y, GOLD, 22, ts * 2.2, fireAt, 820, 0.98);
-    fx.addShockwave(p1.x, p1.y, EMERALD, 16, ts * 2.5, fireAt + 110, 860, 0.92);
+    // หัวมังกรดาราขนาดยักษ์ (ก่อตัวที่ตัวเอลิเซีย -> พุ่งคำรามนำหน้าลำแสงสุดขอบแมพ!)
+    const dragonHead = new Sprite(getAstralDragonHeadTexture());
+    dragonHead.anchor.set(0.55, 0.5);
+    dragonHead.position.set(p1.x, p1.y);
+    dragonHead.rotation = ang;
+    dragonHead.alpha = 0;
+    dragonHead.blendMode = 'add';
+    fx.addChild(dragonHead);
 
-    // โปรยประกายดาวตามแนวลำแสงและเป้าหมายที่โดนทุกตัว
-    const stepCount = Math.max(4, Math.min(10, Math.round(beamLen / (ts * 2.2))));
+    // ระเบิดแสงปริซึมที่ปากกระบอกตอนปลดปล่อย (1300ms)
+    fx.addGlowBurst(p1.x, p1.y, STAR_WHITE, 54, 310, fireAt, 760, 1.0);
+    fx.addGlowBurst(p1.x, p1.y, VIOLET, 44, 280, fireAt + 60, 820, 0.9);
+    fx.addShockwave(p1.x, p1.y, GOLD, 24, ts * 2.5, fireAt, 880, 0.98);
+    fx.addShockwave(p1.x, p1.y, EMERALD, 18, ts * 2.8, fireAt + 95, 880, 0.94);
+    fx.addShockwave(p1.x, p1.y, CYAN, 14, ts * 3.0, fireAt + 190, 860, 0.9);
+    fx.addShockwave(p1.x, p1.y, ROSE, 12, ts * 3.2, fireAt + 285, 840, 0.85);
+
+    // ดวงดาวหลากสีและวงช็อกเวฟระเบิดไล่ตามความยาวลำแสงจนสุดขอบแมพ
+    const stepCount = Math.max(5, Math.min(12, Math.round(beamLen / (ts * 1.9))));
     for (let i = 1; i <= stepCount; i++) {
       const frac = i / stepCount;
       const sx = p1.x + Math.cos(ang) * beamLen * frac;
       const sy = p1.y + Math.sin(ang) * beamLen * frac;
-      const d = fireAt + i * 35;
-      fx.addShockwave(sx, sy, i % 2 === 0 ? GOLD : EMERALD, 10, ts * 1.15, d, 560, 0.72);
-      fx.spawnParticles(sx, sy, 8, [EMERALD, GOLD, MINT, STAR_WHITE], {
+      const d = fireAt + i * 32;
+      const waveHex = MULTICOLOR_STARS[i % MULTICOLOR_STARS.length];
+      fx.addShockwave(sx, sy, waveHex, 12, ts * 1.35, d, 620, 0.82);
+      fx.spawnParticles(sx, sy, 12, MULTICOLOR_STARS, {
         kind: 'star',
         delayBase: d,
-        spread: ts * 0.75,
-        speedMin: 45,
-        speedMax: 175,
-        sizeMin: 13,
-        sizeMax: 28,
+        spread: ts * 0.95,
+        speedMin: 55,
+        speedMax: 215,
+        sizeMin: 14,
+        sizeMax: 32,
       });
     }
 
+    // ระเบิดดาวหลากสีบนตัวศัตรูทุกตัวที่โดนลำแสง
     hitPoints.forEach((pt, idx) => {
       const d = fireAt + 40 + idx * 35;
-      fx.addGlowBurst(pt.x, pt.y, GOLD, 32, 185, d, 620, 0.96);
-      fx.addShockwave(pt.x, pt.y, EMERALD, 12, 92, d, 680, 0.94);
-      fx.spawnParticles(pt.x, pt.y, 18, [EMERALD, GOLD, STAR_WHITE], {
+      fx.addGlowBurst(pt.x, pt.y, GOLD, 36, 210, d, 660, 0.98);
+      fx.addShockwave(pt.x, pt.y, ROSE, 14, 104, d, 700, 0.95);
+      fx.addShockwave(pt.x, pt.y, CYAN, 10, 88, d + 70, 660, 0.9);
+      fx.spawnParticles(pt.x, pt.y, 24, MULTICOLOR_STARS, {
         kind: 'spark',
         delayBase: d,
-        speedMin: 110,
-        speedMax: 290,
+        speedMin: 120,
+        speedMax: 325,
         sizeMin: 14,
-        sizeMax: 28,
+        sizeMax: 30,
       });
     });
 
+    // ดาวหลากสี 24 ดวงหมุนวนถูกดูดเข้าหาตัวเอลิเซียในองก์ 2
+    const chargeStars = Array.from({ length: 24 }).map((_, i) => {
+      const sp = new Sprite(getStarTexture(MULTICOLOR_STARS[i % MULTICOLOR_STARS.length]));
+      sp.anchor.set(0.5);
+      const sz = rand(14, 28);
+      sp.width = sz;
+      sp.height = sz;
+      sp.alpha = 0;
+      sp.blendMode = 'add';
+      fx.addChild(sp);
+      return {
+        node: sp,
+        ang0: (i / 24) * Math.PI * 2,
+        r0: rand(ts * 1.4, ts * 2.5),
+      };
+    });
+
     fx.addUpdater((mt) => {
+      darkBeamG.clear();
       beamG.clear();
 
       if (mt < fireAt) {
-        // องก์ 1-2: รวมพลังเป็นลูกแก้วดาราที่ตัวเอลิเซีย
+        // องก์ 1–2: ก่อพลังดารา + หัวมังกรปรากฏเหนือตัวเล็งแนวยิง
         const p = easeInOutCubic(mt / fireAt);
-        const sz = 36 + p * 175 + Math.sin(mt * 0.04) * 10;
+        const sz = 44 + p * 210 + Math.sin(mt * 0.045) * 12;
         coreGlow.width = sz;
         coreGlow.height = sz;
-        coreGlow.alpha = 0.25 + p * 0.72;
+        coreGlow.alpha = 0.25 + p * 0.75;
 
-        // เส้นเล็งดาราบางๆ บอกทิศทางก่อนลำแสงระเบิด
-        if (mt > 520) {
-          const aimP = (mt - 520) / (fireAt - 520);
-          beamG.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y);
-          beamG.stroke({
-            width: 3 + aimP * 14,
-            color: hexToInt(EMERALD),
-            alpha: aimP * 0.42,
-            cap: 'round',
-          });
-          beamG.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y);
-          beamG.stroke({
-            width: 1.5 + aimP * 4,
-            color: hexToInt(GOLD),
-            alpha: aimP * 0.72,
-            cap: 'round',
-          });
+        for (const cs of chargeStars) {
+          const dist = cs.r0 * (1 - Math.pow(p, 1.35));
+          const a = cs.ang0 + p * 5.2;
+          cs.node.position.set(p1.x + Math.cos(a) * dist, p1.y + Math.sin(a) * dist);
+          cs.node.rotation = mt * 0.012;
+          cs.node.alpha = Math.sin(p * Math.PI) * 0.95;
         }
 
-        // แกนลูกแก้วสีขาวทองใจกลาง
-        beamG.circle(p1.x, p1.y, 8 + p * 26).fill({ color: 0xffffff, alpha: 0.4 + p * 0.6 });
-        beamG.circle(p1.x, p1.y, 12 + p * 34).stroke({
-          width: 3.5,
-          color: hexToInt(GOLD),
-          alpha: 0.5 + p * 0.5,
-        });
+        if (mt > 520) {
+          const aimP = (mt - 520) / (fireAt - 520);
+          // แถบอวกาศมืดเล็งทางลำแสงบางๆ
+          darkBeamG.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y);
+          darkBeamG.stroke({
+            width: beamWidthPx * (0.18 + aimP * 0.55),
+            color: hexToInt(COSMOS_DEEP),
+            alpha: aimP * 0.55,
+            cap: 'round',
+          });
+          // เส้นเล็งดาราคู่สีมรกต-ทอง
+          beamG.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y);
+          beamG.stroke({ width: 5 + aimP * 18, color: hexToInt(VIOLET), alpha: aimP * 0.38, cap: 'round' });
+          beamG.moveTo(p1.x, p1.y).lineTo(p2.x, p2.y);
+          beamG.stroke({ width: 2 + aimP * 6, color: hexToInt(GOLD), alpha: aimP * 0.8, cap: 'round' });
+
+          // หัวมังกรดาราปรากฏเหนือตัวเอลิเซีย ขยายใหญ่พร้อมคำราม
+          dragonHead.alpha = Math.min(0.95, aimP * 1.15);
+          dragonHead.position.set(
+            p1.x + Math.cos(ang) * (ts * 0.55 * aimP),
+            p1.y + Math.sin(ang) * (ts * 0.55 * aimP)
+          );
+          const dScale = 0.5 + easeOutExpo(aimP) * 0.65;
+          dragonHead.width = 230 * dScale;
+          dragonHead.height = 148 * dScale;
+        }
+
+        beamG.circle(p1.x, p1.y, 10 + p * 30).fill({ color: 0xffffff, alpha: 0.45 + p * 0.55 });
+        beamG.circle(p1.x, p1.y, 16 + p * 40).stroke({ width: 4, color: hexToInt(GOLD), alpha: 0.55 + p * 0.45 });
         return;
       }
 
-      // องก์ 3: ลำแสงมังกรดาราพุ่งสุดขอบแมพ (1300–3100ms)
+      for (const cs of chargeStars) cs.node.alpha = 0;
+
+      // องก์ 3: ลำแสงมังกรดาราหลากสีพุ่งสุดขอบแมพ! (1300–3250ms)
       const bt = mt - fireAt;
-      const beamDur = 1750;
+      const beamDur = 1920;
       if (bt > beamDur) {
         coreGlow.alpha = 0;
+        dragonHead.alpha = 0;
         return;
       }
 
       const bp = bt / beamDur;
-      const extendP = easeOutExpo(Math.min(1, bt / 150));
+      const extendP = easeOutExpo(Math.min(1, bt / 165));
       const fade = bp < 0.58 ? 1 : Math.max(0, 1 - (bp - 0.58) / 0.42);
-      const pulse = 0.92 + Math.sin(bt * 0.038) * 0.1;
+      const pulse = 0.92 + Math.sin(bt * 0.042) * 0.1;
+      const widthScale = 0.42 + fade * 0.58;
 
       const curEnd = {
         x: p1.x + Math.cos(ang) * beamLen * extendP,
         y: p1.y + Math.sin(ang) * beamLen * extendP,
       };
 
-      coreGlow.width = 210 * pulse;
-      coreGlow.height = 210 * pulse;
-      coreGlow.alpha = fade * 0.9;
+      coreGlow.width = 250 * pulse;
+      coreGlow.height = 250 * pulse;
+      coreGlow.alpha = fade * 0.95;
 
-      // ชั้นนอกสุด (มรกตดารากว้างเต็ม 3 ช่อง)
+      // 1. ชั้นพื้นอวกาศมืดสุดขอบลำแสง (normal blend — สร้างความลึกของท้องฟ้ายามค่ำคืนตัดฉาก)
+      darkBeamG.moveTo(p1.x, p1.y).lineTo(curEnd.x, curEnd.y);
+      darkBeamG.stroke({
+        width: beamWidthPx * 1.14 * pulse * widthScale,
+        color: hexToInt(COSMOS_DEEP),
+        alpha: 0.84 * fade,
+        cap: 'round',
+      });
+      darkBeamG.moveTo(p1.x, p1.y).lineTo(curEnd.x, curEnd.y);
+      darkBeamG.stroke({
+        width: beamWidthPx * 1.02 * pulse * widthScale,
+        color: hexToInt(COSMOS_NAVY),
+        alpha: 0.65 * fade,
+        cap: 'round',
+      });
+
+      // 2. ชั้นออร่าเนบิวลาหลากสี (ม่วง-มรกต-ฟ้า-ทอง-แกนขาว)
       beamG.moveTo(p1.x, p1.y).lineTo(curEnd.x, curEnd.y);
       beamG.stroke({
-        width: beamWidthPx * pulse * (0.45 + fade * 0.55),
+        width: beamWidthPx * 0.96 * pulse * widthScale,
+        color: hexToInt(VIOLET),
+        alpha: 0.42 * fade,
+        cap: 'round',
+      });
+      beamG.moveTo(p1.x, p1.y).lineTo(curEnd.x, curEnd.y);
+      beamG.stroke({
+        width: beamWidthPx * 0.74 * pulse * widthScale,
         color: hexToInt(EMERALD),
-        alpha: 0.38 * fade,
+        alpha: 0.58 * fade,
         cap: 'round',
       });
-
-      // ชั้นกลาง (ทองดารา)
       beamG.moveTo(p1.x, p1.y).lineTo(curEnd.x, curEnd.y);
       beamG.stroke({
-        width: beamWidthPx * 0.58 * pulse * (0.45 + fade * 0.55),
+        width: beamWidthPx * 0.5 * pulse * widthScale,
+        color: hexToInt(CYAN),
+        alpha: 0.64 * fade,
+        cap: 'round',
+      });
+      beamG.moveTo(p1.x, p1.y).lineTo(curEnd.x, curEnd.y);
+      beamG.stroke({
+        width: beamWidthPx * 0.34 * pulse * widthScale,
         color: hexToInt(GOLD),
-        alpha: 0.68 * fade,
+        alpha: 0.78 * fade,
         cap: 'round',
       });
-
-      // แกนขาวสว่างจ้าตรงกลางลำแสง
       beamG.moveTo(p1.x, p1.y).lineTo(curEnd.x, curEnd.y);
       beamG.stroke({
-        width: beamWidthPx * 0.24 * pulse * (0.45 + fade * 0.55),
+        width: beamWidthPx * 0.16 * pulse * widthScale,
         color: 0xffffff,
-        alpha: 0.96 * fade,
+        alpha: 0.98 * fade,
         cap: 'round',
       });
 
-      // เกลียวคลื่นพลังมังกร 2 สายพันรอบลำแสง
-      const wave1 = sampleSineWavePath(p1, curEnd, 4.5, beamWidthPx * 0.38, -bt * 0.018, 36);
-      const wave2 = sampleSineWavePath(p1, curEnd, 4.5, beamWidthPx * 0.38, -bt * 0.018 + Math.PI, 36);
-      drawStrokePath(beamG, wave1, { colorHex: MINT, width: 6.5 * fade, alpha: 0.85 * fade });
-      drawStrokePath(beamG, wave2, { colorHex: GOLD, width: 6.5 * fade, alpha: 0.85 * fade });
+      // 3. เกลียวคลื่นพลังมังกร 3 สีพันรอบลำแสง (ชมพูเนบิวลา · ฟ้าดารา · ทองประกายดาว)
+      const wave1 = sampleSineWavePath(p1, curEnd, 4.8, beamWidthPx * 0.42, -bt * 0.02, 40);
+      const wave2 = sampleSineWavePath(p1, curEnd, 4.8, beamWidthPx * 0.42, -bt * 0.02 + (Math.PI * 2) / 3, 40);
+      const wave3 = sampleSineWavePath(p1, curEnd, 4.8, beamWidthPx * 0.42, -bt * 0.02 + (Math.PI * 4) / 3, 40);
+      drawStrokePath(beamG, wave1, { colorHex: ROSE, width: 7.5 * fade, alpha: 0.88 * fade });
+      drawStrokePath(beamG, wave2, { colorHex: CYAN, width: 7.5 * fade, alpha: 0.88 * fade });
+      drawStrokePath(beamG, wave3, { colorHex: GOLD, width: 7.5 * fade, alpha: 0.92 * fade });
+
+      // 4. หัวมังกรดาราพุ่งคำรามทะลวงไปตามลำแสง
+      const surgeP = easeOutCubic(Math.min(1, bt / 520));
+      dragonHead.position.set(
+        p1.x + Math.cos(ang) * beamLen * Math.min(0.95, surgeP * 0.98),
+        p1.y + Math.sin(ang) * beamLen * Math.min(0.95, surgeP * 0.98)
+      );
+      const headScale = (1.18 + Math.sin(bt * 0.03) * 0.08) * (0.8 + fade * 0.35);
+      dragonHead.width = 256 * headScale;
+      dragonHead.height = 166 * headScale;
+      dragonHead.alpha = Math.min(1, fade * 1.15);
     });
   },
 };
