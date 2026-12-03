@@ -46,17 +46,17 @@ function getImpactOffsetMs(style, outcome) {
   if (outcome === 'fumble') return 80;
 
   switch (style) {
-    // --- ท่าไม้ตาย Burst 3 องก์ ---
+    // --- ท่าไม้ตาย Burst ---
     case 'phantom_eclipse':
       return 1560;
+    case 'wrath_of_the_ancient_tree':
+      return 1500; // ช่วง 1 วงแหวน 3 ชั้น -> ช่วง 2 ดอกไม้โปร่งแสง 4 ชั้น -> ช่วง 3 ระเบิดแสง 16 แฉก + ผีเสื้อ 24 ตัว
     case 'cataclysmic_horizon':
       return 1360;
+    case 'astral_dragons_breath':
+      return 1320;
     case 'grand_finale':
       return 1260;
-    case 'wrath_of_the_ancient_tree':
-      return 1200;
-    case 'astral_dragons_breath':
-      return 1320; // องก์ 1 วงแหวนดาราใต้เท้า -> องก์ 2 ก่อพลังประกายดาว -> องก์ 3 ลำแสงมังกรดารา 3×ขอบแมพ
 
     // --- เอลิเซีย (Elysia) ---
     case 'starfall_bolts':
@@ -124,6 +124,14 @@ function getImpactOffsetMs(style, outcome) {
   }
 }
 
+function getCleanupDurationMs(style, isBurst, isFumble) {
+  if (isFumble) return 1450;
+  if (style === 'wrath_of_the_ancient_tree') return 4200; // รองรับ 4 ช่วงเต็ม (วงแหวน -> ดอกไม้ -> ระเบิด -> ทุ่งดอกไม้ 38 ดอก)
+  if (style === 'astral_dragons_breath') return 3550;
+  if (isBurst) return 3350;
+  return 2650;
+}
+
 export function getVfxTimeline(vfx) {
   const style =
     vfx?.style && vfx.style !== 'none'
@@ -181,7 +189,7 @@ export function getVfxTimeline(vfx) {
   const launchMs = castStartMs + castDurationMs;
   const impactMs = launchMs + getImpactOffsetMs(style, outcome);
   const floatTextMs = impactMs + 90;
-  const cleanupMs = launchMs + (isFumble ? 1450 : isBurst ? 3350 : 2650);
+  const cleanupMs = launchMs + getCleanupDurationMs(style, isBurst, isFumble);
 
   return {
     style,
