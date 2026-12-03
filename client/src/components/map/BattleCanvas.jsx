@@ -42,6 +42,8 @@ import OverheadDiceVfx from './OverheadDiceVfx.jsx';
 import MapBackgroundLayer from './MapBackgroundLayer.jsx';
 import {
   MapWallsOverlay,
+  MapSpawnOverlay,
+  MapPortalsOverlay,
   MapFogOverlay,
   MapBrushCursor,
 } from './MapOverlayLayer.jsx';
@@ -50,6 +52,8 @@ import {
 if (typeof window !== 'undefined') {
   Konva.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 }
+
+const PAINT_BRUSH_MODES = new Set(['wall_add', 'wall_remove', 'fog_hide', 'fog_reveal']);
 
 function getTouchDistance(t1, t2) {
   return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
@@ -192,7 +196,11 @@ function VfxFloatText({ x, y, text, color, kind, delayMs = 0 }) {
   );
 }
 
-export default function BattleCanvas({ stageRef }) {
+export default function BattleCanvas({
+  stageRef,
+  selectedPortalId = null,
+  onSelectPortal,
+}) {
   const session = useAuthStore((s) => s.session);
   const room = useRoomStore((s) => s.room);
   const gmBypass = useRoomStore((s) => s.gmBypass);
@@ -200,6 +208,8 @@ export default function BattleCanvas({ stageRef }) {
   const selectToken = useRoomStore((s) => s.selectToken);
 
   const map = useMapStore((s) => s.map);
+  const scenes = useMapStore((s) => s.scenes);
+  const activeSceneId = useMapStore((s) => s.activeSceneId);
   const tokens = useMapStore((s) => s.tokens);
   const zones = useMapStore((s) => s.zones);
   const dragPreviews = useMapStore((s) => s.dragPreviews);
@@ -209,6 +219,7 @@ export default function BattleCanvas({ stageRef }) {
   const positionSyncNonce = useMapStore((s) => s.positionSyncNonce);
   const commitTokenMove = useMapStore((s) => s.commitTokenMove);
   const mapToolMode = useMapStore((s) => s.mapToolMode);
+  const portalTargetSceneId = useMapStore((s) => s.portalTargetSceneId);
 
   const combatPhase = useCombatStore((s) => s.phase);
   const order = useCombatStore((s) => s.order);
@@ -222,9 +233,13 @@ export default function BattleCanvas({ stageRef }) {
   const activeTurnTokenId = activeEntry?.tokenId || null;
 
   const isGM = session?.mode === 'gm';
+  const isPrepMode = Boolean(isGM && map?.sceneId && activeSceneId && map.sceneId !== activeSceneId);
   const myCharacterId = session?.character?.blueprint?.id || '';
   const myNameTh = session?.character?.blueprint?.nameTh || '';
-  const isBrushActive = Boolean(isGM && mapToolMode !== 'none');
+
+  const isPaintBrush = Boolean(isGM && PAINT_BRUSH_MODES.has(mapToolMode));
+  const isPlacementTool = Boolean(isGM && (mapToolMode === 'spawn' || mapToolMode === 'portal'));
+  const isMapToolActive = isPaintBrush || isPlacementTool;
 
   const [viewport, setViewport] = useState({
     width: window.innerWidth,
@@ -242,7 +257,7 @@ export default function BattleCanvas({ stageRef }) {
   const flashOverlayRef = useRef(null);
   const lastProcessedVfxIdRef = useRef('');
 
-  const initializedRef = useRef(false);
+  const lastCenteredSceneIdRef = useRef('');
   const lastDistRef = useRef(0);
   const lastCenterRef = useRef(null);
   const pointerDownRef = useRef(null);
@@ -259,6 +274,7 @@ export default function BattleCanvas({ stageRef }) {
   const blockedTiles = map?.blockedTiles || [];
   const fogEnabled = Boolean(map?.fogEnabled);
   const fogTiles = map?.fogTiles || [];
+  const portals = map?.portals || [];
 
   const displayTokens = useMemo(
     () => applyVfxOverrides(tokens, vfxOverrides),
@@ -288,7 +304,7 @@ export default function BattleCanvas({ stageRef }) {
     brushStrokeMapRef.current.clear();
     setBrushPreviewKeys([]);
 
-    if (tiles.length === 0 || !room?.code || mapToolMode === 'none') return;
+    if (tiles.length === 0 || !room?.code || !PAINT_BRUSH_MODES.has(mapToolMode)) return;
 
     const layer = mapToolMode.startsWith('fog') ? 'fog' : 'wall';
     const action =
@@ -303,7 +319,7 @@ export default function BattleCanvas({ stageRef }) {
   }, [room?.code, mapToolMode]);
 
   useEffect(() => {
-    if (!isBrushActive) {
+    if (!isMapToolActive) {
       isPaintingRef.current = false;
       brushStrokeMapRef.current.clear();
       setBrushPreviewKeys([]);
@@ -317,7 +333,7 @@ export default function BattleCanvas({ stageRef }) {
       window.removeEventListener('mouseup', onGlobalUp);
       window.removeEventListener('touchend', onGlobalUp);
     };
-  }, [isBrushActive, flushBrushStroke]);
+  }, [isMapToolActive, flushBrushStroke]);
 
   useEffect(() => {
     const updateSize = () => {
@@ -335,10 +351,12 @@ export default function BattleCanvas({ stageRef }) {
     };
   }, []);
 
+  // จัดกึ่งกลางกล้องเมื่อเข้าห้องครั้งแรก และทุกครั้งที่สลับไปยังฉากใหม่
   useEffect(() => {
     const stage = stageRef.current;
-    if (!stage || initializedRef.current) return;
-    initializedRef.current = true;
+    const curSceneKey = map?.sceneId || 'initial';
+    if (!stage || lastCenteredSceneIdRef.current === curSceneKey) return;
+    lastCenteredSceneIdRef.current = curSceneKey;
 
     const isMobile = window.innerWidth <= 640;
     const initScale = isMobile ? 0.68 : 1;
@@ -347,7 +365,7 @@ export default function BattleCanvas({ stageRef }) {
       x: Math.round((window.innerWidth - boardW * initScale) / 2),
       y: Math.round((window.innerHeight - boardH * initScale) / 2),
     });
-  }, [stageRef, boardW, boardH]);
+  }, [stageRef, map?.sceneId, boardW, boardH]);
 
   // Impact Juice: หรี่ฉาก + สั่นหน้าจอพร้อมกันทั้ง 4 เลเยอร์
   useEffect(() => {
@@ -612,12 +630,12 @@ export default function BattleCanvas({ stageRef }) {
   };
 
   const canDragToken = (token) => {
-    if (targetingAbility || isBrushActive) return false;
+    if (targetingAbility || isMapToolActive) return false;
 
-    const inCombatPhase = combatPhase === 'active' || combatPhase === 'rolling';
+    const inCombatPhase = !isPrepMode && (combatPhase === 'active' || combatPhase === 'rolling');
 
     if (isGM) {
-      if (gmBypass || !inCombatPhase) return true;
+      if (gmBypass || isPrepMode || !inCombatPhase) return true;
       if ((token.hp ?? 0) <= 0) return false;
       if (combatPhase === 'rolling') return false;
       if ((token.statuses || []).some((s) => s.lockMove)) return false;
@@ -643,7 +661,8 @@ export default function BattleCanvas({ stageRef }) {
   };
 
   const handleTokenSelect = (tokenId) => {
-    if (isBrushActive) return;
+    if (isMapToolActive) return;
+    onSelectPortal?.(null);
     selectToken(tokenId);
 
     if (!targetingAbility || !room?.code) return;
@@ -716,7 +735,7 @@ export default function BattleCanvas({ stageRef }) {
   };
 
   const handleStageClickOrTap = (e) => {
-    if (isBrushActive) return;
+    if (isPaintBrush) return;
     if (e.target !== e.target.getStage()) return;
 
     const pointer = stageRef.current?.getPointerPosition();
@@ -728,8 +747,44 @@ export default function BattleCanvas({ stageRef }) {
       if (moved > 8) return;
     }
 
+    // โหมดปักจุดทางเข้า (Spawn Point) หรือหมุดประตูวาร์ป (Portal) ของ GM
+    if (isPlacementTool && room?.code) {
+      const tile = getPointerTile();
+      if (!tile) return;
+
+      if (mapToolMode === 'spawn') {
+        socketActions.setSpawnPoint(room.code, tile.col, tile.row);
+        return;
+      }
+
+      if (mapToolMode === 'portal') {
+        const dest =
+          scenes.find((s) => s.sceneId === portalTargetSceneId && s.sceneId !== map?.sceneId) ||
+          scenes.find((s) => s.sceneId !== map?.sceneId);
+
+        if (!dest) {
+          useRoomStore
+            .getState()
+            .setError('กรุณาสร้างฉากอื่นเพิ่มในเมนู "จัดการฉาก" ก่อนปักหมุดประตูวาร์ป');
+          return;
+        }
+
+        socketActions.upsertPortal({
+          roomCode: room.code,
+          col: tile.col,
+          row: tile.row,
+          targetSceneId: dest.sceneId,
+          label: dest.name,
+          icon: dest.icon || '🚪',
+          color: '#38BDF8',
+        });
+        return;
+      }
+    }
+
     if (!targetingAbility || !room?.code) {
       selectToken(null);
+      onSelectPortal?.(null);
       return;
     }
 
@@ -864,7 +919,7 @@ export default function BattleCanvas({ stageRef }) {
     const p = stageRef.current?.getPointerPosition();
     pointerDownRef.current = p ? { x: p.x, y: p.y } : null;
 
-    if (isBrushActive && e.evt.button === 0) {
+    if (isPaintBrush && e.evt.button === 0) {
       isPaintingRef.current = true;
       brushStrokeMapRef.current.clear();
       recordBrushTileAtPointer();
@@ -872,10 +927,10 @@ export default function BattleCanvas({ stageRef }) {
   };
 
   const handleMouseMove = () => {
-    if (isBrushActive) {
+    if (isMapToolActive) {
       const tile = getPointerTile();
       setBrushHoverTile(tile);
-      if (isPaintingRef.current) {
+      if (isPaintBrush && isPaintingRef.current) {
         recordBrushTileAtPointer();
       }
       return;
@@ -886,7 +941,7 @@ export default function BattleCanvas({ stageRef }) {
   };
 
   const handleMouseUp = () => {
-    if (isBrushActive) {
+    if (isPaintBrush) {
       flushBrushStroke();
     }
   };
@@ -899,13 +954,12 @@ export default function BattleCanvas({ stageRef }) {
       const p = stageRef.current?.getPointerPosition();
       pointerDownRef.current = p ? { x: p.x, y: p.y } : null;
 
-      if (isBrushActive) {
+      if (isPaintBrush) {
         isPaintingRef.current = true;
         brushStrokeMapRef.current.clear();
         recordBrushTileAtPointer();
       }
     } else if (touches.length === 2 && isPaintingRef.current) {
-      // เปลี่ยนไปใช้ 2 นิ้วซูม/เลื่อนฉาก ให้บันทึกเส้นที่วาดค้างไว้ทันที
       flushBrushStroke();
     }
   };
@@ -914,8 +968,7 @@ export default function BattleCanvas({ stageRef }) {
     const touches = e.evt.touches;
     if (!touches) return;
 
-    // 1 นิ้วในโหมดพู่กัน GM -> ลากวาดกำแพงหรือหมอกต่อเนื่อง
-    if (touches.length === 1 && isBrushActive && isPaintingRef.current) {
+    if (touches.length === 1 && isPaintBrush && isPaintingRef.current) {
       e.evt.preventDefault();
       recordBrushTileAtPointer();
       return;
@@ -965,7 +1018,7 @@ export default function BattleCanvas({ stageRef }) {
   const handleTouchEnd = () => {
     lastDistRef.current = 0;
     lastCenterRef.current = null;
-    if (isBrushActive) {
+    if (isPaintBrush) {
       flushBrushStroke();
     }
   };
@@ -976,8 +1029,9 @@ export default function BattleCanvas({ stageRef }) {
     const targetRow = Math.max(0, Math.min(rows - 1, snapped.row));
     const distFt = getGridDistanceFt(token.col, token.row, targetCol, targetRow);
 
+    const bypass = Boolean(isGM && (gmBypass || isPrepMode));
     const usePoolForRuler =
-      combatPhase === 'active' && token.role !== 'npc' && (!isGM || !gmBypass);
+      combatPhase === 'active' && token.role !== 'npc' && !bypass;
     const maxFt = usePoolForRuler
       ? getRemainingMoveFt(token)
       : token.speedFt || BOARD_CONFIG.DEFAULT_SPEED_FT;
@@ -989,7 +1043,7 @@ export default function BattleCanvas({ stageRef }) {
       targetRow,
       distFt,
       maxFt,
-      blocked: (!isGM || !gmBypass) && distFt > 0 && isTileBlocked(blockedTiles, targetCol, targetRow),
+      blocked: !bypass && distFt > 0 && isTileBlocked(blockedTiles, targetCol, targetRow),
     });
 
     if (shouldEmit && room?.code) {
@@ -1006,7 +1060,7 @@ export default function BattleCanvas({ stageRef }) {
   const handleDragFinish = (token, col, row) => {
     setRuler(null);
 
-    const bypass = Boolean(isGM && gmBypass);
+    const bypass = Boolean(isGM && (gmBypass || isPrepMode));
     const distFt = getGridDistanceFt(token.col, token.row, col, row);
 
     if (!bypass && distFt > 0 && isTileBlocked(blockedTiles, col, row)) {
@@ -1053,7 +1107,7 @@ export default function BattleCanvas({ stageRef }) {
       ref={stageRef}
       width={viewport.width}
       height={viewport.height}
-      draggable={!isBrushActive}
+      draggable={!isPaintBrush}
       onWheel={handleWheel}
       onMouseDown={handleMouseDown}
       onMouseMove={handleMouseMove}
@@ -1067,23 +1121,23 @@ export default function BattleCanvas({ stageRef }) {
         e.evt.preventDefault();
         if (targetingAbility) {
           clearTargeting();
-        } else if (!isBrushActive) {
+        } else if (!isMapToolActive) {
           emitPingAtPointer();
         }
       }}
       onDblTap={(e) => {
-        if (!targetingAbility && !isBrushActive && e.target === e.target.getStage()) {
+        if (!targetingAbility && !isMapToolActive && e.target === e.target.getStage()) {
           emitPingAtPointer();
         }
       }}
-      style={{ cursor: isBrushActive || targetingAbility ? 'crosshair' : 'grab' }}
+      style={{ cursor: isMapToolActive || targetingAbility ? 'crosshair' : 'grab' }}
     >
       {/* เลเยอร์ 1 (นิ่ง 100%): ฉากพื้นหลังสำเร็จรูป / ภาพแผนที่ + เส้นกริด */}
       <Layer ref={staticBoardLayerRef} listening={false}>
         <MapBackgroundLayer map={map} cols={cols} rows={rows} tileSize={tileSize} />
       </Layer>
 
-      {/* เลเยอร์ 2 (พื้นเคลื่อนไหว): แสงเทียนหิ่งห้อย, ช่องกำแพง, พื้นอาณาเขตค้าง และกรอบเล็งระยะ/AoE */}
+      {/* เลเยอร์ 2 (พื้นเคลื่อนไหว): แสงเทียนหิ่งห้อย, ช่องกำแพง, จุดทางเข้า, พื้นอาณาเขตค้าง และกรอบเล็งระยะ/AoE */}
       <Layer ref={baseLayerRef} listening={false}>
         <AmbientBoardLayer boardW={boardW} boardH={boardH} />
 
@@ -1091,6 +1145,12 @@ export default function BattleCanvas({ stageRef }) {
           blockedTiles={blockedTiles}
           previewKeys={brushPreviewKeys}
           toolMode={mapToolMode}
+          tileSize={tileSize}
+        />
+
+        <MapSpawnOverlay
+          spawnPoint={map?.spawnPoint}
+          isGM={isGM}
           tileSize={tileSize}
         />
 
@@ -1250,8 +1310,23 @@ export default function BattleCanvas({ stageRef }) {
         )}
       </Layer>
 
-      {/* เลเยอร์ 3: โทเคนทั้งหมดบนกระดาน (ปิด listening ชั่วคราวตอน GM ใช้พู่กัน เพื่อให้วาดทับช่องใต้โทเคนได้ลื่นๆ) */}
-      <Layer ref={tokenLayerRef} listening={!isBrushActive}>
+      {/* เลเยอร์ 3: หมุดประตูวาร์ป + โทเคนทั้งหมดบนกระดาน (ปิด listening ตอน GM ใช้พู่กัน/ปักหมุด) */}
+      <Layer ref={tokenLayerRef} listening={!isMapToolActive}>
+        <MapPortalsOverlay
+          portals={portals}
+          scenes={scenes}
+          isGM={isGM}
+          fogEnabled={fogEnabled}
+          fogTiles={fogTiles}
+          selectedPortalId={selectedPortalId}
+          onSelectPortal={(portal) => {
+            if (targetingAbility) return;
+            onSelectPortal?.(portal);
+          }}
+          listening={isGM && !isMapToolActive && !targetingAbility}
+          tileSize={tileSize}
+        />
+
         {visibleDisplayTokens.map((token) => (
           <TokenNode
             key={token.id}
@@ -1282,7 +1357,7 @@ export default function BattleCanvas({ stageRef }) {
           tileSize={tileSize}
         />
 
-        {isBrushActive && (
+        {isMapToolActive && (
           <MapBrushCursor
             hoverTile={brushHoverTile}
             toolMode={mapToolMode}

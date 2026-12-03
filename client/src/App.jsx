@@ -9,6 +9,9 @@ import {
   Zap,
   Ban,
   Sparkles,
+  DoorOpen,
+  Play,
+  Eye,
 } from 'lucide-react';
 import { BOARD_CONFIG, getGridDistanceFt } from '@shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
@@ -21,6 +24,8 @@ import { unlockAudio } from './utils/sfxEngine.js';
 import BattleCanvas from './components/map/BattleCanvas.jsx';
 import PixiVfxOverlay from './components/map/PixiVfxOverlay.jsx';
 import MapSettingsModal from './components/map/MapSettingsModal.jsx';
+import SceneManagerDrawer, { GmPrepModeBanner } from './components/map/SceneManagerDrawer.jsx';
+import SceneTransitionOverlay from './components/map/SceneTransitionOverlay.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
 import CharacterAvatar from './components/character/CharacterAvatar.jsx';
@@ -105,6 +110,8 @@ export default function App() {
   const [activeTopMenu, setActiveTopMenu] = useState(null);
   const [rollRequestOpen, setRollRequestOpen] = useState(false);
   const [mapSettingsOpen, setMapSettingsOpen] = useState(false);
+  const [sceneManagerOpen, setSceneManagerOpen] = useState(false);
+  const [selectedPortalId, setSelectedPortalId] = useState(null);
   const [monsterAttackMode, setMonsterAttackMode] = useState('melee');
 
   const session = useAuthStore((s) => s.session);
@@ -120,6 +127,8 @@ export default function App() {
   const selectToken = useRoomStore((s) => s.selectToken);
 
   const map = useMapStore((s) => s.map);
+  const scenes = useMapStore((s) => s.scenes);
+  const activeSceneId = useMapStore((s) => s.activeSceneId);
   const rawTokens = useMapStore((s) => s.tokens);
   const vfxOverrides = useMapStore((s) => s.vfxOverrides);
   const mapToolMode = useMapStore((s) => s.mapToolMode);
@@ -155,6 +164,11 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTopMenu]);
 
+  // ปิดการ์ดหมุดประตูค้างเมื่อสลับฉากใหม่
+  useEffect(() => {
+    setSelectedPortalId(null);
+  }, [map?.sceneId]);
+
   useEffect(() => {
     if (!session || !isConnected) return;
     if (room?.code === session.roomCode) return;
@@ -188,6 +202,7 @@ export default function App() {
   }
 
   const isGM = session.mode === 'gm';
+  const isPrepMode = Boolean(isGM && map?.sceneId && activeSceneId && map.sceneId !== activeSceneId);
   const cachedBp = session.character?.blueprint || null;
   const freshBp = cachedBp?.id ? getCharacterBlueprint(cachedBp.id) : null;
   const myBlueprint = cachedBp ? { ...cachedBp, ...(freshBp || {}) } : null;
@@ -202,6 +217,14 @@ export default function App() {
     : null;
   const selectedToken = tokens.find((t) => t.id === selectedTokenId);
   const selectedVisual = resolveTokenVisual(selectedToken);
+
+  const selectedPortal =
+    isGM && selectedPortalId
+      ? (map?.portals || []).find((p) => p.id === selectedPortalId) || null
+      : null;
+  const selectedPortalDest = selectedPortal
+    ? scenes.find((s) => s.sceneId === selectedPortal.targetSceneId) || null
+    : null;
 
   const activeEntry = combatPhase === 'active' ? combatOrder[combatTurnIndex] : null;
   const isMyTurn = Boolean(myToken && activeEntry?.tokenId === myToken.id);
@@ -226,6 +249,7 @@ export default function App() {
 
   const canGmAttackSelected =
     Boolean(selectedToken) &&
+    !isPrepMode &&
     selectedToken.role === 'monster' &&
     combatPhase === 'active' &&
     !selectedDead &&
@@ -233,6 +257,15 @@ export default function App() {
 
   const toggleTopMenu = (menuId) => {
     setActiveTopMenu((prev) => (prev === menuId ? null : menuId));
+  };
+
+  const handleSelectPortal = (portal) => {
+    if (!portal) {
+      setSelectedPortalId(null);
+      return;
+    }
+    selectToken(null);
+    setSelectedPortalId(portal.id);
   };
 
   const handleQuickSpawn = (preset) => {
@@ -293,6 +326,8 @@ export default function App() {
     setActiveTopMenu(null);
     setRollRequestOpen(false);
     setMapSettingsOpen(false);
+    setSceneManagerOpen(false);
+    setSelectedPortalId(null);
     logout();
     useRoomStore.getState().leaveRoom();
     useMapStore.getState().resetMap();
@@ -301,13 +336,20 @@ export default function App() {
 
   return (
     <div className="canvas-shell">
-      <BattleCanvas stageRef={stageRef} />
+      <BattleCanvas
+        stageRef={stageRef}
+        selectedPortalId={selectedPortalId}
+        onSelectPortal={handleSelectPortal}
+      />
 
       <PixiVfxOverlay stageRef={stageRef} />
 
       <div className="tabletop-vignette" />
 
       <BurstCutInOverlay />
+
+      {/* ม่านเฟดตัดฉากพร้อมป้ายชื่อสถานที่กลางจอ */}
+      <SceneTransitionOverlay />
 
       {!isGM && (
         <TurnEdgeGlow
@@ -319,6 +361,15 @@ export default function App() {
       )}
 
       <InitiativeRollModal isGM={isGM} myTokenId={myToken?.id} />
+
+      {/* หน้าต่างจัดการหลายฉาก (เฉพาะ GM) */}
+      {isGM && (
+        <SceneManagerDrawer
+          isOpen={sceneManagerOpen}
+          onClose={() => setSceneManagerOpen(false)}
+          roomCode={room.code}
+        />
+      )}
 
       {/* หน้าต่างจัดการแผนที่ & พื้นหลัง (เฉพาะ GM) */}
       {isGM && (
@@ -348,7 +399,6 @@ export default function App() {
       />
 
       <div className="hud-layer">
-        {/* ฉากรับการแตะพื้นที่ว่างอยู่ใน .hud-layer เดียวกัน (zIndex 34) เพื่อไม่ให้บังลิ้นชัก (zIndex 45) */}
         {activeTopMenu && (
           <div
             aria-hidden="true"
@@ -362,7 +412,7 @@ export default function App() {
           />
         )}
 
-        {/* ส่วนบนแบบ Smart Clean: ซ้าย 1 เม็ดยา + ขวา 1 กล่องปุ่ม อยู่ระนาบเดียวกันทั้งมือถือและคอม */}
+        {/* ส่วนบนแบบ Smart Clean */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           <div
             className="hud-row"
@@ -413,10 +463,13 @@ export default function App() {
                   onStartCombat={() => socketActions.startCombat(room.code)}
                   onRestParty={() => socketActions.restParty(room.code, 'long')}
                   onOpenRollRequest={() => setRollRequestOpen(true)}
+                  onOpenSceneManager={() => setSceneManagerOpen(true)}
                   onOpenMapSettings={() => setMapSettingsOpen(true)}
                   onToggleMapBrush={() =>
                     setMapToolMode(mapToolMode === 'none' ? 'wall_add' : 'none')
                   }
+                  sceneCount={scenes.length || 1}
+                  isPrepMode={isPrepMode}
                   isMapBrushActive={mapToolMode !== 'none'}
                   hasActiveRollPrompt={Boolean(rollPrompt)}
                   quickSpawns={GM_QUICK_SPAWNS}
@@ -453,6 +506,14 @@ export default function App() {
 
           <InitiativeBar isGM={isGM} myTokenId={myToken?.id} />
 
+          {/* แถบเตือนเมื่อ GM กำลังอยู่ในโหมดแอบจัดฉากล่วงหน้า */}
+          {isGM && (
+            <GmPrepModeBanner
+              roomCode={room.code}
+              onOpenSceneManager={() => setSceneManagerOpen(true)}
+            />
+          )}
+
           {roomError && (
             <div
               className="glass-panel"
@@ -470,9 +531,15 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง: แถบพู่กัน GM + แจ้งเตือน Reaction + แถบสกิล + การ์ดตัวละคร + การ์ดโทเคนที่เลือก */}
+        {/* ส่วนล่าง: แถบพู่กัน GM + แจ้งเตือน Reaction + แถบสกิล + การ์ดตัวละคร + การ์ดโทเคน/ประตู */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {isGM && <GmMapToolbar roomCode={room.code} map={map} />}
+          {isGM && (
+            <GmMapToolbar
+              roomCode={room.code}
+              map={map}
+              onOpenSceneManager={() => setSceneManagerOpen(true)}
+            />
+          )}
 
           {!isGM && (
             <ReactionPromptModal
@@ -494,13 +561,119 @@ export default function App() {
                 style={{
                   padding: '7px 12px',
                   fontSize: '0.74rem',
-                  color: gmBypass ? '#FDBA74' : 'var(--gold)',
-                  borderColor: gmBypass ? 'rgba(251, 146, 60, 0.55)' : undefined,
+                  color: isPrepMode ? '#E9D5FF' : gmBypass ? '#FDBA74' : 'var(--gold)',
+                  borderColor: isPrepMode
+                    ? 'rgba(192, 132, 252, 0.55)'
+                    : gmBypass
+                      ? 'rgba(251, 146, 60, 0.55)'
+                      : undefined,
                 }}
               >
-                {gmBypass
-                  ? '🔓 โหมดจัดฉาก Bypass: ข้ามล็อกเทิร์น/ล็อกขา/กำแพง/ระยะโจมตีชั่วคราว'
-                  : `👑 โหมด GM · ฉาก: ${map?.name || 'ลานคบเพลิงแห่งฮอไรซอน'}`}
+                {isPrepMode
+                  ? `👁️ แอบจัดฉาก: ${map?.name} (ไม่กระทบจอผู้เล่น)`
+                  : gmBypass
+                    ? '🔓 โหมดจัดฉาก Bypass: ข้ามล็อกเทิร์น/ล็อกขา/กำแพง/ระยะโจมตีชั่วคราว'
+                    : `👑 โหมด GM · ฉาก: ${map?.name || 'ลานคบเพลิงแห่งฮอไรซอน'}`}
+              </div>
+            )}
+
+            {/* การ์ดควบคุมหมุดประตูวาร์ปเมื่อ GM แตะหมุดประตูบนกระดาน */}
+            {isGM && selectedPortal && !selectedToken && (
+              <div
+                className="glass-panel hud-interactive"
+                style={{
+                  padding: '10px 13px',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  gap: 8,
+                  maxWidth: 'min(440px, 100%)',
+                  borderColor: 'rgba(56, 189, 248, 0.6)',
+                  boxShadow: '0 8px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(56, 189, 248, 0.2)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                    <DoorOpen size={18} color="#38BDF8" />
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#E0F2FE', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                        {selectedPortal.icon || '🚪'} ประตูสู่ {selectedPortalDest?.name || selectedPortal.label}
+                      </div>
+                      <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                        พิกัดช่อง ({selectedPortal.col}, {selectedPortal.row})
+                      </div>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-ghost hud-icon-btn"
+                    onClick={() => setSelectedPortalId(null)}
+                    title="ปิด"
+                  >
+                    <X size={14} />
+                  </button>
+                </div>
+
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                  <button
+                    type="button"
+                    className="btn-gold"
+                    disabled={combatPhase !== 'idle'}
+                    onClick={() => {
+                      socketActions.triggerPortal(room.code, selectedPortal.id, true);
+                      setSelectedPortalId(null);
+                    }}
+                    style={{
+                      padding: '6px 11px',
+                      fontSize: '0.74rem',
+                      fontWeight: 800,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 5,
+                      opacity: combatPhase !== 'idle' ? 0.45 : 1,
+                    }}
+                  >
+                    <Play size={12} /> เข้าฉากนี้ (พาปาร์ตี้ไป)
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => {
+                      socketActions.previewScene(room.code, selectedPortal.targetSceneId);
+                      setSelectedPortalId(null);
+                    }}
+                    style={{
+                      padding: '6px 9px',
+                      fontSize: '0.73rem',
+                      color: '#E9D5FF',
+                      borderColor: 'rgba(192, 132, 252, 0.45)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    <Eye size={13} /> แอบดูฉากปลายทาง
+                  </button>
+
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => {
+                      socketActions.deletePortal(room.code, selectedPortal.id);
+                      setSelectedPortalId(null);
+                    }}
+                    style={{
+                      padding: '6px 9px',
+                      fontSize: '0.73rem',
+                      color: '#FDA4AF',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                  >
+                    <Trash2 size={13} /> ลบหมุด
+                  </button>
+                </div>
               </div>
             )}
 
@@ -575,7 +748,7 @@ export default function App() {
                   </div>
                 </div>
 
-                {isGM && combatPhase === 'active' && selectedToken.role !== 'npc' && (
+                {isGM && !isPrepMode && combatPhase === 'active' && selectedToken.role !== 'npc' && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
                     {selectedDead ? (
                       <span
@@ -669,6 +842,7 @@ export default function App() {
                     ))}
 
                     {isGM &&
+                      !isPrepMode &&
                       !selectedDead &&
                       selectedEscapeStatuses.map((st) => {
                         const escapeDisabled =
@@ -821,6 +995,7 @@ export default function App() {
                 )}
 
                 {isGM &&
+                  !isPrepMode &&
                   selectedToken.role === 'monster' &&
                   combatPhase === 'active' &&
                   !selectedDead && (

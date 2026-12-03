@@ -48,6 +48,9 @@ export function applyZoneOverrides(zones = [], vfxOverrides = {}) {
 
 export const useMapStore = create((set) => ({
   map: null,
+  scenes: [],
+  activeSceneId: '',
+  sceneTransition: null, // { id, sceneId, name, icon, presetId, carriedCount }
   tokens: [],
   zones: [],
   dragPreviews: {},
@@ -55,28 +58,54 @@ export const useMapStore = create((set) => ({
   vfxList: [],
   vfxOverrides: {},
   positionSyncNonce: 0,
-  // โหมดพู่กันสำหรับ GM: 'none' | 'wall_add' | 'wall_remove' | 'fog_hide' | 'fog_reveal'
+  // โหมดเครื่องมือ GM: 'none' | 'wall_add' | 'wall_remove' | 'fog_hide' | 'fog_reveal' | 'spawn' | 'portal'
   mapToolMode: 'none',
+  portalTargetSceneId: '',
 
   setMapToolMode: (mode) => set({ mapToolMode: mode || 'none' }),
+  setPortalTargetSceneId: (sceneId) => set({ portalTargetSceneId: sceneId || '' }),
 
-  setMap: (map) =>
+  setScenes: (scenes = [], activeSceneId = '') =>
+    set((state) => ({
+      scenes: Array.isArray(scenes) ? scenes : state.scenes,
+      activeSceneId: activeSceneId || state.activeSceneId,
+    })),
+
+  setSceneTransition: (payload) => set({ sceneTransition: payload || null }),
+  clearSceneTransition: () => set({ sceneTransition: null }),
+
+  setMap: (map, scenes, activeSceneId) =>
     set((state) => ({
       map,
+      scenes: Array.isArray(scenes) ? scenes : state.scenes,
+      activeSceneId: activeSceneId || map?.sceneId || state.activeSceneId,
       tokens: map?.tokens || [],
       zones: map?.zones || [],
       dragPreviews: {},
+      pings: [],
+      vfxList: [],
+      vfxOverrides: {},
+      mapToolMode: 'none',
       positionSyncNonce: state.positionSyncNonce + 1,
     })),
 
-  // อัปเดตข้อมูลฉาก (พื้นหลัง, ขนาดกริด, กำแพง, หมอก) โดยซิงค์โทเคนกรณีหดขนาดกระดาน
+  // อัปเดตข้อมูลฉาก (หรือสลับฉากใหม่) — หากเปลี่ยน sceneId จะล้างสถานะค้างจากฉากเก่าทั้งหมด
   updateMapScene: (nextMap) =>
     set((state) => {
       if (!nextMap) return state;
+      const switchedScene = Boolean(
+        nextMap.sceneId && state.map?.sceneId && nextMap.sceneId !== state.map.sceneId
+      );
+
       return {
-        map: { ...(state.map || {}), ...nextMap },
+        map: switchedScene ? nextMap : { ...(state.map || {}), ...nextMap },
         tokens: Array.isArray(nextMap.tokens) ? nextMap.tokens : state.tokens,
         zones: Array.isArray(nextMap.zones) ? nextMap.zones : state.zones,
+        dragPreviews: switchedScene ? {} : state.dragPreviews,
+        pings: switchedScene ? [] : state.pings,
+        vfxList: switchedScene ? [] : state.vfxList,
+        vfxOverrides: switchedScene ? {} : state.vfxOverrides,
+        mapToolMode: switchedScene ? 'none' : state.mapToolMode,
         positionSyncNonce: state.positionSyncNonce + 1,
       };
     }),
@@ -200,6 +229,9 @@ export const useMapStore = create((set) => ({
   resetMap: () =>
     set({
       map: null,
+      scenes: [],
+      activeSceneId: '',
+      sceneTransition: null,
       tokens: [],
       zones: [],
       dragPreviews: {},
@@ -208,5 +240,6 @@ export const useMapStore = create((set) => ({
       vfxOverrides: {},
       positionSyncNonce: 0,
       mapToolMode: 'none',
+      portalTargetSceneId: '',
     }),
 }));

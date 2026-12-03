@@ -5,6 +5,8 @@ import {
   MAP_LIMITS,
   MAP_PRESET_MAP,
   MAP_SCENE_EVENTS,
+  SCENE_EVENTS,
+  getSceneSocketRoom,
   isTileBlocked,
   parseTileKey,
   tileKey,
@@ -13,6 +15,12 @@ import { MapScene } from '../models/MapScene.js';
 import { CombatSession } from '../models/CombatSession.js';
 import { rollD20 } from '../engines/diceEngine.js';
 import { appendLogs, createLogEntry } from '../engines/combatEngine.js';
+import {
+  findFreeSpawnTile,
+  getActiveSceneDoc,
+  getSceneSummaries,
+  getTargetSceneForSocket,
+} from '../utils/sceneHelper.js';
 
 const movingTokenLocks = new Set();
 
@@ -64,20 +72,36 @@ function pruneOutOfBoundsKeys(tileKeys = [], cols, rows) {
   return Array.from(next);
 }
 
+async function emitSceneListUpdate(io, code) {
+  const [summaries, activeDoc] = await Promise.all([
+    getSceneSummaries(code),
+    getActiveSceneDoc(code),
+  ]);
+  io.to(code).emit(SCENE_EVENTS.LIST_UPDATE, {
+    scenes: summaries,
+    activeSceneId: activeDoc?.sceneId || '',
+  });
+}
+
 export function registerMapSocket(io, socket) {
-  // 1. ระหว่างลาก: ส่งพิกัดสดผ่าน RAM
+  // 1. ระหว่างลาก: ส่งพิกัดสดผ่าน RAM เฉพาะคนที่ดูฉากเดียวกัน
   socket.on(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, ({ roomCode, tokenId, x, y, characterId }) => {
     const code = roomCode || socket.data.roomCode;
-    if (!code || !tokenId) return;
+    const sceneId = socket.data.viewingSceneId;
+    if (!code || !tokenId || !sceneId) return;
 
     if (!socket.data.isGM && characterId && socket.data.characterId && characterId !== socket.data.characterId) {
       return;
     }
 
-    socket.to(code).emit(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, { tokenId, x, y });
+    socket.to(getSceneSocketRoom(code, sceneId)).emit(SOCKET_EVENTS.TOKEN_DRAG_PREVIEW, {
+      tokenId,
+      x,
+      y,
+    });
   });
 
-  // 2. เมื่อปล่อยเมาส์วาง Token: บังคับกติกา + เช็กขอบกระดานและช่องกำแพง (ยกเว้นเปิด gmBypass)
+  // 2. เมื่อปล่อยเมาส์วาง Token: ทำงานบนฉากที่กำลังดูอยู่ + กันเดินทับกำแพง (GM ในโหมดแอบจัดฉากขยับอิสระ)
   socket.on(
     SOCKET_EVENTS.TOKEN_MOVE_COMMIT,
     async ({ roomCode, tokenId, col, row, gmBypass = false }) => {
@@ -88,23 +112,33 @@ export function registerMapSocket(io, socket) {
       movingTokenLocks.add(tokenId);
 
       try {
+        const sceneFilter =
+          socket.data.isGM && socket.data.viewingSceneId
+            ? { roomCode: code, sceneId: socket.data.viewingSceneId, 'tokens.id': tokenId }
+            : { roomCode: code, isActive: true, 'tokens.id': tokenId };
+
         const [map, combat] = await Promise.all([
-          MapScene.findOne(
-            { roomCode: code, 'tokens.id': tokenId },
-            { cols: 1, rows: 1, blockedTiles: 1, tokens: { $elemMatch: { id: tokenId } } }
-          ).lean(),
+          MapScene.findOne(sceneFilter, {
+            sceneId: 1,
+            isActive: 1,
+            cols: 1,
+            rows: 1,
+            blockedTiles: 1,
+            tokens: { $elemMatch: { id: tokenId } },
+          }).lean(),
           CombatSession.findOne({ roomCode: code }),
         ]);
 
         const existing = map?.tokens?.[0];
-        if (!existing) return;
+        if (!existing || !map?.sceneId) return;
 
+        const sceneChannel = getSceneSocketRoom(code, map.sceneId);
         const maxCols = Number(map.cols || BOARD_CONFIG.DEFAULT_COLS);
         const maxRows = Number(map.rows || BOARD_CONFIG.DEFAULT_ROWS);
 
         const snapBack = (message) => {
           if (message) socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message });
-          io.to(code).emit(SOCKET_EVENTS.TOKEN_MOVE_COMMIT, {
+          io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_MOVE_COMMIT, {
             tokenId,
             col: existing.col,
             row: existing.row,
@@ -119,15 +153,19 @@ export function registerMapSocket(io, socket) {
         const safeRow = Math.max(0, Math.min(maxRows - 1, Math.round(Number(row) || 0)));
         const distFt = getGridDistanceFt(existing.col, existing.row, safeCol, safeRow);
 
-        // เช็กช่องสิ่งกีดขวาง/กำแพง (ยกเว้น GM เปิดโหมด Bypass)
-        if (!bypass && distFt > 0 && isTileBlocked(map.blockedTiles, safeCol, safeRow)) {
+        const isPrepMode = Boolean(socket.data.isGM && !map.isActive);
+
+        // เช็กช่องสิ่งกีดขวาง/กำแพง (ยกเว้น GM เปิดโหมด Bypass หรือกำลังแอบจัดฉาก)
+        if (!bypass && !isPrepMode && distFt > 0 && isTileBlocked(map.blockedTiles, safeCol, safeRow)) {
           return snapBack('🧱 ช่องนั้นเป็นสิ่งกีดขวาง/กำแพง ไม่สามารถเดินทับได้');
         }
 
         let updatedCombatState = null;
-        const inCombatPhase = combat?.phase === 'active' || combat?.phase === 'rolling';
+        const inCombatPhase =
+          Boolean(map.isActive) &&
+          (combat?.phase === 'active' || combat?.phase === 'rolling');
 
-        if (!bypass && (!socket.data.isGM || inCombatPhase)) {
+        if (!bypass && !isPrepMode && (!socket.data.isGM || inCombatPhase)) {
           if ((existing.hp ?? 0) <= 0) {
             return snapBack(`${existing.name} สิ้นชีพแล้ว ไม่สามารถเคลื่อนที่ได้`);
           }
@@ -172,11 +210,11 @@ export function registerMapSocket(io, socket) {
         }
 
         await MapScene.updateOne(
-          { roomCode: code, 'tokens.id': tokenId },
+          { roomCode: code, sceneId: map.sceneId, 'tokens.id': tokenId },
           { $set: { 'tokens.$.col': safeCol, 'tokens.$.row': safeRow } }
         );
 
-        io.to(code).emit(SOCKET_EVENTS.TOKEN_MOVE_COMMIT, {
+        io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_MOVE_COMMIT, {
           tokenId,
           col: safeCol,
           row: safeRow,
@@ -193,7 +231,7 @@ export function registerMapSocket(io, socket) {
     }
   );
 
-  // 3. เพิ่มโทเคนลงกระดาน + แทรกเข้าคิว Initiative อัตโนมัติหากกำลังต่อสู้
+  // 3. เพิ่มโทเคนลงฉากที่กำลังดูอยู่ (ฮีโร่ลงฉากหลัก / NPC และมอนสเตอร์ลงฉากที่ GM กำลังจัด)
   socket.on(SOCKET_EVENTS.TOKEN_ADD, async ({ roomCode, token }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !token?.name) return;
@@ -206,21 +244,29 @@ export function registerMapSocket(io, socket) {
     }
 
     try {
-      const mapBounds = await MapScene.findOne(
-        { roomCode: code },
-        { cols: 1, rows: 1, 'tokens.characterId': 1 }
-      ).lean();
-      if (!mapBounds) return;
+      const targetScene = socket.data.isGM
+        ? await getTargetSceneForSocket(socket, code)
+        : await getActiveSceneDoc(code);
+      if (!targetScene) return;
 
       if (
         token.characterId &&
-        (mapBounds.tokens || []).some((t) => t.characterId === token.characterId)
+        (targetScene.tokens || []).some((t) => t.characterId === token.characterId)
       ) {
         return;
       }
 
-      const maxCols = Number(mapBounds.cols || BOARD_CONFIG.DEFAULT_COLS);
-      const maxRows = Number(mapBounds.rows || BOARD_CONFIG.DEFAULT_ROWS);
+      const occupied = new Set(
+        (targetScene.tokens || []).map((t) => tileKey(t.col, t.row))
+      );
+      const isHeroDeploy = token.role === 'hero' && !socket.data.isGM;
+      const slot = findFreeSpawnTile(
+        targetScene,
+        occupied,
+        isHeroDeploy ? targetScene.spawnPoint?.col : token.col,
+        isHeroDeploy ? targetScene.spawnPoint?.row : token.row
+      );
+
       const maxHp = Number(token.maxHp ?? token.hp ?? 20);
       const maxEnergy = Number(token.maxEnergy ?? token.energy ?? 6);
       const speedFt = Number(token.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT);
@@ -232,8 +278,8 @@ export function registerMapSocket(io, socket) {
         role: ['hero', 'monster', 'npc'].includes(token.role) ? token.role : 'hero',
         icon: token.icon || '✨',
         color: token.color || '#A78BFA',
-        col: Math.max(0, Math.min(maxCols - 1, Math.round(Number(token.col ?? 3)))),
-        row: Math.max(0, Math.min(maxRows - 1, Math.round(Number(token.row ?? 3)))),
+        col: slot.col,
+        row: slot.row,
         hp: Number(token.hp ?? maxHp),
         maxHp,
         ac: Number(token.ac ?? 12),
@@ -249,10 +295,17 @@ export function registerMapSocket(io, socket) {
         ownerName: socket.data.playerName || '',
       };
 
-      await MapScene.updateOne({ roomCode: code }, { $push: { tokens: newToken } });
-      io.to(code).emit(SOCKET_EVENTS.TOKEN_ADD, newToken);
+      await MapScene.updateOne(
+        { roomCode: code, sceneId: targetScene.sceneId },
+        { $push: { tokens: newToken } }
+      );
+      io.to(getSceneSocketRoom(code, targetScene.sceneId)).emit(
+        SOCKET_EVENTS.TOKEN_ADD,
+        newToken
+      );
 
-      if (newToken.role !== 'npc' && newToken.hp > 0) {
+      // ซิงค์เข้าคิว Initiative เฉพาะเมื่อเสกลงในฉากหลักที่กำลังต่อสู้ (ไม่ยุ่งกับคิวถ้า GM แอบเตรียมฉากอื่น)
+      if (targetScene.isActive && newToken.role !== 'npc' && newToken.hp > 0) {
         const combat = await CombatSession.findOne({ roomCode: code });
         if (combat && combat.phase === 'rolling') {
           combat.order.push({
@@ -323,52 +376,68 @@ export function registerMapSocket(io, socket) {
           io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
         }
       }
+
+      await emitSceneListUpdate(io, code);
     } catch (error) {
       console.error('TOKEN_ADD error:', error);
     }
   });
 
-  // 4. ลบโทเคนออกจากกระดาน (เฉพาะ GM) + ถอดออกจากคิว Initiative ทันที
+  // 4. ลบโทเคนออกจากฉากที่ GM กำลังดูอยู่ (+ ถอดออกจากคิว Initiative หากเป็นฉากหลัก)
   socket.on(SOCKET_EVENTS.TOKEN_DELETE, async ({ roomCode, tokenId }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !tokenId || !socket.data.isGM) return;
 
     try {
-      await MapScene.updateOne({ roomCode: code }, { $pull: { tokens: { id: tokenId } } });
-      io.to(code).emit(SOCKET_EVENTS.TOKEN_DELETE, { tokenId });
+      const targetScene = await getTargetSceneForSocket(socket, code);
+      if (!targetScene) return;
 
-      const combat = await CombatSession.findOne({ roomCode: code });
-      if (combat && combat.phase !== 'idle') {
-        const removedIdx = combat.order.findIndex((o) => o.tokenId === tokenId);
-        if (removedIdx !== -1) {
-          combat.order.splice(removedIdx, 1);
-          if (combat.order.length === 0) {
-            combat.phase = 'idle';
-            combat.active = false;
-            combat.turnIndex = 0;
-          } else {
-            if (removedIdx < combat.turnIndex) {
-              combat.turnIndex = Math.max(0, combat.turnIndex - 1);
-            } else if (combat.turnIndex >= combat.order.length) {
+      await MapScene.updateOne(
+        { roomCode: code, sceneId: targetScene.sceneId },
+        { $pull: { tokens: { id: tokenId } } }
+      );
+      io.to(getSceneSocketRoom(code, targetScene.sceneId)).emit(
+        SOCKET_EVENTS.TOKEN_DELETE,
+        { tokenId }
+      );
+
+      if (targetScene.isActive) {
+        const combat = await CombatSession.findOne({ roomCode: code });
+        if (combat && combat.phase !== 'idle') {
+          const removedIdx = combat.order.findIndex((o) => o.tokenId === tokenId);
+          if (removedIdx !== -1) {
+            combat.order.splice(removedIdx, 1);
+            if (combat.order.length === 0) {
+              combat.phase = 'idle';
+              combat.active = false;
               combat.turnIndex = 0;
+            } else {
+              if (removedIdx < combat.turnIndex) {
+                combat.turnIndex = Math.max(0, combat.turnIndex - 1);
+              } else if (combat.turnIndex >= combat.order.length) {
+                combat.turnIndex = 0;
+              }
             }
+            combat.markModified('order');
+            await combat.save();
+            io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
           }
-          combat.markModified('order');
-          await combat.save();
-          io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
         }
       }
+
+      await emitSceneListUpdate(io, code);
     } catch (error) {
       console.error('TOKEN_DELETE error:', error);
     }
   });
 
-  // 5. ปักหมุดแสงบนแผนที่
+  // 5. ปักหมุดแสงบนแผนที่ (เห็นเฉพาะคนที่ดูฉากเดียวกัน)
   socket.on(SOCKET_EVENTS.MAP_PING, ({ roomCode, x, y, color }) => {
     const code = roomCode || socket.data.roomCode;
-    if (!code) return;
+    const sceneId = socket.data.viewingSceneId;
+    if (!code || !sceneId) return;
 
-    io.to(code).emit(SOCKET_EVENTS.MAP_PING, {
+    io.to(getSceneSocketRoom(code, sceneId)).emit(SOCKET_EVENTS.MAP_PING, {
       id: crypto.randomUUID(),
       x,
       y,
@@ -377,7 +446,7 @@ export function registerMapSocket(io, socket) {
     });
   });
 
-  // 6. GM อัปเดตการตั้งค่าฉาก (ชื่อฉาก, พรีเซ็ต, ภาพพื้นหลัง URL/WebP, ขนาดตาราง, เส้นกริด, เปิด/ปิดหมอก)
+  // 6. GM อัปเดตการตั้งค่าฉากที่กำลังดูอยู่ (ชื่อ, พรีเซ็ต, ภาพพื้นหลัง WebP/URL, ขนาดตาราง, เส้นกริด, หมอก)
   socket.on(
     MAP_SCENE_EVENTS.UPDATE_CONFIG,
     async ({
@@ -397,7 +466,7 @@ export function registerMapSocket(io, socket) {
       if (!code || !socket.data.isGM) return;
 
       try {
-        const map = await MapScene.findOne({ roomCode: code });
+        const map = await getTargetSceneForSocket(socket, code);
         if (!map) return;
 
         if (backgroundUrl !== undefined) {
@@ -407,6 +476,7 @@ export function registerMapSocket(io, socket) {
             return;
           }
           map.backgroundUrl = check.value;
+          map.hasBackground = Boolean(check.value);
         }
 
         if (name !== undefined) {
@@ -461,7 +531,6 @@ export function registerMapSocket(io, socket) {
           }
         }
 
-        // หดขนาดกระดานแล้วกันไม่ให้โทเคน/กำแพง/หมอกหลุดนอกขอบ
         if (resized) {
           let tokensClamped = false;
           for (const tok of map.tokens || []) {
@@ -475,6 +544,20 @@ export function registerMapSocket(io, socket) {
           }
           if (tokensClamped) map.markModified('tokens');
 
+          map.spawnPoint = {
+            col: Math.max(0, Math.min(map.cols - 1, Number(map.spawnPoint?.col ?? 3))),
+            row: Math.max(0, Math.min(map.rows - 1, Number(map.spawnPoint?.row ?? 5))),
+          };
+          map.markModified('spawnPoint');
+
+          if (Array.isArray(map.portals) && map.portals.length > 0) {
+            for (const p of map.portals) {
+              p.col = Math.max(0, Math.min(map.cols - 1, p.col));
+              p.row = Math.max(0, Math.min(map.rows - 1, p.row));
+            }
+            map.markModified('portals');
+          }
+
           map.blockedTiles = pruneOutOfBoundsKeys(map.blockedTiles, map.cols, map.rows);
           map.fogTiles = pruneOutOfBoundsKeys(map.fogTiles, map.cols, map.rows);
           map.markModified('blockedTiles');
@@ -482,14 +565,18 @@ export function registerMapSocket(io, socket) {
         }
 
         await map.save();
-        io.to(code).emit(MAP_SCENE_EVENTS.STATE_UPDATE, map.toObject());
+        io.to(getSceneSocketRoom(code, map.sceneId)).emit(
+          MAP_SCENE_EVENTS.STATE_UPDATE,
+          map.toObject()
+        );
+        await emitSceneListUpdate(io, code);
       } catch (error) {
         console.error('MAP_UPDATE_CONFIG error:', error);
       }
     }
   );
 
-  // 7. GM วาดหรือลบช่องกำแพง / ช่องหมอกบังตา (รองรับการลากพู่กันหลายช่องพร้อมกัน)
+  // 7. GM วาดหรือลบช่องกำแพง / ช่องหมอกบังตาบนฉากที่กำลังดูอยู่
   socket.on(
     MAP_SCENE_EVENTS.TOGGLE_TILES,
     async ({ roomCode, layer = 'wall', action = 'toggle', tiles = [] } = {}) => {
@@ -497,7 +584,7 @@ export function registerMapSocket(io, socket) {
       if (!code || !socket.data.isGM || !Array.isArray(tiles) || tiles.length === 0) return;
 
       try {
-        const map = await MapScene.findOne({ roomCode: code });
+        const map = await getTargetSceneForSocket(socket, code);
         if (!map) return;
 
         const field = layer === 'fog' ? 'fogTiles' : 'blockedTiles';
@@ -535,20 +622,23 @@ export function registerMapSocket(io, socket) {
         map.markModified(field);
         await map.save();
 
-        io.to(code).emit(MAP_SCENE_EVENTS.STATE_UPDATE, map.toObject());
+        io.to(getSceneSocketRoom(code, map.sceneId)).emit(
+          MAP_SCENE_EVENTS.STATE_UPDATE,
+          map.toObject()
+        );
       } catch (error) {
         console.error('MAP_TOGGLE_TILES error:', error);
       }
     }
   );
 
-  // 8. GM ปูหมอกบังตาเต็มทั้งกระดาน (พร้อมเปิดโหมดหมอกทันที)
+  // 8. GM ปูหมอกบังตาเต็มทั้งกระดาน
   socket.on(MAP_SCENE_EVENTS.FOG_FILL_ALL, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !socket.data.isGM) return;
 
     try {
-      const map = await MapScene.findOne({ roomCode: code });
+      const map = await getTargetSceneForSocket(socket, code);
       if (!map) return;
 
       const allKeys = [];
@@ -562,7 +652,11 @@ export function registerMapSocket(io, socket) {
       map.markModified('fogTiles');
       await map.save();
 
-      io.to(code).emit(MAP_SCENE_EVENTS.STATE_UPDATE, map.toObject());
+      io.to(getSceneSocketRoom(code, map.sceneId)).emit(
+        MAP_SCENE_EVENTS.STATE_UPDATE,
+        map.toObject()
+      );
+      await emitSceneListUpdate(io, code);
     } catch (error) {
       console.error('MAP_FOG_FILL_ALL error:', error);
     }
@@ -574,7 +668,7 @@ export function registerMapSocket(io, socket) {
     if (!code || !socket.data.isGM) return;
 
     try {
-      const map = await MapScene.findOne({ roomCode: code });
+      const map = await getTargetSceneForSocket(socket, code);
       if (!map) return;
 
       map.fogTiles = [];
@@ -582,7 +676,11 @@ export function registerMapSocket(io, socket) {
       map.markModified('fogTiles');
       await map.save();
 
-      io.to(code).emit(MAP_SCENE_EVENTS.STATE_UPDATE, map.toObject());
+      io.to(getSceneSocketRoom(code, map.sceneId)).emit(
+        MAP_SCENE_EVENTS.STATE_UPDATE,
+        map.toObject()
+      );
+      await emitSceneListUpdate(io, code);
     } catch (error) {
       console.error('MAP_FOG_CLEAR_ALL error:', error);
     }
@@ -594,14 +692,17 @@ export function registerMapSocket(io, socket) {
     if (!code || !socket.data.isGM) return;
 
     try {
-      const map = await MapScene.findOne({ roomCode: code });
+      const map = await getTargetSceneForSocket(socket, code);
       if (!map) return;
 
       map.blockedTiles = [];
       map.markModified('blockedTiles');
       await map.save();
 
-      io.to(code).emit(MAP_SCENE_EVENTS.STATE_UPDATE, map.toObject());
+      io.to(getSceneSocketRoom(code, map.sceneId)).emit(
+        MAP_SCENE_EVENTS.STATE_UPDATE,
+        map.toObject()
+      );
     } catch (error) {
       console.error('MAP_WALLS_CLEAR_ALL error:', error);
     }

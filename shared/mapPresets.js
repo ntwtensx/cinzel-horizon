@@ -3,6 +3,7 @@ export const MAP_LIMITS = {
   MAX_COLS: 32,
   MIN_ROWS: 6,
   MAX_ROWS: 24,
+  MAX_SCENES_PER_ROOM: 12,
   // คุมขนาด Data URL (WebP ที่ย่อแล้ว) ไม่ให้เกินเพดาน Socket.IO 1MB บน Render
   MAX_BG_DATA_URL_LENGTH: 780_000,
 };
@@ -14,6 +15,19 @@ export const MAP_SCENE_EVENTS = {
   FOG_FILL_ALL: 'map:fog_fill_all',
   FOG_CLEAR_ALL: 'map:fog_clear_all',
   WALLS_CLEAR_ALL: 'map:walls_clear_all',
+};
+
+export const SCENE_EVENTS = {
+  LIST_UPDATE: 'scene:list_update',
+  CREATE: 'scene:create',
+  DELETE: 'scene:delete',
+  GM_PREVIEW: 'scene:gm_preview',
+  ACTIVATE: 'scene:activate',
+  TRANSITION: 'scene:transition',
+  SET_SPAWN: 'scene:set_spawn',
+  PORTAL_UPSERT: 'scene:portal_upsert',
+  PORTAL_DELETE: 'scene:portal_delete',
+  TRIGGER_PORTAL: 'scene:trigger_portal',
 };
 
 // ฉากสำเร็จรูป 6 บรรยากาศ (ใช้สีพื้น + แสงเงา + ลายตารางเฉพาะตัว ไม่ต้องพึ่งลิงก์ภายนอก)
@@ -90,6 +104,10 @@ export const MAP_PRESET_MAP = Object.fromEntries(MAP_PRESETS.map((p) => [p.id, p
 
 export function getMapPreset(presetId) {
   return MAP_PRESET_MAP[presetId] || MAP_PRESETS[0];
+}
+
+export function getSceneSocketRoom(roomCode, sceneId) {
+  return `scene:${String(roomCode || '').toUpperCase()}:${String(sceneId || '')}`;
 }
 
 export function tileKey(col, row) {

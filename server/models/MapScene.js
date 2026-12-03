@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { BOARD_CONFIG } from '../../shared/gameRules.js';
 
@@ -77,6 +78,20 @@ const groundZoneSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// หมุดประตูวาร์ปเชื่อมต่อไปยังฉากอื่น (เช่น ประตูกิลด์นักผจญภัย, ปากถ้ำดันเจี้ยน)
+const portalSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    col: { type: Number, required: true },
+    row: { type: Number, required: true },
+    targetSceneId: { type: String, required: true },
+    label: { type: String, default: 'ทางเข้า' },
+    icon: { type: String, default: '🚪' },
+    color: { type: String, default: '#38BDF8' },
+  },
+  { _id: false }
+);
+
 const mapSceneSchema = new mongoose.Schema(
   {
     roomCode: {
@@ -85,9 +100,17 @@ const mapSceneSchema = new mongoose.Schema(
       uppercase: true,
       index: true,
     },
+    sceneId: {
+      type: String,
+      default: () => crypto.randomUUID(),
+      index: true,
+    },
+    isActive: { type: Boolean, default: true },
+    order: { type: Number, default: 0 },
     name: { type: String, default: 'ลานคบเพลิงแห่งฮอไรซอน' },
     presetId: { type: String, default: 'horizon_torch' },
     backgroundUrl: { type: String, default: '' },
+    hasBackground: { type: Boolean, default: false },
     backgroundFit: {
       type: String,
       enum: ['cover', 'stretch', 'contain'],
@@ -98,6 +121,11 @@ const mapSceneSchema = new mongoose.Schema(
     gridColor: { type: String, default: '#F2C679' },
     cols: { type: Number, default: BOARD_CONFIG.DEFAULT_COLS },
     rows: { type: Number, default: BOARD_CONFIG.DEFAULT_ROWS },
+    spawnPoint: {
+      col: { type: Number, default: 3 },
+      row: { type: Number, default: 5 },
+    },
+    portals: { type: [portalSchema], default: [] },
     blockedTiles: { type: [String], default: [] },
     fogEnabled: { type: Boolean, default: false },
     fogTiles: { type: [String], default: [] },
@@ -106,5 +134,7 @@ const mapSceneSchema = new mongoose.Schema(
   },
   { timestamps: true }
 );
+
+mapSceneSchema.index({ roomCode: 1, sceneId: 1 });
 
 export const MapScene = mongoose.model('MapScene', mapSceneSchema);

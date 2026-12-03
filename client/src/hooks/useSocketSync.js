@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { SOCKET_EVENTS } from '@shared/socketEvents.js';
 import { DICE_PROMPT_EVENTS } from '@shared/statTheme.js';
-import { MAP_SCENE_EVENTS } from '@shared/mapPresets.js';
+import { MAP_SCENE_EVENTS, SCENE_EVENTS } from '@shared/mapPresets.js';
 import { socket } from '../services/socket.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { useRoomStore } from '../store/useRoomStore.js';
@@ -11,6 +11,7 @@ import { playSfx } from '../utils/sfxEngine.js';
 import { getVfxTimeline } from '../utils/vfxTimeline.js';
 
 let errorTimer = null;
+let transitionTimer = null;
 let lastActiveTurnKey = '';
 
 // กันกรณีเซิร์ฟเวอร์ส่ง style/sfx สำรองสำหรับท่า custom ของมอนสเตอร์ 2 โหมด
@@ -43,9 +44,9 @@ export function useSocketSync() {
     const onConnect = () => useRoomStore.getState().setConnected(true);
     const onDisconnect = () => useRoomStore.getState().setConnected(false);
 
-    const onRoomState = ({ room, map, players, combat }) => {
+    const onRoomState = ({ room, map, scenes, activeSceneId, players, combat }) => {
       useRoomStore.getState().setRoomData({ room, players });
-      useMapStore.getState().setMap(map);
+      useMapStore.getState().setMap(map, scenes, activeSceneId);
       if (combat) {
         useCombatStore.getState().setCombatState(combat);
         const cur = combat.order?.[combat.turnIndex];
@@ -99,9 +100,33 @@ export function useSocketSync() {
       }, 1400);
     };
 
-    // ซิงค์การตั้งค่าแผนที่, ภาพพื้นหลัง, ขนาดกริด, กำแพง และหมอกบังตาแบบเรียลไทม์
+    // ซิงค์การตั้งค่าแผนที่, ภาพพื้นหลัง, กำแพง, หมอก หรือสลับฉาก (ล้างโทเคนที่เลือกไว้ถ้าเปลี่ยนฉาก)
     const onMapSceneUpdate = (nextMap) => {
+      const prevSceneId = useMapStore.getState().map?.sceneId;
+      if (nextMap?.sceneId && prevSceneId && nextMap.sceneId !== prevSceneId) {
+        useRoomStore.getState().selectToken(null);
+        useCombatStore.getState().clearTargeting();
+      }
       useMapStore.getState().updateMapScene(nextMap);
+    };
+
+    // อัปเดตรายชื่อฉากทั้งหมดในห้อง (ไม่มีภาพ WebP แนบมา ประหยัด RAM)
+    const onSceneListUpdate = ({ scenes, activeSceneId } = {}) => {
+      useMapStore.getState().setScenes(scenes, activeSceneId);
+    };
+
+    // เล่นอนิเมชั่นเฟดตัดฉากพร้อมป้ายชื่อสถานที่เมื่อ GM สั่งเปลี่ยนฉากให้ทั้งห้อง
+    const onSceneTransition = (payload) => {
+      if (!payload?.name) return;
+      playSfx('turn');
+      useMapStore.getState().setSceneTransition({
+        ...payload,
+        id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      });
+      clearTimeout(transitionTimer);
+      transitionTimer = setTimeout(() => {
+        useMapStore.getState().clearSceneTransition();
+      }, 1700);
     };
 
     const onCombatState = (combat) => {
@@ -143,7 +168,6 @@ export function useSocketSync() {
       });
     };
 
-    // ป้ายประกาศผลทอยเต๋าแบบคิว (หมุน 560ms ซิงค์ตรงเสียง ไม่ทับของเพื่อนหาย)
     const onDiceResult = (result) => {
       const id = result?.id || `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
       const entry = { ...result, id, receivedAt: Date.now() };
@@ -314,6 +338,8 @@ export function useSocketSync() {
     socket.on(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
     socket.on(SOCKET_EVENTS.MAP_PING, onMapPing);
     socket.on(MAP_SCENE_EVENTS.STATE_UPDATE, onMapSceneUpdate);
+    socket.on(SCENE_EVENTS.LIST_UPDATE, onSceneListUpdate);
+    socket.on(SCENE_EVENTS.TRANSITION, onSceneTransition);
     socket.on(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
     socket.on(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
     socket.on(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
@@ -335,6 +361,8 @@ export function useSocketSync() {
       socket.off(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
       socket.off(SOCKET_EVENTS.MAP_PING, onMapPing);
       socket.off(MAP_SCENE_EVENTS.STATE_UPDATE, onMapSceneUpdate);
+      socket.off(SCENE_EVENTS.LIST_UPDATE, onSceneListUpdate);
+      socket.off(SCENE_EVENTS.TRANSITION, onSceneTransition);
       socket.off(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
       socket.off(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
       socket.off(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
@@ -383,6 +411,30 @@ export const socketActions = {
   },
   clearMapWalls(roomCode) {
     socket.emit(MAP_SCENE_EVENTS.WALLS_CLEAR_ALL, { roomCode });
+  },
+  createScene(payload) {
+    socket.emit(SCENE_EVENTS.CREATE, payload);
+  },
+  deleteScene(roomCode, sceneId) {
+    socket.emit(SCENE_EVENTS.DELETE, { roomCode, sceneId });
+  },
+  previewScene(roomCode, sceneId) {
+    socket.emit(SCENE_EVENTS.GM_PREVIEW, { roomCode, sceneId });
+  },
+  activateScene(roomCode, sceneId, carryHeroes = true) {
+    socket.emit(SCENE_EVENTS.ACTIVATE, { roomCode, sceneId, carryHeroes });
+  },
+  setSpawnPoint(roomCode, col, row) {
+    socket.emit(SCENE_EVENTS.SET_SPAWN, { roomCode, col, row });
+  },
+  upsertPortal(payload) {
+    socket.emit(SCENE_EVENTS.PORTAL_UPSERT, payload);
+  },
+  deletePortal(roomCode, portalId) {
+    socket.emit(SCENE_EVENTS.PORTAL_DELETE, { roomCode, portalId });
+  },
+  triggerPortal(roomCode, portalId, carryHeroes = true) {
+    socket.emit(SCENE_EVENTS.TRIGGER_PORTAL, { roomCode, portalId, carryHeroes });
   },
   rollDice(payload) {
     socket.emit(SOCKET_EVENTS.DICE_ROLL, payload);

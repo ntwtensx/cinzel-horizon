@@ -10,6 +10,7 @@ import {
   Megaphone,
   Map as MapIcon,
   Paintbrush,
+  Layers,
 } from 'lucide-react';
 
 export default function GmToolsPopover({
@@ -22,8 +23,11 @@ export default function GmToolsPopover({
   onStartCombat,
   onRestParty,
   onOpenRollRequest,
+  onOpenSceneManager,
   onOpenMapSettings,
   onToggleMapBrush,
+  sceneCount = 1,
+  isPrepMode = false,
   isMapBrushActive = false,
   hasActiveRollPrompt = false,
   quickSpawns = [],
@@ -38,16 +42,16 @@ export default function GmToolsPopover({
         title={gmBypass ? 'เครื่องมือ GM (กำลังเปิด Bypass)' : 'เครื่องมือ GM'}
         style={{
           position: 'relative',
-          borderColor: !isOpen && gmBypass ? '#FB923C' : !isOpen && isMapBrushActive ? '#C084FC' : undefined,
-          background: !isOpen && gmBypass ? 'rgba(251, 146, 60, 0.2)' : !isOpen && isMapBrushActive ? 'rgba(192, 132, 252, 0.2)' : undefined,
-          color: isOpen ? '#191510' : gmBypass ? '#FDBA74' : isMapBrushActive ? '#E9D5FF' : 'var(--gold)',
+          borderColor: !isOpen && gmBypass ? '#FB923C' : !isOpen && (isMapBrushActive || isPrepMode) ? '#C084FC' : undefined,
+          background: !isOpen && gmBypass ? 'rgba(251, 146, 60, 0.2)' : !isOpen && (isMapBrushActive || isPrepMode) ? 'rgba(192, 132, 252, 0.2)' : undefined,
+          color: isOpen ? '#191510' : gmBypass ? '#FDBA74' : (isMapBrushActive || isPrepMode) ? '#E9D5FF' : 'var(--gold)',
         }}
       >
         <Crown size={15} />
         <span className="hide-mobile" style={{ fontSize: '0.76rem', fontWeight: 700 }}>
           GM
         </span>
-        {(gmBypass || isMapBrushActive) && !isOpen && (
+        {(gmBypass || isMapBrushActive || isPrepMode) && !isOpen && (
           <span
             style={{
               position: 'absolute',
@@ -74,7 +78,7 @@ export default function GmToolsPopover({
               position: 'fixed',
               right: 12,
               top: 'calc(54px + var(--safe-top))',
-              width: 'min(278px, calc(100vw - 24px))',
+              width: 'min(286px, calc(100vw - 24px))',
               padding: 13,
               zIndex: 48,
               pointerEvents: 'auto',
@@ -91,7 +95,45 @@ export default function GmToolsPopover({
               </button>
             </div>
 
-            {/* ชุดเครื่องมือแผนที่: จัดการฉาก + พู่กันกำแพง & หมอก */}
+            {/* ปุ่มจัดการหลายฉาก (สลับฉาก / แอบจัดฉาก / สร้างฉากใหม่) */}
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                onClose();
+                onOpenSceneManager?.();
+              }}
+              style={{
+                padding: '8px 10px',
+                fontSize: '0.79rem',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+                color: '#E0F2FE',
+                borderColor: 'rgba(56, 189, 248, 0.55)',
+                background: 'rgba(56, 189, 248, 0.16)',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <Layers size={15} color="#38BDF8" />
+                <span>จัดการฉาก & สถานที่</span>
+              </span>
+              <span
+                className="badge-pill font-display"
+                style={{
+                  padding: '1px 7px',
+                  fontSize: '0.67rem',
+                  color: '#7DD3FC',
+                  borderColor: 'rgba(56, 189, 248, 0.45)',
+                }}
+              >
+                {sceneCount} ฉาก
+              </span>
+            </button>
+
+            {/* ชุดเครื่องมือแผนที่ปัจจุบัน: พื้นหลัง/ขนาด + พู่กันกำแพง/หมอก/ประตู */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
               <button
                 type="button"
@@ -102,7 +144,7 @@ export default function GmToolsPopover({
                 }}
                 style={{
                   padding: '8px 6px',
-                  fontSize: '0.74rem',
+                  fontSize: '0.73rem',
                   fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -126,7 +168,7 @@ export default function GmToolsPopover({
                 }}
                 style={{
                   padding: '8px 6px',
-                  fontSize: '0.74rem',
+                  fontSize: '0.73rem',
                   fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -138,7 +180,7 @@ export default function GmToolsPopover({
                 }}
               >
                 <Paintbrush size={14} color="#C084FC" />
-                <span>{isMapBrushActive ? 'ปิดพู่กัน' : 'กำแพง & หมอก'}</span>
+                <span>{isMapBrushActive ? 'ปิดพู่กัน' : 'พู่กัน & ประตู'}</span>
               </button>
             </div>
 
@@ -170,6 +212,8 @@ export default function GmToolsPopover({
               <button
                 type="button"
                 className="btn-gold"
+                disabled={isPrepMode}
+                title={isPrepMode ? 'กรุณากลับไปฉากหลักหรือฉายฉากนี้ก่อนเริ่มการต่อสู้' : 'เปิดเฟสทอย Initiative บนฉากหลัก'}
                 onClick={() => {
                   onStartCombat();
                   onClose();
@@ -182,9 +226,11 @@ export default function GmToolsPopover({
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 6,
+                  opacity: isPrepMode ? 0.42 : 1,
                 }}
               >
-                <Swords size={15} /> เริ่มฉากต่อสู้ (Initiative)
+                <Swords size={15} />
+                <span>{isPrepMode ? 'กลับฉากหลักก่อนเริ่มศึก' : 'เริ่มฉากต่อสู้ (Initiative)'}</span>
               </button>
             )}
 
@@ -233,7 +279,7 @@ export default function GmToolsPopover({
 
             <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 9, display: 'grid', gap: 6 }}>
               <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                เสกโทเคนลงกระดาน
+                เสกโทเคนลงฉากนี้{isPrepMode ? ' (โหมดเตรียมฉาก)' : ''}
               </span>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                 {quickSpawns.map((preset) => (

@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BrickWall,
@@ -10,6 +10,9 @@ import {
   Trash2,
   X,
   Paintbrush,
+  Flag,
+  DoorOpen,
+  Plus,
 } from 'lucide-react';
 import { useMapStore } from '../../store/useMapStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
@@ -19,13 +22,23 @@ const BRUSH_TOOLS = [
   { id: 'wall_remove', label: 'ลบกำแพง', icon: Eraser, color: '#FACC15', bg: 'rgba(250, 204, 21, 0.18)' },
   { id: 'fog_hide', label: 'ปิดหมอก', icon: CloudFog, color: '#C084FC', bg: 'rgba(192, 132, 252, 0.22)' },
   { id: 'fog_reveal', label: 'เปิดหมอก', icon: Sun, color: '#4ADE80', bg: 'rgba(74, 222, 128, 0.2)' },
+  { id: 'spawn', label: 'จุดทางเข้า', icon: Flag, color: '#4ADE80', bg: 'rgba(74, 222, 128, 0.22)' },
+  { id: 'portal', label: 'ประตูวาร์ป', icon: DoorOpen, color: '#38BDF8', bg: 'rgba(56, 189, 248, 0.22)' },
 ];
 
-export default function GmMapToolbar({ roomCode, map }) {
+export default function GmMapToolbar({ roomCode, map, onOpenSceneManager }) {
   const mapToolMode = useMapStore((s) => s.mapToolMode);
   const setMapToolMode = useMapStore((s) => s.setMapToolMode);
+  const scenes = useMapStore((s) => s.scenes);
+  const portalTargetSceneId = useMapStore((s) => s.portalTargetSceneId);
+  const setPortalTargetSceneId = useMapStore((s) => s.setPortalTargetSceneId);
 
   const active = mapToolMode !== 'none';
+
+  const otherScenes = useMemo(
+    () => (scenes || []).filter((s) => s.sceneId !== map?.sceneId),
+    [scenes, map?.sceneId]
+  );
 
   useEffect(() => {
     if (!active) return;
@@ -36,10 +49,28 @@ export default function GmMapToolbar({ roomCode, map }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [active, setMapToolMode]);
 
+  // ตั้งค่าฉากปลายทางเริ่มต้นให้อัตโนมัติเมื่อเลือกเครื่องมือปักหมุดประตูวาร์ป
+  useEffect(() => {
+    if (mapToolMode !== 'portal') return;
+    if (otherScenes.length === 0) return;
+    const isCurrentValid = otherScenes.some((s) => s.sceneId === portalTargetSceneId);
+    if (!isCurrentValid) {
+      setPortalTargetSceneId(otherScenes[0].sceneId);
+    }
+  }, [mapToolMode, otherScenes, portalTargetSceneId, setPortalTargetSceneId]);
+
   const activeTool = BRUSH_TOOLS.find((t) => t.id === mapToolMode) || BRUSH_TOOLS[0];
   const wallCount = map?.blockedTiles?.length || 0;
   const fogCount = map?.fogTiles?.length || 0;
+  const portalCount = map?.portals?.length || 0;
   const fogEnabled = Boolean(map?.fogEnabled);
+
+  const hintText =
+    mapToolMode === 'spawn'
+      ? 'แตะช่องบนกระดานเพื่อย้ายจุดทางเข้าปาร์ตี้ (Spawn Point)'
+      : mapToolMode === 'portal'
+        ? 'เลือกฉากปลายทางด้านล่าง แล้วแตะช่องบนกระดานเพื่อปักหมุดประตู'
+        : `แตะ/ลากบนกระดานเพื่อวาด · กำแพง ${wallCount} · หมอก ${fogCount} · ประตู ${portalCount}`;
 
   return (
     <AnimatePresence>
@@ -61,7 +92,7 @@ export default function GmMapToolbar({ roomCode, map }) {
             pointerEvents: 'auto',
           }}
         >
-          {/* แถวบน: สถานะพู่กัน + จำนวนช่อง + ปุ่มจบโหมดพู่กัน */}
+          {/* แถวบน: สถานะเครื่องมือ + คำแนะนำสั้นๆ + ปุ่มเสร็จสิ้น */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <span
@@ -75,10 +106,10 @@ export default function GmMapToolbar({ roomCode, map }) {
                   background: activeTool.bg,
                 }}
               >
-                <Paintbrush size={11} /> โหมดพู่กัน GM
+                <Paintbrush size={11} /> เครื่องมือจัดฉาก GM
               </span>
               <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                แตะ/ลากบนกระดานเพื่อวาด · กำแพง {wallCount} · หมอก {fogCount}
+                {hintText}
               </span>
             </div>
 
@@ -99,7 +130,7 @@ export default function GmMapToolbar({ roomCode, map }) {
             </button>
           </div>
 
-          {/* แถวกลาง: ปุ่มสลับ 4 พู่กัน */}
+          {/* แถวกลาง: ปุ่มสลับ 6 เครื่องมือ (กำแพง / หมอก / จุดทางเข้า / ประตูวาร์ป) + ปุ่มลัดทั้งฉาก */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
             {BRUSH_TOOLS.map((tool) => {
               const Icon = tool.icon;
@@ -112,7 +143,7 @@ export default function GmMapToolbar({ roomCode, map }) {
                   className="btn-ghost"
                   style={{
                     padding: '6px 9px',
-                    fontSize: '0.74rem',
+                    fontSize: '0.73rem',
                     fontWeight: 700,
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -129,7 +160,6 @@ export default function GmMapToolbar({ roomCode, map }) {
               );
             })}
 
-            {/* เส้นคั่นบางๆ + ปุ่มลัดจัดการทั้งฉาก */}
             <div
               aria-hidden="true"
               className="hide-mobile"
@@ -203,6 +233,68 @@ export default function GmMapToolbar({ roomCode, map }) {
               </button>
             )}
           </div>
+
+          {/* แถวเสริมเฉพาะโหมดปักหมุดประตูวาร์ป: เลือกฉากปลายทาง */}
+          {mapToolMode === 'portal' && (
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 6,
+                flexWrap: 'wrap',
+                paddingTop: 6,
+                borderTop: '1px solid rgba(56, 189, 248, 0.25)',
+              }}
+            >
+              <span style={{ fontSize: '0.71rem', fontWeight: 700, color: '#7DD3FC' }}>
+                ปลายทางของประตู:
+              </span>
+
+              {otherScenes.length === 0 ? (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => {
+                    setMapToolMode('none');
+                    onOpenSceneManager?.();
+                  }}
+                  style={{
+                    padding: '4px 9px',
+                    fontSize: '0.71rem',
+                    color: 'var(--gold)',
+                    borderColor: 'rgba(242, 198, 121, 0.45)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <Plus size={12} /> ยังมีแค่ฉากเดียว — แตะเพื่อสร้างฉากปลายทางก่อน
+                </button>
+              ) : (
+                otherScenes.map((sc) => {
+                  const chosen = portalTargetSceneId === sc.sceneId;
+                  return (
+                    <button
+                      key={sc.sceneId}
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() => setPortalTargetSceneId(sc.sceneId)}
+                      style={{
+                        padding: '4px 9px',
+                        fontSize: '0.71rem',
+                        fontWeight: 700,
+                        color: chosen ? '#FFFBEB' : '#BAE6FD',
+                        borderColor: chosen ? '#38BDF8' : 'rgba(56, 189, 248, 0.3)',
+                        background: chosen ? 'rgba(56, 189, 248, 0.28)' : 'rgba(12, 16, 28, 0.72)',
+                      }}
+                    >
+                      {sc.icon} {sc.name}
+                    </button>
+                  );
+                })
+              )}
+            </div>
+          )}
         </motion.div>
       )}
     </AnimatePresence>
