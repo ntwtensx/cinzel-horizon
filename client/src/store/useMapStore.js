@@ -156,6 +156,20 @@ export const useMapStore = create((set) => ({
       positionSyncNonce: state.positionSyncNonce + 1,
     })),
 
+  // อัปเดตเฉพาะข้อความกล่องความคิด/บริบทของโทเคนเดี่ยว (ไม่กระทบพิกัดลากหรือเอฟเฟกต์)
+  setTokenThought: (tokenId, thoughtText = '', thoughtType = 'thought') =>
+    set((state) => ({
+      tokens: state.tokens.map((t) =>
+        t.id === tokenId
+          ? {
+              ...t,
+              thoughtText: String(thoughtText || ''),
+              thoughtType: thoughtType === 'action' ? 'action' : 'thought',
+            }
+          : t
+      ),
+    })),
+
   addToken: (token) =>
     set((state) => {
       if (!token?.id) return state;

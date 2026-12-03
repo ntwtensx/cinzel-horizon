@@ -21,6 +21,7 @@ import {
   computeMergedExploredTiles,
   findNearestFreeFootprint,
 } from '../../shared/visionEngine.js';
+import { MapScene } from '../models/MapScene.js';
 import { TokenPreset } from '../models/TokenPreset.js';
 import { CombatSession } from '../models/CombatSession.js';
 import { rollD20 } from '../engines/diceEngine.js';
@@ -141,7 +142,7 @@ async function appendDialogueLog(io, roomCode, speakerName, speakerColor, lines 
 }
 
 export function registerTokenForgeSocket(io, socket) {
-  // 1. GM แก้ไขรายละเอียดโทเคนที่มีอยู่บนกระดาน (รูป WebP, บอส 2×2, ซ่อนชื่อ, สคริปต์บทสนทนา, ค่าพลัง)
+  // 1. GM แก้ไขรายละเอียดโทเคนที่มีอยู่บนกระดาน
   socket.on(
     TOKEN_FORGE_EVENTS.TOKEN_UPDATE_META,
     async ({ roomCode, tokenId, patch = {} } = {}) => {
@@ -255,6 +256,69 @@ export function registerTokenForgeSocket(io, socket) {
         await emitSceneList(io, code);
       } catch (error) {
         console.error('TOKEN_UPDATE_META error:', error);
+      }
+    }
+  );
+
+  // 1B. ตั้งหรือลบข้อความกล่องความคิด / บริบทลอยบนหัวโทเคน (ผู้เล่นแก้เฉพาะตัวละครตัวเอง / GM แก้ได้ทุกตัว)
+  socket.on(
+    TOKEN_FORGE_EVENTS.TOKEN_THOUGHT_SET,
+    async ({ roomCode, tokenId, thoughtText = '', thoughtType = 'thought' } = {}) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      if (!code || !tokenId) return;
+
+      try {
+        const sceneFilter =
+          socket.data.isGM && socket.data.viewingSceneId
+            ? { roomCode: code, sceneId: socket.data.viewingSceneId, 'tokens.id': tokenId }
+            : { roomCode: code, isActive: true, 'tokens.id': tokenId };
+
+        const map = await MapScene.findOne(sceneFilter, {
+          sceneId: 1,
+          tokens: { $elemMatch: { id: tokenId } },
+        }).lean();
+
+        const token = map?.tokens?.[0];
+        if (!token || !map?.sceneId) return;
+
+        const isOwner =
+          Boolean(socket.data.isGM) ||
+          (Boolean(socket.data.characterId) && token.characterId === socket.data.characterId) ||
+          (Boolean(socket.data.playerName) && token.name === socket.data.playerName);
+
+        if (!isOwner) {
+          socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+            message: 'คุณสามารถใส่ข้อความความคิดได้เฉพาะตัวละครของตัวเองเท่านั้น',
+          });
+          return;
+        }
+
+        const cleanText = String(thoughtText || '')
+          .replace(/\s+/g, ' ')
+          .trim()
+          .slice(0, TOKEN_FORGE_LIMITS.MAX_THOUGHT_LENGTH);
+        const safeType = thoughtType === 'action' ? 'action' : 'thought';
+
+        await MapScene.updateOne(
+          { roomCode: code, sceneId: map.sceneId, 'tokens.id': tokenId },
+          {
+            $set: {
+              'tokens.$.thoughtText': cleanText,
+              'tokens.$.thoughtType': safeType,
+            },
+          }
+        );
+
+        io.to(getSceneSocketRoom(code, map.sceneId)).emit(
+          TOKEN_FORGE_EVENTS.TOKEN_THOUGHT_SET,
+          {
+            tokenId,
+            thoughtText: cleanText,
+            thoughtType: safeType,
+          }
+        );
+      } catch (error) {
+        console.error('TOKEN_THOUGHT_SET error:', error);
       }
     }
   );
@@ -390,6 +454,8 @@ export function registerTokenForgeSocket(io, socket) {
           hideName: clean.hideName,
           hiddenName: clean.hiddenName,
           dialogueScript: clean.dialogueScript,
+          thoughtText: '',
+          thoughtType: 'thought',
           col: slot.col,
           row: slot.row,
           hp: clean.hp,
@@ -417,7 +483,6 @@ export function registerTokenForgeSocket(io, socket) {
         const sceneChannel = getSceneSocketRoom(code, targetScene.sceneId);
         io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_ADD, newToken);
 
-        // หากเสกมอนสเตอร์ลงฉากหลักระหว่างกำลังต่อสู้ ให้แทรกเข้าคิว Initiative อัตโนมัติ
         if (targetScene.isActive && newToken.role === 'monster' && newToken.hp > 0) {
           const combat = await CombatSession.findOne({ roomCode: code });
           if (combat && combat.phase === 'rolling') {
@@ -500,14 +565,12 @@ export function registerTokenForgeSocket(io, socket) {
   // ระบบกล่องบทสนทนา NPC & เนื้อเรื่อง (สิทธิ์ควบคุมเฉพาะ GM 100%, ทุกคนเห็นพร้อมกัน)
   // =========================================================================
 
-  // 5. ซิงค์บทสนทนาที่กำลังเปิดค้างอยู่เมื่อเข้าห้องหรือรีเฟรช
   socket.on(DIALOGUE_EVENTS.SYNC, ({ roomCode } = {}) => {
     const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
     if (!code) return;
     socket.emit(DIALOGUE_EVENTS.STATE, activeDialogues.get(code) || null);
   });
 
-  // 6. GM เปิดกล่องบทสนทนาชุดประโยค (แยกจังหวะด้วยเครื่องหมาย "/")
   socket.on(
     DIALOGUE_EVENTS.START,
     async ({
@@ -592,7 +655,6 @@ export function registerTokenForgeSocket(io, socket) {
     }
   );
 
-  // 7. GM กด "ต่อไป" (หรือกดข้ามอนิเมชั่นพิมพ์ให้ขึ้นเต็มประโยคทันทีด้วย revealOnly: true)
   socket.on(DIALOGUE_EVENTS.NEXT, ({ roomCode, revealOnly = false } = {}) => {
     const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
     if (!code || !socket.data.isGM) return;
@@ -620,7 +682,6 @@ export function registerTokenForgeSocket(io, socket) {
     }
   });
 
-  // 8. GM กดย้อนกลับ 1 ประโยค
   socket.on(DIALOGUE_EVENTS.PREV, ({ roomCode } = {}) => {
     const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
     if (!code || !socket.data.isGM) return;
@@ -635,7 +696,6 @@ export function registerTokenForgeSocket(io, socket) {
     io.to(code).emit(DIALOGUE_EVENTS.STATE, current);
   });
 
-  // 9. GM พิมพ์ประโยคโต้ตอบสดต่อท้ายชุดบทสนทนาเดิม (รองรับคั่นด้วย "/" เช่นกัน)
   socket.on(DIALOGUE_EVENTS.APPEND, async ({ roomCode, script = '' } = {}) => {
     const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
     if (!code || !socket.data.isGM) return;
@@ -658,7 +718,6 @@ export function registerTokenForgeSocket(io, socket) {
     await appendDialogueLog(io, code, current.speakerName, current.speakerColor, extraLines);
   });
 
-  // 10. GM ปิดกล่องบทสนทนาสำหรับทุกคนทั้งห้อง
   socket.on(DIALOGUE_EVENTS.CLOSE, ({ roomCode } = {}) => {
     const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
     if (!code || !socket.data.isGM) return;

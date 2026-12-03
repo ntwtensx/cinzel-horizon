@@ -17,6 +17,7 @@ import {
   Footprints,
   HelpCircle,
   Eye,
+  Cloud,
 } from 'lucide-react';
 import { ABILITY_META, SKILLS_18, STAT_KEYS } from '@shared/skillsAndStats.js';
 import { LIGHT_PRESETS } from '@shared/mapPresets.js';
@@ -35,6 +36,7 @@ import { useRoomStore } from '../../store/useRoomStore.js';
 import { useMapStore, applyVfxOverrides } from '../../store/useMapStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import CharacterAvatar from './CharacterAvatar.jsx';
+import ThoughtBubblePopover from '../token/ThoughtBubblePopover.jsx';
 
 const STAT_ROLE_DESC = {
   STR: 'เพิ่มพลังโจมตีกายภาพระยะประชิด และใช้ทอยสลัดสถานะถูกเถาวัลย์รัด/ตรึงขา',
@@ -99,6 +101,7 @@ function SegmentedEnergyBar({ current, max, color, compact = false }) {
 
 export default function CharacterDock({ character }) {
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [thoughtOpen, setThoughtOpen] = useState(false);
   const [tab, setTab] = useState('skills');
 
   const room = useRoomStore((s) => s.room);
@@ -135,6 +138,10 @@ export default function CharacterDock({ character }) {
   const curLightColor = liveToken?.lightColor || '#FB923C';
   const curDarkvision = Number(liveToken?.darkvisionFt || 0);
   const isLightOn = curLightRadius > 0;
+
+  const curThought = String(liveToken?.thoughtText || '').trim();
+  const isThoughtAction = liveToken?.thoughtType === 'action';
+  const thoughtAccent = isThoughtAction ? '#F2C679' : '#C084FC';
 
   const raceStatBonuses = Object.entries(blueprint.race?.statBonuses || {}).filter(
     ([, val]) => Number(val) !== 0
@@ -277,27 +284,51 @@ export default function CharacterDock({ character }) {
               <span>ลงแมพ</span>
             </button>
           ) : (
-            <button
-              type="button"
-              className="btn-ghost hud-icon-btn"
-              disabled={curHp <= 0}
-              onClick={handleQuickTorchToggle}
-              title={
-                isLightOn
-                  ? `กำลังส่องสว่าง ${curLightRadius} ft (แตะเพื่อดับไฟ · เลือกชนิดแสงในชีต)`
-                  : 'จุดคบเพลิง (ส่องสว่างรอบตัว 3 ft แชร์ให้ทั้งปาร์ตี้)'
-              }
-              style={{
-                borderColor: isLightOn ? curLightColor : undefined,
-                background: isLightOn ? `${curLightColor}26` : undefined,
-                color: isLightOn ? '#FDE68A' : 'var(--text-muted)',
-                boxShadow: isLightOn ? `0 0 12px ${curLightColor}55` : 'none',
-                opacity: curHp <= 0 ? 0.45 : 1,
-              }}
-            >
-              <Flame size={15} color={isLightOn ? curLightColor : 'var(--text-muted)'} />
-              <span className="hide-mobile">{isLightOn ? `${curLightRadius}ft` : 'ไฟ'}</span>
-            </button>
+            <>
+              <button
+                type="button"
+                className="btn-ghost hud-icon-btn"
+                disabled={curHp <= 0 && !curThought}
+                onClick={() => setThoughtOpen(true)}
+                title={
+                  curThought
+                    ? `กำลังแสดงบนหัว: "${curThought}" (แตะเพื่อแก้ไขหรือซ่อน)`
+                    : 'ใส่กล่องความคิด / บริบทลอยบนหัวตัวละคร'
+                }
+                style={{
+                  borderColor: curThought ? thoughtAccent : undefined,
+                  background: curThought ? `${thoughtAccent}24` : undefined,
+                  color: curThought ? '#FFFBEB' : 'var(--text-muted)',
+                  boxShadow: curThought ? `0 0 12px ${thoughtAccent}44` : 'none',
+                  opacity: curHp <= 0 && !curThought ? 0.45 : 1,
+                }}
+              >
+                <Cloud size={15} color={curThought ? thoughtAccent : 'var(--text-muted)'} />
+                <span className="hide-mobile">{curThought ? 'กำลังคิด' : 'คิด'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn-ghost hud-icon-btn"
+                disabled={curHp <= 0}
+                onClick={handleQuickTorchToggle}
+                title={
+                  isLightOn
+                    ? `กำลังส่องสว่าง ${curLightRadius} ft (แตะเพื่อดับไฟ · เลือกชนิดแสงในชีต)`
+                    : 'จุดคบเพลิง (ส่องสว่างรอบตัว 3 ft แชร์ให้ทั้งปาร์ตี้)'
+                }
+                style={{
+                  borderColor: isLightOn ? curLightColor : undefined,
+                  background: isLightOn ? `${curLightColor}26` : undefined,
+                  color: isLightOn ? '#FDE68A' : 'var(--text-muted)',
+                  boxShadow: isLightOn ? `0 0 12px ${curLightColor}55` : 'none',
+                  opacity: curHp <= 0 ? 0.45 : 1,
+                }}
+              >
+                <Flame size={15} color={isLightOn ? curLightColor : 'var(--text-muted)'} />
+                <span className="hide-mobile">{isLightOn ? `${curLightRadius}ft` : 'ไฟ'}</span>
+              </button>
+            </>
           )}
 
           <button
@@ -310,6 +341,14 @@ export default function CharacterDock({ character }) {
           </button>
         </div>
       </div>
+
+      {/* หน้าต่างพิมพ์กล่องความคิด / บริบทลอยบนหัวโทเคน */}
+      <ThoughtBubblePopover
+        isOpen={thoughtOpen}
+        onClose={() => setThoughtOpen(false)}
+        roomCode={room?.code}
+        token={liveToken}
+      />
 
       <AnimatePresence>
         {sheetOpen && (
@@ -402,14 +441,14 @@ export default function CharacterDock({ character }) {
                   </div>
                 </div>
 
-                {/* แถบแหล่งแสงสว่าง (คบเพลิง/เวทแสง/ตะเกียง) & ระยะ Darkvision */}
+                {/* แถบแหล่งแสงสว่าง & กล่องความคิดบนหัว */}
                 {alreadyOnBoard && (
                   <div
                     style={{
                       borderTop: '1px solid rgba(255,255,255,0.08)',
                       paddingTop: 7,
                       display: 'grid',
-                      gap: 5,
+                      gap: 7,
                     }}
                   >
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
@@ -458,6 +497,44 @@ export default function CharacterDock({ character }) {
                           </button>
                         );
                       })}
+                    </div>
+
+                    {/* ปุ่มตั้ง/แก้ไขข้อความกล่องความคิดลอยบนหัวโทเคน */}
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 2 }}>
+                      <span
+                        style={{
+                          fontSize: '0.72rem',
+                          color: curThought ? thoughtAccent : 'var(--text-muted)',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                          flex: 1,
+                        }}
+                      >
+                        {curThought
+                          ? `${isThoughtAction ? '✨' : '💭'} ${curThought}`
+                          : '💭 ยังไม่ได้ใส่กล่องความคิด/บริบทบนหัว'}
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={curHp <= 0 && !curThought}
+                        onClick={() => {
+                          setSheetOpen(false);
+                          setThoughtOpen(true);
+                        }}
+                        style={{
+                          padding: '4px 9px',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          color: thoughtAccent,
+                          borderColor: `${thoughtAccent}55`,
+                          background: `${thoughtAccent}18`,
+                          flexShrink: 0,
+                        }}
+                      >
+                        {curThought ? 'แก้ไข / ซ่อน' : 'ใส่ความคิด'}
+                      </button>
                     </div>
                   </div>
                 )}

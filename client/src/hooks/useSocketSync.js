@@ -18,10 +18,6 @@ import { useCombatStore } from '../store/useCombatStore.js';
 import { playSfx } from '../utils/sfxEngine.js';
 import { getVfxTimeline } from '../utils/vfxTimeline.js';
 
-let errorTimer = null;
-let transitionTimer = null;
-let lastActiveTurnKey = '';
-
 // กันกรณีเซิร์ฟเวอร์ส่ง style/sfx สำรองสำหรับท่า custom ของมอนสเตอร์ 2 โหมด
 function normalizeVfxPayload(vfx) {
   if (!vfx) return vfx;
@@ -42,6 +38,10 @@ function normalizeVfxPayload(vfx) {
   }
   return vfx;
 }
+
+let errorTimer = null;
+let transitionTimer = null;
+let lastActiveTurnKey = '';
 
 export function useSocketSync() {
   useEffect(() => {
@@ -100,6 +100,11 @@ export function useSocketSync() {
       if (useRoomStore.getState().selectedTokenId === tokenId) {
         useRoomStore.getState().selectToken(null);
       }
+    };
+
+    const onTokenThoughtSet = ({ tokenId, thoughtText, thoughtType } = {}) => {
+      if (!tokenId) return;
+      useMapStore.getState().setTokenThought(tokenId, thoughtText, thoughtType);
     };
 
     const onMapPing = (ping) => {
@@ -358,6 +363,7 @@ export function useSocketSync() {
     socket.on(SOCKET_EVENTS.TOKEN_ADD, onTokenAdd);
     socket.on(SOCKET_EVENTS.TOKEN_UPDATE, onTokenUpdate);
     socket.on(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
+    socket.on(TOKEN_FORGE_EVENTS.TOKEN_THOUGHT_SET, onTokenThoughtSet);
     socket.on(SOCKET_EVENTS.MAP_PING, onMapPing);
     socket.on(MAP_SCENE_EVENTS.STATE_UPDATE, onMapSceneUpdate);
     socket.on(VISION_EVENTS.PATCH, onVisionPatch);
@@ -385,6 +391,7 @@ export function useSocketSync() {
       socket.off(SOCKET_EVENTS.TOKEN_ADD, onTokenAdd);
       socket.off(SOCKET_EVENTS.TOKEN_UPDATE, onTokenUpdate);
       socket.off(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
+      socket.off(TOKEN_FORGE_EVENTS.TOKEN_THOUGHT_SET, onTokenThoughtSet);
       socket.off(SOCKET_EVENTS.MAP_PING, onMapPing);
       socket.off(MAP_SCENE_EVENTS.STATE_UPDATE, onMapSceneUpdate);
       socket.off(VISION_EVENTS.PATCH, onVisionPatch);
@@ -426,6 +433,9 @@ export const socketActions = {
   },
   updateTokenMeta(roomCode, tokenId, patch) {
     socket.emit(TOKEN_FORGE_EVENTS.TOKEN_UPDATE_META, { roomCode, tokenId, patch });
+  },
+  setTokenThought(payload) {
+    socket.emit(TOKEN_FORGE_EVENTS.TOKEN_THOUGHT_SET, payload);
   },
   upsertPreset(roomCode, preset) {
     socket.emit(TOKEN_FORGE_EVENTS.PRESET_UPSERT, { roomCode, preset });

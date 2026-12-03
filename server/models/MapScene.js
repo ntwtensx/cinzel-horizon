@@ -41,6 +41,13 @@ const tokenSchema = new mongoose.Schema(
     hideName: { type: Boolean, default: false },
     hiddenName: { type: String, default: '???' },
     dialogueScript: { type: String, default: '' },
+    // ข้อความกล่องความคิด / บริบทลอยบนหัวโทเคน (ผู้เล่นหรือ GM ตั้งค่าได้)
+    thoughtText: { type: String, default: '' },
+    thoughtType: {
+      type: String,
+      enum: ['thought', 'action'],
+      default: 'thought',
+    },
     col: { type: Number, default: 2 },
     row: { type: Number, default: 2 },
     hp: { type: Number, default: 24 },

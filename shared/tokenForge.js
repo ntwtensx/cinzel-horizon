@@ -4,10 +4,12 @@ export const TOKEN_FORGE_LIMITS = {
   MAX_AVATAR_DATA_URL_LENGTH: 160_000,
   MAX_DIALOGUE_SCRIPT_LENGTH: 3000,
   MAX_DIALOGUE_LINES: 40,
+  MAX_THOUGHT_LENGTH: 64,
 };
 
 export const TOKEN_FORGE_EVENTS = {
   TOKEN_UPDATE_META: 'token:update_meta',
+  TOKEN_THOUGHT_SET: 'token:thought_set',
   PRESET_LIST: 'preset:list',
   PRESET_UPSERT: 'preset:upsert',
   PRESET_DELETE: 'preset:delete',
@@ -23,6 +25,20 @@ export const DIALOGUE_EVENTS = {
   APPEND: 'dialogue:append',
   CLOSE: 'dialogue:close',
 };
+
+export const THOUGHT_TYPES = [
+  { id: 'thought', label: 'ความคิด', icon: '💭', color: '#E9D5FF' },
+  { id: 'action', label: 'กำลังทำ', icon: '✨', color: '#FDE68A' },
+];
+
+export const THOUGHT_QUICK_PRESETS = [
+  { text: 'กำลังคิดอะไรบางอย่างอยู่...', type: 'thought' },
+  { text: 'กำลังมองดูของ', type: 'action' },
+  { text: 'กำลังสำรวจรอบๆ', type: 'action' },
+  { text: 'กำลังแอบฟังอยู่...', type: 'thought' },
+  { text: 'นั่งพักดื่มน้ำ', type: 'action' },
+  { text: 'รู้สึกสังหรณ์ใจแปลกๆ', type: 'thought' },
+];
 
 export const TOKEN_ICON_CHOICES = [
   '🐉', '👾', '🐺', '💀', '👹', '🕷️', '🦇', '🔥',

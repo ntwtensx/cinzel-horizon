@@ -16,6 +16,7 @@ import {
   getSparkSprite,
   rand,
 } from './vfx/vfxPrimitives.js';
+import ThoughtBubbleNode from './ThoughtBubbleNode.jsx';
 
 const RIM_TEXTURE_CACHE = new Map();
 const AURA_MIST_CACHE = new Map();
@@ -164,7 +165,6 @@ function useLoadedImage(src) {
     }
     let active = true;
     const image = new window.Image();
-    // ตั้ง crossOrigin เฉพาะลิงก์ภายนอก (Data URL WebP ไม่ต้องตั้งเพื่อเลี่ยงบั๊ก Safari/มือถือ)
     if (!String(src).startsWith('data:')) {
       image.crossOrigin = 'anonymous';
     }
@@ -548,7 +548,6 @@ export default function TokenNode({
     };
   }, [portraitImg, innerRadius]);
 
-  // รองรับทั้งพิกัดกริด, บอส 2×2 และพิกัดทศนิยมช่วงวางอิสระ
   const basePos = getTokenCenterPx(token, tileSize);
   const renderX = dragPreview ? dragPreview.x : basePos.x;
   const renderY = dragPreview ? dragPreview.y : basePos.y;
@@ -781,6 +780,14 @@ export default function TokenNode({
   const hpBarW = isBoss ? 86 : 48;
   const arrowBaseY = hasTopStatus ? -outerRadius - 49 : -outerRadius - 35;
 
+  // คำนวณระดับความสูงกล่องความคิดให้หลบ HP, สถานะ และลูกศรเทิร์นอัตโนมัติ
+  const thoughtBaseY =
+    isActiveTurn && !isDead
+      ? arrowBaseY - 19
+      : hasTopStatus
+        ? -outerRadius - 44
+        : -outerRadius - 29;
+
   const displayName = getDisplayTokenName(token, isGM);
   const nameText = isGM && token.hideName ? `${displayName} 🔒` : displayName;
 
@@ -864,6 +871,14 @@ export default function TokenNode({
             perfectDrawEnabled={false}
           />
         )}
+
+        {/* กล่องความคิด / บริบทลอยบนหัวโทเคน (หลบ HP, สถานะ และลูกศรเทิร์นอัตโนมัติ) */}
+        <ThoughtBubbleNode
+          text={token.thoughtText}
+          type={token.thoughtType}
+          baseY={thoughtBaseY}
+          isDead={isDead}
+        />
 
         {isActiveTurn && !isDead && (
           <FloatingTurnArrow baseY={arrowBaseY} color={accentColor} />
@@ -955,7 +970,6 @@ export default function TokenNode({
           />
         )}
 
-        {/* วงเงาฐานแบบ Flat Alpha แทน shadowBlur เพื่อลดภาระ CPU บนเลเยอร์โทเคน */}
         <Circle
           y={4}
           radius={outerRadius + 2}

@@ -15,6 +15,7 @@ import {
   EyeOff,
   Edit3,
   MessageSquare,
+  Cloud,
 } from 'lucide-react';
 import {
   BOARD_CONFIG,
@@ -40,6 +41,7 @@ import MapSettingsModal from './components/map/MapSettingsModal.jsx';
 import SceneManagerDrawer, { GmPrepModeBanner } from './components/map/SceneManagerDrawer.jsx';
 import SceneTransitionOverlay from './components/map/SceneTransitionOverlay.jsx';
 import TokenForgeModal from './components/token/TokenForgeModal.jsx';
+import ThoughtBubblePopover from './components/token/ThoughtBubblePopover.jsx';
 import DialogueOverlay, { GmDialogueComposerModal } from './components/dialogue/DialogueOverlay.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
@@ -145,6 +147,7 @@ export default function App() {
     token: null,
     isNarrator: false,
   });
+  const [thoughtTokenId, setThoughtTokenId] = useState(null);
   const [selectedPortalId, setSelectedPortalId] = useState(null);
   const [monsterAttackMode, setMonsterAttackMode] = useState('melee');
 
@@ -215,6 +218,7 @@ export default function App() {
 
   useEffect(() => {
     setSelectedPortalId(null);
+    setThoughtTokenId(null);
   }, [map?.sceneId]);
 
   useEffect(() => {
@@ -267,6 +271,12 @@ export default function App() {
   const selectedVisual = resolveTokenVisual(selectedToken);
   const selectedDisplayName = getDisplayTokenName(selectedToken, isGM);
   const selectedScriptLines = parseDialogueScript(selectedToken?.dialogueScript);
+  const canEditSelectedThought = Boolean(
+    selectedToken && (isGM || (myToken && selectedToken.id === myToken.id))
+  );
+  const thoughtTargetToken = thoughtTokenId
+    ? tokens.find((t) => t.id === thoughtTokenId) || null
+    : null;
 
   const selectedPortal =
     isGM && selectedPortalId
@@ -404,6 +414,7 @@ export default function App() {
     setSceneManagerOpen(false);
     setTokenForgeState({ open: false, editingToken: null, initialTab: 'forge' });
     setDialogueComposer({ open: false, token: null, isNarrator: false });
+    setThoughtTokenId(null);
     setSelectedPortalId(null);
     logout();
     useRoomStore.getState().leaveRoom();
@@ -429,6 +440,14 @@ export default function App() {
 
       {/* กล่องบทสนทนา Visual Novel (ทุกคนเห็นพร้อมกัน — เฉพาะ GM กดคุมจังหวะ) */}
       <DialogueOverlay isGM={isGM} roomCode={room.code} />
+
+      {/* หน้าต่างพิมพ์กล่องความคิด / บริบทลอยบนหัวโทเคน (สำหรับ GM และเจ้าของตัวละคร) */}
+      <ThoughtBubblePopover
+        isOpen={Boolean(thoughtTargetToken)}
+        onClose={() => setThoughtTokenId(null)}
+        roomCode={room.code}
+        token={thoughtTargetToken}
+      />
 
       {!isGM && (
         <TurnEdgeGlow
@@ -893,6 +912,20 @@ export default function App() {
                         </div>
                       )}
 
+                      {selectedToken.thoughtText && !selectedDead && (
+                        <div
+                          style={{
+                            fontSize: '0.71rem',
+                            color: selectedToken.thoughtType === 'action' ? '#FDE68A' : '#E9D5FF',
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {selectedToken.thoughtType === 'action' ? '✨' : '💭'} {selectedToken.thoughtText}
+                        </div>
+                      )}
+
                       <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
                         HP {selectedToken.hp}/{selectedToken.maxHp}
                         {(selectedToken.shield || 0) > 0 && ` · 🛡️${selectedToken.shield}`}
@@ -904,6 +937,40 @@ export default function App() {
                   </div>
 
                   <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                    {canEditSelectedThought && (
+                      <button
+                        type="button"
+                        className="btn-ghost hud-icon-btn"
+                        disabled={selectedDead && !selectedToken.thoughtText}
+                        onClick={() => setThoughtTokenId(selectedToken.id)}
+                        title={
+                          selectedToken.thoughtText
+                            ? 'แก้ไขหรือซ่อนกล่องความคิดบนหัวโทเคน'
+                            : 'ใส่กล่องความคิด / บริบทลอยบนหัวโทเคน'
+                        }
+                        style={{
+                          color: selectedToken.thoughtText
+                            ? selectedToken.thoughtType === 'action'
+                              ? '#FDE68A'
+                              : '#E9D5FF'
+                            : '#C084FC',
+                          borderColor: selectedToken.thoughtText
+                            ? selectedToken.thoughtType === 'action'
+                              ? 'rgba(242, 198, 121, 0.55)'
+                              : 'rgba(192, 132, 252, 0.55)'
+                            : undefined,
+                          background: selectedToken.thoughtText
+                            ? selectedToken.thoughtType === 'action'
+                              ? 'rgba(242, 198, 121, 0.14)'
+                              : 'rgba(192, 132, 252, 0.16)'
+                            : undefined,
+                          opacity: selectedDead && !selectedToken.thoughtText ? 0.45 : 1,
+                        }}
+                      >
+                        <Cloud size={14} />
+                      </button>
+                    )}
+
                     {isGM && (
                       <>
                         <button
