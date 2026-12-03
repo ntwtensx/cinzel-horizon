@@ -14,6 +14,8 @@ import {
   Eye,
 } from 'lucide-react';
 import { BOARD_CONFIG, getGridDistanceFt } from '@shared/gameRules.js';
+import { LIGHT_PRESETS } from '@shared/mapPresets.js';
+import { computeSceneVisibility } from '@shared/visionEngine.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
 import { useAuthStore } from './store/useAuthStore.js';
 import { useRoomStore } from './store/useRoomStore.js';
@@ -48,6 +50,8 @@ const GM_QUICK_SPAWNS = [
   { label: 'มอนสเตอร์', role: 'monster', icon: '🐉', color: '#FB7185', hp: 24, ac: 13, speedFt: 6, dexMod: 2 },
   { label: 'ชาวบ้าน', role: 'npc', icon: '🏮', color: '#6EE7B7', hp: 10, ac: 10, speedFt: 5, dexMod: 0 },
 ];
+
+const DARKVISION_STEPS = [0, 4, 6, 8];
 
 const MONSTER_STRIKE = {
   id: 'monster_strike',
@@ -145,6 +149,21 @@ export default function App() {
     [rawTokens, vfxOverrides]
   );
 
+  // คำนวณสถานะว่าผู้เล่นกำลังยืนอยู่ในความมืดสนิทโดยไม่มีแสงและไม่มี Darkvision หรือไม่
+  const isPlayerInDarkness = useMemo(() => {
+    if (!session || session.mode === 'gm') return false;
+    if (!map || map.visionMode !== 'dynamic' || map.ambientLight !== 'dark') return false;
+
+    const myId = session.character?.blueprint?.id || '';
+    const myName = session.character?.blueprint?.nameTh || '';
+    const myHero = tokens.find(
+      (t) => (myId && t.characterId === myId) || (myName && t.name === myName)
+    );
+    if (!myHero || (myHero.hp ?? 0) <= 0) return false;
+
+    return computeSceneVisibility(map, tokens, [myHero]).isInDarkness;
+  }, [session, map, tokens]);
+
   useEffect(() => {
     const handleFirstInteract = () => unlockAudio();
     window.addEventListener('pointerdown', handleFirstInteract, { once: true });
@@ -164,7 +183,6 @@ export default function App() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [activeTopMenu]);
 
-  // ปิดการ์ดหมุดประตูค้างเมื่อสลับฉากใหม่
   useEffect(() => {
     setSelectedPortalId(null);
   }, [map?.sceneId]);
@@ -268,6 +286,31 @@ export default function App() {
     setSelectedPortalId(portal.id);
   };
 
+  const handleCycleTokenLight = (tok) => {
+    if (!tok || !room?.code) return;
+    const curR = Number(tok.lightRadiusFt || 0);
+    const curIdx = LIGHT_PRESETS.findIndex((p) => p.radiusFt === curR);
+    const nextPreset = LIGHT_PRESETS[(curIdx + 1) % LIGHT_PRESETS.length];
+    socketActions.updateTokenVision({
+      roomCode: room.code,
+      tokenId: tok.id,
+      lightRadiusFt: nextPreset.radiusFt,
+      lightColor: nextPreset.color,
+    });
+  };
+
+  const handleCycleTokenDarkvision = (tok) => {
+    if (!tok || !room?.code) return;
+    const curDv = Number(tok.darkvisionFt || 0);
+    const curIdx = DARKVISION_STEPS.indexOf(curDv);
+    const nextDv = DARKVISION_STEPS[(curIdx + 1) % DARKVISION_STEPS.length];
+    socketActions.updateTokenVision({
+      roomCode: room.code,
+      tokenId: tok.id,
+      darkvisionFt: nextDv,
+    });
+  };
+
   const handleQuickSpawn = (preset) => {
     const maxCols = map?.cols || BOARD_CONFIG.DEFAULT_COLS;
     const maxRows = map?.rows || BOARD_CONFIG.DEFAULT_ROWS;
@@ -348,7 +391,6 @@ export default function App() {
 
       <BurstCutInOverlay />
 
-      {/* ม่านเฟดตัดฉากพร้อมป้ายชื่อสถานที่กลางจอ */}
       <SceneTransitionOverlay />
 
       {!isGM && (
@@ -362,7 +404,6 @@ export default function App() {
 
       <InitiativeRollModal isGM={isGM} myTokenId={myToken?.id} />
 
-      {/* หน้าต่างจัดการหลายฉาก (เฉพาะ GM) */}
       {isGM && (
         <SceneManagerDrawer
           isOpen={sceneManagerOpen}
@@ -371,7 +412,6 @@ export default function App() {
         />
       )}
 
-      {/* หน้าต่างจัดการแผนที่ & พื้นหลัง (เฉพาะ GM) */}
       {isGM && (
         <MapSettingsModal
           isOpen={mapSettingsOpen}
@@ -381,7 +421,6 @@ export default function App() {
         />
       )}
 
-      {/* หน้าต่างสร้างคำขอทอยลูกเต๋า (เฉพาะ GM) */}
       {isGM && (
         <GmRollRequestModal
           isOpen={rollRequestOpen}
@@ -391,7 +430,6 @@ export default function App() {
         />
       )}
 
-      {/* ป๊อปอัปชมพร้อมกันทั้งห้องเมื่อ GM เรียกทอยลูกเต๋า */}
       <RollPromptModal
         isGM={isGM}
         myCharacterId={myBlueprint?.id || ''}
@@ -506,7 +544,6 @@ export default function App() {
 
           <InitiativeBar isGM={isGM} myTokenId={myToken?.id} />
 
-          {/* แถบเตือนเมื่อ GM กำลังอยู่ในโหมดแอบจัดฉากล่วงหน้า */}
           {isGM && (
             <GmPrepModeBanner
               roomCode={room.code}
@@ -531,8 +568,52 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง: แถบพู่กัน GM + แจ้งเตือน Reaction + แถบสกิล + การ์ดตัวละคร + การ์ดโทเคน/ประตู */}
+        {/* ส่วนล่าง: แถบเตือนความมืดสนิท + แถบพู่กัน GM + แจ้งเตือน Reaction + แถบสกิล + การ์ดตัวละคร/โทเคน */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+          {!isGM && isPlayerInDarkness && myToken && (
+            <div
+              className="glass-panel hud-interactive"
+              style={{
+                alignSelf: 'center',
+                padding: '6px 11px',
+                display: 'flex',
+                alignItems: 'center',
+                flexWrap: 'wrap',
+                justifyContent: 'center',
+                gap: 8,
+                fontSize: '0.75rem',
+                color: '#E9D5FF',
+                borderColor: 'rgba(167, 139, 250, 0.55)',
+                background: 'rgba(18, 13, 34, 0.92)',
+                pointerEvents: 'auto',
+              }}
+            >
+              <span>🌑 อยู่ในความมืดสนิท (โจมตีติด DIS · เดินเกาะกลุ่มแสงไฟหรือจุดคบเพลิง)</span>
+              <button
+                type="button"
+                className="btn-gold"
+                onClick={() =>
+                  socketActions.toggleTokenLight({
+                    roomCode: room.code,
+                    tokenId: myToken.id,
+                    lightRadiusFt: 3,
+                    lightColor: '#FB923C',
+                  })
+                }
+                style={{
+                  padding: '4px 9px',
+                  fontSize: '0.72rem',
+                  fontWeight: 800,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <Flame size={13} /> จุดคบเพลิง (3ft)
+              </button>
+            </div>
+          )}
+
           {isGM && (
             <GmMapToolbar
               roomCode={room.code}
@@ -899,6 +980,51 @@ export default function App() {
                           style={{ padding: '4px 8px', fontSize: '0.72rem', color: '#6EE7B7' }}
                         >
                           +5 HP
+                        </button>
+
+                        {/* ปุ่มสลับแสงคบเพลิง/ตะเกียง + ระยะ Darkvision บนโทเคน */}
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => handleCycleTokenLight(selectedToken)}
+                          style={{
+                            padding: '4px 8px',
+                            fontSize: '0.72rem',
+                            color: (selectedToken.lightRadiusFt || 0) > 0 ? '#FDBA74' : 'var(--text-muted)',
+                            borderColor:
+                              (selectedToken.lightRadiusFt || 0) > 0
+                                ? 'rgba(251, 146, 60, 0.55)'
+                                : undefined,
+                            background:
+                              (selectedToken.lightRadiusFt || 0) > 0
+                                ? 'rgba(251, 146, 60, 0.16)'
+                                : undefined,
+                          }}
+                          title="แตะวนระดับแสงไฟ (ดับไฟ → คบเพลิง 3ft → เวทแสง 4ft → ตะเกียง 5ft)"
+                        >
+                          🔥 {(selectedToken.lightRadiusFt || 0) > 0 ? `${selectedToken.lightRadiusFt}ft` : 'ปิดไฟ'}
+                        </button>
+
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => handleCycleTokenDarkvision(selectedToken)}
+                          style={{
+                            padding: '4px 8px',
+                            fontSize: '0.72rem',
+                            color: (selectedToken.darkvisionFt || 0) > 0 ? '#E9D5FF' : 'var(--text-muted)',
+                            borderColor:
+                              (selectedToken.darkvisionFt || 0) > 0
+                                ? 'rgba(192, 132, 252, 0.55)'
+                                : undefined,
+                            background:
+                              (selectedToken.darkvisionFt || 0) > 0
+                                ? 'rgba(192, 132, 252, 0.16)'
+                                : undefined,
+                          }}
+                          title="แตะวนระยะมองเห็นในที่มืด Darkvision (0 → 4 → 6 → 8 ft)"
+                        >
+                          👁️ DV {(selectedToken.darkvisionFt || 0) > 0 ? `${selectedToken.darkvisionFt}ft` : '0'}
                         </button>
 
                         {selectedToken.role === 'hero' && (

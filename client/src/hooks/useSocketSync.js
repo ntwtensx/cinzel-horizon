@@ -1,7 +1,11 @@
 import { useEffect } from 'react';
 import { SOCKET_EVENTS } from '@shared/socketEvents.js';
 import { DICE_PROMPT_EVENTS } from '@shared/statTheme.js';
-import { MAP_SCENE_EVENTS, SCENE_EVENTS } from '@shared/mapPresets.js';
+import {
+  MAP_SCENE_EVENTS,
+  SCENE_EVENTS,
+  VISION_EVENTS,
+} from '@shared/mapPresets.js';
 import { socket } from '../services/socket.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { useRoomStore } from '../store/useRoomStore.js';
@@ -100,7 +104,7 @@ export function useSocketSync() {
       }, 1400);
     };
 
-    // ซิงค์การตั้งค่าแผนที่, ภาพพื้นหลัง, กำแพง, หมอก หรือสลับฉาก (ล้างโทเคนที่เลือกไว้ถ้าเปลี่ยนฉาก)
+    // ซิงค์การตั้งค่าแผนที่, ภาพพื้นหลัง, กำแพง, หมอก หรือสลับฉาก
     const onMapSceneUpdate = (nextMap) => {
       const prevSceneId = useMapStore.getState().map?.sceneId;
       if (nextMap?.sceneId && prevSceneId && nextMap.sceneId !== prevSceneId) {
@@ -108,6 +112,15 @@ export function useSocketSync() {
         useCombatStore.getState().clearTargeting();
       }
       useMapStore.getState().updateMapScene(nextMap);
+    };
+
+    // ซิงค์แพตช์น้ำหนักเบาเฉพาะกำแพง/สิ่งกีดขวางเตี้ย/ประตู/หมอก/พื้นที่สำรวจ
+    const onVisionPatch = (patch) => {
+      useMapStore.getState().patchMapVision(patch);
+    };
+
+    const onExploredUpdate = ({ sceneId, exploredTiles } = {}) => {
+      useMapStore.getState().setExploredTiles(sceneId, exploredTiles);
     };
 
     // อัปเดตรายชื่อฉากทั้งหมดในห้อง (ไม่มีภาพ WebP แนบมา ประหยัด RAM)
@@ -338,6 +351,8 @@ export function useSocketSync() {
     socket.on(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
     socket.on(SOCKET_EVENTS.MAP_PING, onMapPing);
     socket.on(MAP_SCENE_EVENTS.STATE_UPDATE, onMapSceneUpdate);
+    socket.on(VISION_EVENTS.PATCH, onVisionPatch);
+    socket.on(VISION_EVENTS.EXPLORED_UPDATE, onExploredUpdate);
     socket.on(SCENE_EVENTS.LIST_UPDATE, onSceneListUpdate);
     socket.on(SCENE_EVENTS.TRANSITION, onSceneTransition);
     socket.on(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
@@ -361,6 +376,8 @@ export function useSocketSync() {
       socket.off(SOCKET_EVENTS.TOKEN_DELETE, onTokenDelete);
       socket.off(SOCKET_EVENTS.MAP_PING, onMapPing);
       socket.off(MAP_SCENE_EVENTS.STATE_UPDATE, onMapSceneUpdate);
+      socket.off(VISION_EVENTS.PATCH, onVisionPatch);
+      socket.off(VISION_EVENTS.EXPLORED_UPDATE, onExploredUpdate);
       socket.off(SCENE_EVENTS.LIST_UPDATE, onSceneListUpdate);
       socket.off(SCENE_EVENTS.TRANSITION, onSceneTransition);
       socket.off(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
@@ -411,6 +428,24 @@ export const socketActions = {
   },
   clearMapWalls(roomCode) {
     socket.emit(MAP_SCENE_EVENTS.WALLS_CLEAR_ALL, { roomCode });
+  },
+  upsertDoor(payload) {
+    socket.emit(VISION_EVENTS.DOOR_UPSERT, payload);
+  },
+  toggleDoor(roomCode, doorId) {
+    socket.emit(VISION_EVENTS.DOOR_TOGGLE, { roomCode, doorId });
+  },
+  deleteDoor(roomCode, doorId) {
+    socket.emit(VISION_EVENTS.DOOR_DELETE, { roomCode, doorId });
+  },
+  toggleTokenLight(payload) {
+    socket.emit(VISION_EVENTS.TOKEN_LIGHT_TOGGLE, payload);
+  },
+  updateTokenVision(payload) {
+    socket.emit(VISION_EVENTS.TOKEN_VISION_UPDATE, payload);
+  },
+  resetExploredTiles(roomCode) {
+    socket.emit(VISION_EVENTS.EXPLORED_RESET, { roomCode });
   },
   createScene(payload) {
     socket.emit(SCENE_EVENTS.CREATE, payload);

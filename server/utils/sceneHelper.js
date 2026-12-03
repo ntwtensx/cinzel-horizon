@@ -5,6 +5,7 @@ import {
   getSceneSocketRoom,
   tileKey,
 } from '../../shared/mapPresets.js';
+import { buildMovementBlockedSet } from '../../shared/visionEngine.js';
 import { MapScene } from '../models/MapScene.js';
 
 export function createStarterTokens() {
@@ -22,6 +23,8 @@ export function createStarterTokens() {
       ac: 10,
       speedFt: 5,
       dexMod: 0,
+      lightRadiusFt: 3,
+      lightColor: '#F59E0B',
     },
     {
       id: crypto.randomUUID(),
@@ -65,6 +68,9 @@ export function toSceneSummary(doc) {
     order: Number(doc.order || 0),
     hasBackground: Boolean(doc.hasBackground || doc.backgroundUrl),
     fogEnabled: Boolean(doc.fogEnabled),
+    visionMode: doc.visionMode || 'manual',
+    ambientLight: doc.ambientLight || 'bright',
+    doorCount: (doc.doors || []).length,
     spawnPoint: {
       col: Number(doc.spawnPoint?.col ?? 3),
       row: Number(doc.spawnPoint?.row ?? 5),
@@ -76,7 +82,7 @@ export function toSceneSummary(doc) {
   };
 }
 
-// ตรวจสอบและอัปเกรดฉากเดิมในห้องให้อัตโนมัติ (รองรับห้องที่สร้างก่อน Patch 3.15)
+// ตรวจสอบและอัปเกรดฉากเดิมในห้องให้อัตโนมัติ (รองรับห้องที่สร้างก่อน Patch 3.15/3.16)
 export async function ensureRoomScenes(roomCode) {
   const code = String(roomCode || '').trim().toUpperCase();
   let docs = await MapScene.find({ roomCode: code }).sort({ order: 1, createdAt: 1 });
@@ -140,7 +146,7 @@ export async function ensureRoomScenes(roomCode) {
   };
 }
 
-// ดึงรายชื่อฉากทั้งหมดในห้องแบบเบาสุดๆ (Projection ตัด backgroundUrl ออก)
+// ดึงรายชื่อฉากทั้งหมดในห้องแบบเบาสุดๆ (Projection ตัด backgroundUrl และ exploredTiles ออก)
 export async function getSceneSummaries(roomCode) {
   const code = String(roomCode || '').trim().toUpperCase();
   const rows = await MapScene.find(
@@ -155,6 +161,9 @@ export async function getSceneSummaries(roomCode) {
       order: 1,
       hasBackground: 1,
       fogEnabled: 1,
+      visionMode: 1,
+      ambientLight: 1,
+      doors: 1,
       spawnPoint: 1,
       portals: 1,
       'tokens.role': 1,
@@ -189,7 +198,6 @@ export async function getActiveSceneLean(roomCode) {
   return doc;
 }
 
-// คืนเอกสารฉากที่ Socket นี้กำลังดูอยู่ (ผู้เล่นได้ฉาก Active เสมอ / GM ได้ฉากที่กำลัง Prep หรือ Active)
 export async function getTargetSceneForSocket(socket, roomCode) {
   const code = String(roomCode || socket?.data?.roomCode || '').trim().toUpperCase();
   if (!code) return null;
@@ -205,7 +213,6 @@ export async function getTargetSceneForSocket(socket, roomCode) {
   return getActiveSceneDoc(code);
 }
 
-// ย้าย Socket เข้าห้องซ็อกเก็ตย่อยของฉากใหม่ (ออกจากฉากเก่าอัตโนมัติป้องกันข้อมูลรั่ว)
 export function joinSocketToSceneRoom(socket, roomCode, sceneId) {
   const code = String(roomCode || '').trim().toUpperCase();
   const prefix = `scene:${code}:`;
@@ -220,11 +227,11 @@ export function joinSocketToSceneRoom(socket, roomCode, sceneId) {
   return targetRoom;
 }
 
-// หาช่องว่างที่ใกล้จุดทางเข้า (Spawn Point) ที่สุด โดยหลบกำแพงและโทเคนอื่นอัตโนมัติ
+// หาช่องว่างที่ใกล้จุดทางเข้า (Spawn Point) ที่สุด โดยหลบกำแพง, สิ่งกีดขวางเตี้ย, ประตูปิด และโทเคนอื่น
 export function findFreeSpawnTile(scene, occupiedSet = new Set(), preferredCol, preferredRow) {
   const cols = Number(scene?.cols || BOARD_CONFIG.DEFAULT_COLS);
   const rows = Number(scene?.rows || BOARD_CONFIG.DEFAULT_ROWS);
-  const blocked = new Set(scene?.blockedTiles || []);
+  const blocked = buildMovementBlockedSet(scene);
 
   const originCol = Math.max(
     0,

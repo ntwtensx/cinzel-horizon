@@ -30,6 +30,50 @@ export const SCENE_EVENTS = {
   TRIGGER_PORTAL: 'scene:trigger_portal',
 };
 
+export const VISION_EVENTS = {
+  PATCH: 'map:vision_patch',
+  EXPLORED_UPDATE: 'map:explored_update',
+  DOOR_UPSERT: 'map:door_upsert',
+  DOOR_TOGGLE: 'map:door_toggle',
+  DOOR_DELETE: 'map:door_delete',
+  TOKEN_LIGHT_TOGGLE: 'token:light_toggle',
+  TOKEN_VISION_UPDATE: 'token:vision_update',
+  EXPLORED_RESET: 'map:explored_reset',
+};
+
+export const VISION_MODES = ['manual', 'dynamic'];
+
+export const AMBIENT_LIGHT_LEVELS = [
+  {
+    id: 'bright',
+    label: '☀️ สว่าง (กลางวัน)',
+    shortLabel: 'สว่าง',
+    desc: 'เห็นชัดเจนตามแนวสายตา (ติดเฉพาะกำแพงและประตูที่ปิด)',
+    color: '#FACC15',
+  },
+  {
+    id: 'dim',
+    label: '🌆 สลัว (พลบค่ำ)',
+    shortLabel: 'สลัว',
+    desc: 'บรรยากาศมืดสลัว พื้นที่ที่มีคบเพลิงจะสว่างจ้าชัดเจน',
+    color: '#FB923C',
+  },
+  {
+    id: 'dark',
+    label: '🌑 มืดสนิท (ถ้ำ/ดันเจี้ยน)',
+    shortLabel: 'มืดสนิท',
+    desc: 'มองเห็นเฉพาะรัศมีไฟ, Darkvision หรือระยะสัมผัส 1 ช่องรอบตัว',
+    color: '#A78BFA',
+  },
+];
+
+export const LIGHT_PRESETS = [
+  { id: 'off', label: 'ดับไฟ', icon: '🌑', radiusFt: 0, color: '#94A3B8' },
+  { id: 'torch', label: 'คบเพลิง (3ft)', icon: '🔥', radiusFt: 3, color: '#FB923C' },
+  { id: 'spell_light', label: 'เวทแสง (4ft)', icon: '✨', radiusFt: 4, color: '#FDE047' },
+  { id: 'lantern', label: 'ตะเกียง (5ft)', icon: '🏮', radiusFt: 5, color: '#F59E0B' },
+];
+
 // ฉากสำเร็จรูป 6 บรรยากาศ (ใช้สีพื้น + แสงเงา + ลายตารางเฉพาะตัว ไม่ต้องพึ่งลิงก์ภายนอก)
 export const MAP_PRESETS = [
   {

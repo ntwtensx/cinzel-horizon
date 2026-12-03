@@ -21,10 +21,13 @@ import {
   snapToGrid,
 } from '@shared/gameRules.js';
 import {
-  isTileBlocked,
   isTileFogged,
   tileKey,
 } from '@shared/mapPresets.js';
+import {
+  computeSceneVisibility,
+  getMovementBlockReason,
+} from '@shared/visionEngine.js';
 import { useAuthStore } from '../../store/useAuthStore.js';
 import {
   useMapStore,
@@ -42,9 +45,13 @@ import OverheadDiceVfx from './OverheadDiceVfx.jsx';
 import MapBackgroundLayer from './MapBackgroundLayer.jsx';
 import {
   MapWallsOverlay,
+  MapLowObstaclesOverlay,
+  MapLightGlowOverlay,
   MapSpawnOverlay,
+  MapDoorsOverlay,
   MapPortalsOverlay,
   MapFogOverlay,
+  MapDynamicVisionOverlay,
   MapBrushCursor,
 } from './MapOverlayLayer.jsx';
 
@@ -53,7 +60,13 @@ if (typeof window !== 'undefined') {
   Konva.pixelRatio = Math.min(window.devicePixelRatio || 1, 1.5);
 }
 
-const PAINT_BRUSH_MODES = new Set(['wall_add', 'wall_remove', 'fog_hide', 'fog_reveal']);
+const PAINT_BRUSH_MODES = new Set([
+  'wall_add',
+  'low_obstacle_add',
+  'wall_remove',
+  'fog_hide',
+  'fog_reveal',
+]);
 
 function getTouchDistance(t1, t2) {
   return Math.hypot(t1.clientX - t2.clientX, t1.clientY - t2.clientY);
@@ -238,7 +251,9 @@ export default function BattleCanvas({
   const myNameTh = session?.character?.blueprint?.nameTh || '';
 
   const isPaintBrush = Boolean(isGM && PAINT_BRUSH_MODES.has(mapToolMode));
-  const isPlacementTool = Boolean(isGM && (mapToolMode === 'spawn' || mapToolMode === 'portal'));
+  const isPlacementTool = Boolean(
+    isGM && (mapToolMode === 'spawn' || mapToolMode === 'portal' || mapToolMode === 'door')
+  );
   const isMapToolActive = isPaintBrush || isPlacementTool;
 
   const [viewport, setViewport] = useState({
@@ -271,7 +286,11 @@ export default function BattleCanvas({
   const rows = map?.rows || BOARD_CONFIG.DEFAULT_ROWS;
   const boardW = cols * tileSize;
   const boardH = rows * tileSize;
+  const visionMode = map?.visionMode || 'manual';
+  const ambientLight = map?.ambientLight || 'bright';
   const blockedTiles = map?.blockedTiles || [];
+  const lowObstacleTiles = map?.lowObstacleTiles || [];
+  const doors = map?.doors || [];
   const fogEnabled = Boolean(map?.fogEnabled);
   const fogTiles = map?.fogTiles || [];
   const portals = map?.portals || [];
@@ -281,21 +300,56 @@ export default function BattleCanvas({
     [tokens, vfxOverrides]
   );
 
-  // ซ่อนมอนสเตอร์และ NPC ที่ยืนอยู่ในช่องหมอกบังตาสำหรับฝั่งผู้เล่น
+  // คำนวณแนวสายตาและความมืด (รันเฉพาะเมื่ออยู่ในโหมด Dynamic Vision และมีข้อมูลเปลี่ยนแปลงเท่านั้น)
+  const visionResult = useMemo(() => {
+    if (visionMode !== 'dynamic' || !map) return null;
+
+    const livingHeroes = displayTokens.filter(
+      (t) => t.role === 'hero' && (t.hp ?? 0) > 0
+    );
+
+    let viewers = livingHeroes;
+    if (!isGM) {
+      const myHero = displayTokens.find(
+        (t) =>
+          (myCharacterId && t.characterId === myCharacterId) ||
+          (myNameTh && t.name === myNameTh)
+      );
+      if (myHero) {
+        viewers = [myHero];
+      }
+    }
+
+    return computeSceneVisibility(map, displayTokens, viewers);
+  }, [visionMode, map, displayTokens, isGM, myCharacterId, myNameTh]);
+
+  // ซ่อนมอนสเตอร์และ NPC ที่อยู่นอกแนวสายตา/ในความมืด/ในหมอกบังตาสำหรับฝั่งผู้เล่น
   const visibleDisplayTokens = useMemo(() => {
-    if (isGM || !fogEnabled || fogTiles.length === 0) return displayTokens;
-    return displayTokens.filter((tok) => {
-      if (tok.role === 'hero') return true;
-      return !isTileFogged(fogEnabled, fogTiles, tok.col, tok.row);
-    });
-  }, [displayTokens, isGM, fogEnabled, fogTiles]);
+    if (isGM) return displayTokens;
+
+    if (visionMode === 'dynamic' && visionResult) {
+      return displayTokens.filter((tok) => {
+        if (tok.role === 'hero') return true;
+        return visionResult.visibleKeys.has(tileKey(tok.col, tok.row));
+      });
+    }
+
+    if (fogEnabled && fogTiles.length > 0) {
+      return displayTokens.filter((tok) => {
+        if (tok.role === 'hero') return true;
+        return !isTileFogged(fogEnabled, fogTiles, tok.col, tok.row);
+      });
+    }
+
+    return displayTokens;
+  }, [displayTokens, isGM, visionMode, visionResult, fogEnabled, fogTiles]);
 
   const displayZones = useMemo(
     () => applyZoneOverrides(zones, vfxOverrides),
     [zones, vfxOverrides]
   );
 
-  // ส่งชุดพิกัดพู่กันที่ลากวาดไว้ทั้งหมดไปให้ Server ในรอบเดียว
+  // ส่งชุดพิกัดพู่กันที่ลากวาดไว้ทั้งหมดไปให้ Server ในรอบเดียว (โหมด wall_remove ลบประตูที่ลากผ่านด้วย)
   const flushBrushStroke = useCallback(() => {
     if (!isPaintingRef.current) return;
     isPaintingRef.current = false;
@@ -306,9 +360,29 @@ export default function BattleCanvas({
 
     if (tiles.length === 0 || !room?.code || !PAINT_BRUSH_MODES.has(mapToolMode)) return;
 
-    const layer = mapToolMode.startsWith('fog') ? 'fog' : 'wall';
-    const action =
-      mapToolMode === 'wall_add' || mapToolMode === 'fog_hide' ? 'add' : 'remove';
+    if (mapToolMode === 'wall_remove') {
+      socketActions.toggleMapTiles({
+        roomCode: room.code,
+        layer: 'wall',
+        action: 'remove',
+        tiles,
+      });
+
+      const paintedKeys = new Set(tiles.map((t) => tileKey(t.col, t.row)));
+      for (const door of doors) {
+        if (paintedKeys.has(tileKey(door.col, door.row))) {
+          socketActions.deleteDoor(room.code, door.id);
+        }
+      }
+      return;
+    }
+
+    const layer = mapToolMode.startsWith('fog')
+      ? 'fog'
+      : mapToolMode === 'low_obstacle_add'
+        ? 'low_obstacle'
+        : 'wall';
+    const action = mapToolMode === 'fog_reveal' ? 'remove' : 'add';
 
     socketActions.toggleMapTiles({
       roomCode: room.code,
@@ -316,7 +390,7 @@ export default function BattleCanvas({
       action,
       tiles,
     });
-  }, [room?.code, mapToolMode]);
+  }, [room?.code, mapToolMode, doors]);
 
   useEffect(() => {
     if (!isMapToolActive) {
@@ -522,7 +596,7 @@ export default function BattleCanvas({
       for (let c = minC; c <= maxC; c++) {
         for (let r = minR; r <= maxR; r++) {
           if (c === caster.col && r === caster.row) continue;
-          if (isTileBlocked(blockedTiles, c, r)) continue;
+          if (getMovementBlockReason(map, c, r)) continue;
           if (!isTileOccupied(tokens, c, r, caster.id)) {
             validTiles.push({ col: c, row: r });
           }
@@ -597,7 +671,7 @@ export default function BattleCanvas({
       highlightedTokens,
       chainOrigin,
     };
-  }, [combatPhase, targetingAbility, tokens, visibleDisplayTokens, hoverTile, selectedTokenId, cols, rows, blockedTiles]);
+  }, [combatPhase, targetingAbility, tokens, visibleDisplayTokens, hoverTile, selectedTokenId, cols, rows, map]);
 
   const getPointerTile = () => {
     const stage = stageRef.current;
@@ -747,13 +821,22 @@ export default function BattleCanvas({
       if (moved > 8) return;
     }
 
-    // โหมดปักจุดทางเข้า (Spawn Point) หรือหมุดประตูวาร์ป (Portal) ของ GM
+    // โหมดปักจุดทางเข้า (Spawn Point), ประตูเปิด-ปิดได้ (Door) หรือหมุดประตูวาร์ป (Portal) ของ GM
     if (isPlacementTool && room?.code) {
       const tile = getPointerTile();
       if (!tile) return;
 
       if (mapToolMode === 'spawn') {
         socketActions.setSpawnPoint(room.code, tile.col, tile.row);
+        return;
+      }
+
+      if (mapToolMode === 'door') {
+        socketActions.upsertDoor({
+          roomCode: room.code,
+          col: tile.col,
+          row: tile.row,
+        });
         return;
       }
 
@@ -815,8 +898,9 @@ export default function BattleCanvas({
         useRoomStore.getState().setError(`ไกลเกินระยะวาร์ป! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
         return;
       }
-      if (isTileBlocked(blockedTiles, tile.col, tile.row)) {
-        useRoomStore.getState().setError('🧱 ช่องนั้นเป็นสิ่งกีดขวาง/กำแพง ไม่สามารถวาร์ปทับได้');
+      const blockMsg = getMovementBlockReason(map, tile.col, tile.row);
+      if (blockMsg) {
+        useRoomStore.getState().setError(blockMsg);
         return;
       }
       if (isTileOccupied(tokens, tile.col, tile.row, caster.id)) {
@@ -1036,6 +1120,8 @@ export default function BattleCanvas({
       ? getRemainingMoveFt(token)
       : token.speedFt || BOARD_CONFIG.DEFAULT_SPEED_FT;
 
+    const blockReason = !bypass && distFt > 0 ? getMovementBlockReason(map, targetCol, targetRow) : '';
+
     setRuler({
       from: gridToCenterPx(token.col, token.row, tileSize),
       to: pos,
@@ -1043,7 +1129,12 @@ export default function BattleCanvas({
       targetRow,
       distFt,
       maxFt,
-      blocked: !bypass && distFt > 0 && isTileBlocked(blockedTiles, targetCol, targetRow),
+      blocked: Boolean(blockReason),
+      blockLabel: blockReason.startsWith('🚪')
+        ? '🚪 ประตูปิด!'
+        : blockReason.startsWith('🌊')
+          ? '🌊 ขวางทาง!'
+          : '🧱 กำแพง!',
     });
 
     if (shouldEmit && room?.code) {
@@ -1063,10 +1154,13 @@ export default function BattleCanvas({
     const bypass = Boolean(isGM && (gmBypass || isPrepMode));
     const distFt = getGridDistanceFt(token.col, token.row, col, row);
 
-    if (!bypass && distFt > 0 && isTileBlocked(blockedTiles, col, row)) {
-      useRoomStore.getState().setError('🧱 ช่องนั้นเป็นสิ่งกีดขวาง/กำแพง ไม่สามารถเดินทับได้');
-      commitTokenMove(token.id, token.col, token.row);
-      return false;
+    if (!bypass && distFt > 0) {
+      const blockMsg = getMovementBlockReason(map, col, row);
+      if (blockMsg) {
+        useRoomStore.getState().setError(blockMsg);
+        commitTokenMove(token.id, token.col, token.row);
+        return false;
+      }
     }
 
     const enforceMovePool =
@@ -1137,7 +1231,7 @@ export default function BattleCanvas({
         <MapBackgroundLayer map={map} cols={cols} rows={rows} tileSize={tileSize} />
       </Layer>
 
-      {/* เลเยอร์ 2 (พื้นเคลื่อนไหว): แสงเทียนหิ่งห้อย, ช่องกำแพง, จุดทางเข้า, พื้นอาณาเขตค้าง และกรอบเล็งระยะ/AoE */}
+      {/* เลเยอร์ 2 (พื้นเคลื่อนไหว): หิ่งห้อย, กำแพง, ขวางเตี้ย, จุดทางเข้า, แสงคบเพลิง, พื้นอาณาเขต และกรอบเล็ง */}
       <Layer ref={baseLayerRef} listening={false}>
         <AmbientBoardLayer boardW={boardW} boardH={boardH} />
 
@@ -1148,9 +1242,22 @@ export default function BattleCanvas({
           tileSize={tileSize}
         />
 
+        <MapLowObstaclesOverlay
+          lowObstacleTiles={lowObstacleTiles}
+          previewKeys={brushPreviewKeys}
+          toolMode={mapToolMode}
+          tileSize={tileSize}
+        />
+
         <MapSpawnOverlay
           spawnPoint={map?.spawnPoint}
           isGM={isGM}
+          tileSize={tileSize}
+        />
+
+        <MapLightGlowOverlay
+          tokens={visibleDisplayTokens}
+          ambientLight={ambientLight}
           tileSize={tileSize}
         />
 
@@ -1310,12 +1417,29 @@ export default function BattleCanvas({
         )}
       </Layer>
 
-      {/* เลเยอร์ 3: หมุดประตูวาร์ป + โทเคนทั้งหมดบนกระดาน (ปิด listening ตอน GM ใช้พู่กัน/ปักหมุด) */}
+      {/* เลเยอร์ 3: ประตูเปิด-ปิดได้, หมุดประตูวาร์ป และโทเคนทั้งหมดบนกระดาน */}
       <Layer ref={tokenLayerRef} listening={!isMapToolActive}>
+        <MapDoorsOverlay
+          doors={doors}
+          isGM={isGM}
+          visionMode={visionMode}
+          visionStates={visionResult?.tileStates || null}
+          fogEnabled={fogEnabled}
+          fogTiles={fogTiles}
+          onToggleDoor={(door) => {
+            if (targetingAbility || !room?.code) return;
+            socketActions.toggleDoor(room.code, door.id);
+          }}
+          listening={isGM && !isMapToolActive && !targetingAbility}
+          tileSize={tileSize}
+        />
+
         <MapPortalsOverlay
           portals={portals}
           scenes={scenes}
           isGM={isGM}
+          visionMode={visionMode}
+          visionStates={visionResult?.tileStates || null}
           fogEnabled={fogEnabled}
           fogTiles={fogTiles}
           selectedPortalId={selectedPortalId}
@@ -1346,16 +1470,26 @@ export default function BattleCanvas({
         ))}
       </Layer>
 
-      {/* เลเยอร์ 4: หมอกบังตา, กรอบพู่กัน GM, หรี่ฉาก, แฟลชปะทะ, ไม้บรรทัด, Ping, ลูกเต๋า และตัวเลขดาเมจ */}
+      {/* เลเยอร์ 4: ม่านแนวสายตา/หมอกบังตา, กรอบพู่กัน GM, หรี่ฉาก, แฟลชปะทะ, ไม้บรรทัด, Ping, ลูกเต๋า และตัวเลขดาเมจ */}
       <Layer ref={vfxLayerRef} listening={false}>
-        <MapFogOverlay
-          fogEnabled={fogEnabled}
-          fogTiles={fogTiles}
-          previewKeys={brushPreviewKeys}
-          toolMode={mapToolMode}
-          isGM={isGM}
-          tileSize={tileSize}
-        />
+        {visionMode === 'dynamic' ? (
+          <MapDynamicVisionOverlay
+            visionStates={visionResult?.tileStates || null}
+            cols={cols}
+            rows={rows}
+            isGM={isGM}
+            tileSize={tileSize}
+          />
+        ) : (
+          <MapFogOverlay
+            fogEnabled={fogEnabled}
+            fogTiles={fogTiles}
+            previewKeys={brushPreviewKeys}
+            toolMode={mapToolMode}
+            isGM={isGM}
+            tileSize={tileSize}
+          />
+        )}
 
         {isMapToolActive && (
           <MapBrushCursor
@@ -1412,7 +1546,7 @@ export default function BattleCanvas({
                 pointerHeight={5}
               />
               <Text
-                text={ruler.blocked ? '🧱 กำแพง!' : `${ruler.distFt} / ${ruler.maxFt} ft`}
+                text={ruler.blocked ? ruler.blockLabel : `${ruler.distFt} / ${ruler.maxFt} ft`}
                 padding={6}
                 fontSize={12}
                 fontStyle="bold"
@@ -1434,8 +1568,21 @@ export default function BattleCanvas({
           if (!vfx.casterId || !tl.hasRoll) return null;
           const caster = visibleDisplayTokens.find((tok) => tok.id === vfx.casterId);
           if (!caster && !vfx.origin) return null;
-          if (!isGM && fogEnabled && !caster && vfx.origin && isTileFogged(fogEnabled, fogTiles, vfx.origin.col, vfx.origin.row)) {
-            return null;
+          if (!isGM && !caster && vfx.origin) {
+            if (
+              visionMode === 'dynamic' &&
+              visionResult &&
+              !visionResult.visibleKeys.has(tileKey(vfx.origin.col, vfx.origin.row))
+            ) {
+              return null;
+            }
+            if (
+              visionMode === 'manual' &&
+              fogEnabled &&
+              isTileFogged(fogEnabled, fogTiles, vfx.origin.col, vfx.origin.row)
+            ) {
+              return null;
+            }
           }
           const pos = vfx.origin
             ? gridToCenterPx(vfx.origin.col, vfx.origin.row, tileSize)

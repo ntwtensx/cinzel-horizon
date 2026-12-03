@@ -16,8 +16,10 @@ import {
   ShieldAlert,
   Footprints,
   HelpCircle,
+  Eye,
 } from 'lucide-react';
 import { ABILITY_META, SKILLS_18, STAT_KEYS } from '@shared/skillsAndStats.js';
+import { LIGHT_PRESETS } from '@shared/mapPresets.js';
 import { getCharacterBlueprint } from '@shared/characters/index.js';
 import { formatMod } from '@shared/gameRules.js';
 import {
@@ -129,6 +131,11 @@ export default function CharacterDock({ character }) {
   const energyColor = blueprint.resource?.color || '#38BDF8';
   const curBurst = Math.max(0, Math.min(100, Number(liveToken ? liveToken.burstGauge ?? 0 : state.burstGauge ?? 0)));
 
+  const curLightRadius = Number(liveToken?.lightRadiusFt || 0);
+  const curLightColor = liveToken?.lightColor || '#FB923C';
+  const curDarkvision = Number(liveToken?.darkvisionFt || 0);
+  const isLightOn = curLightRadius > 0;
+
   const raceStatBonuses = Object.entries(blueprint.race?.statBonuses || {}).filter(
     ([, val]) => Number(val) !== 0
   );
@@ -166,10 +173,31 @@ export default function CharacterDock({ character }) {
         energy: state.currentEnergy ?? computed.maxEnergy,
         maxEnergy: computed.maxEnergy,
         burstGauge: state.burstGauge ?? 0,
+        darkvisionFt: Number(blueprint.race?.darkvisionFt || 0),
         usesRemaining: initialUses,
         col: 4 + Math.floor(Math.random() * 4),
         row: 4 + Math.floor(Math.random() * 4),
       },
+    });
+  };
+
+  const handleQuickTorchToggle = () => {
+    if (!room?.code || !liveToken || curHp <= 0) return;
+    socketActions.toggleTokenLight({
+      roomCode: room.code,
+      tokenId: liveToken.id,
+      lightRadiusFt: isLightOn ? 0 : 3,
+      lightColor: '#FB923C',
+    });
+  };
+
+  const handleSelectLightPreset = (preset) => {
+    if (!room?.code || !liveToken || curHp <= 0) return;
+    socketActions.toggleTokenLight({
+      roomCode: room.code,
+      tokenId: liveToken.id,
+      lightRadiusFt: preset.radiusFt,
+      lightColor: preset.color,
     });
   };
 
@@ -239,7 +267,7 @@ export default function CharacterDock({ character }) {
         </div>
 
         <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
-          {!alreadyOnBoard && (
+          {!alreadyOnBoard ? (
             <button
               className="btn-gold hud-icon-btn"
               onClick={handleDeployToken}
@@ -248,12 +276,34 @@ export default function CharacterDock({ character }) {
               <UserPlus size={15} />
               <span>ลงแมพ</span>
             </button>
+          ) : (
+            <button
+              type="button"
+              className="btn-ghost hud-icon-btn"
+              disabled={curHp <= 0}
+              onClick={handleQuickTorchToggle}
+              title={
+                isLightOn
+                  ? `กำลังส่องสว่าง ${curLightRadius} ft (แตะเพื่อดับไฟ · เลือกชนิดแสงในชีต)`
+                  : 'จุดคบเพลิง (ส่องสว่างรอบตัว 3 ft แชร์ให้ทั้งปาร์ตี้)'
+              }
+              style={{
+                borderColor: isLightOn ? curLightColor : undefined,
+                background: isLightOn ? `${curLightColor}26` : undefined,
+                color: isLightOn ? '#FDE68A' : 'var(--text-muted)',
+                boxShadow: isLightOn ? `0 0 12px ${curLightColor}55` : 'none',
+                opacity: curHp <= 0 ? 0.45 : 1,
+              }}
+            >
+              <Flame size={15} color={isLightOn ? curLightColor : 'var(--text-muted)'} />
+              <span className="hide-mobile">{isLightOn ? `${curLightRadius}ft` : 'ไฟ'}</span>
+            </button>
           )}
 
           <button
             className="btn-ghost hud-icon-btn"
             onClick={() => setSheetOpen(!sheetOpen)}
-            title="เปิดชีตทักษะ 18 ข้อ, บัฟติดตัว, คลังท่า และคู่มือกติกา"
+            title="เปิดชีตทักษะ 18 ข้อ, บัฟติดตัว, แสงสว่าง, คลังท่า และคู่มือกติกา"
           >
             <BookOpen size={15} color="var(--gold)" />
             <span>ชีต</span>
@@ -311,7 +361,7 @@ export default function CharacterDock({ character }) {
               <div
                 style={{
                   display: 'grid',
-                  gap: 7,
+                  gap: 8,
                   padding: '9px 11px',
                   borderRadius: 12,
                   background: 'rgba(10, 12, 20, 0.72)',
@@ -351,6 +401,66 @@ export default function CharacterDock({ character }) {
                     </span>
                   </div>
                 </div>
+
+                {/* แถบแหล่งแสงสว่าง (คบเพลิง/เวทแสง/ตะเกียง) & ระยะ Darkvision */}
+                {alreadyOnBoard && (
+                  <div
+                    style={{
+                      borderTop: '1px solid rgba(255,255,255,0.08)',
+                      paddingTop: 7,
+                      display: 'grid',
+                      gap: 5,
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#FDBA74', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                        <Flame size={12} color="#FB923C" /> แหล่งแสงสว่าง (แชร์แสงให้ทั้งปาร์ตี้)
+                      </span>
+                      {curDarkvision > 0 && (
+                        <span
+                          className="badge-pill"
+                          style={{
+                            padding: '1px 7px',
+                            fontSize: '0.66rem',
+                            fontWeight: 700,
+                            color: '#C084FC',
+                            borderColor: 'rgba(192, 132, 252, 0.5)',
+                            background: 'rgba(192, 132, 252, 0.16)',
+                          }}
+                        >
+                          <Eye size={11} /> Darkvision {curDarkvision} ft
+                        </span>
+                      )}
+                    </div>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4 }}>
+                      {LIGHT_PRESETS.map((preset) => {
+                        const chosen = curLightRadius === preset.radiusFt;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            disabled={curHp <= 0}
+                            onClick={() => handleSelectLightPreset(preset)}
+                            className="btn-ghost"
+                            style={{
+                              padding: '5px 4px',
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              color: chosen ? '#FFFBEB' : 'var(--text-muted)',
+                              borderColor: chosen ? preset.color : 'rgba(255,255,255,0.1)',
+                              background: chosen ? `${preset.color}28` : 'rgba(255,255,255,0.03)',
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {preset.icon} {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
               </div>
 
               <div className="sheet-stats-mini">

@@ -58,7 +58,7 @@ export const useMapStore = create((set) => ({
   vfxList: [],
   vfxOverrides: {},
   positionSyncNonce: 0,
-  // โหมดเครื่องมือ GM: 'none' | 'wall_add' | 'wall_remove' | 'fog_hide' | 'fog_reveal' | 'spawn' | 'portal'
+  // โหมดเครื่องมือ GM: 'none' | 'wall_add' | 'low_obstacle_add' | 'wall_remove' | 'door' | 'fog_hide' | 'fog_reveal' | 'spawn' | 'portal'
   mapToolMode: 'none',
   portalTargetSceneId: '',
 
@@ -107,6 +107,36 @@ export const useMapStore = create((set) => ({
         vfxOverrides: switchedScene ? {} : state.vfxOverrides,
         mapToolMode: switchedScene ? 'none' : state.mapToolMode,
         positionSyncNonce: state.positionSyncNonce + 1,
+      };
+    }),
+
+  // แพตช์น้ำหนักเบาเฉพาะกำแพง, สิ่งกีดขวางเตี้ย, ประตู, หมอก และพื้นที่สำรวจแล้ว (ไม่แตะ backgroundUrl หรือ tokens)
+  patchMapVision: (patch) =>
+    set((state) => {
+      if (!patch || !state.map) return state;
+      if (patch.sceneId && state.map.sceneId && patch.sceneId !== state.map.sceneId) {
+        return state;
+      }
+      return {
+        map: {
+          ...state.map,
+          ...patch,
+        },
+      };
+    }),
+
+  // อัปเดตเฉพาะช่องที่สำรวจแล้วเมื่อฮีโร่ขยับหรือเปิดประตู
+  setExploredTiles: (sceneId, exploredTiles = []) =>
+    set((state) => {
+      if (!state.map) return state;
+      if (sceneId && state.map.sceneId && sceneId !== state.map.sceneId) {
+        return state;
+      }
+      return {
+        map: {
+          ...state.map,
+          exploredTiles: Array.isArray(exploredTiles) ? exploredTiles : [],
+        },
       };
     }),
 

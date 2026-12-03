@@ -13,8 +13,11 @@ import {
   Sparkles,
   Image as ImageIcon,
   Loader2,
+  Eye,
+  RotateCcw,
 } from 'lucide-react';
 import {
+  AMBIENT_LIGHT_LEVELS,
   MAP_LIMITS,
   MAP_PRESETS,
   getMapPreset,
@@ -81,7 +84,6 @@ async function compressImageFileToWebp(file) {
       ctx.drawImage(img, 0, 0, dstW, dstH);
 
       let dataUrl = canvas.toDataURL('image/webp', step.quality);
-      // กรณีเบราว์เซอร์เก่าไม่รองรับการ Encode WebP ให้สลับเป็น JPEG อัตโนมัติ
       if (!dataUrl.startsWith('data:image/webp')) {
         dataUrl = canvas.toDataURL('image/jpeg', step.quality);
       }
@@ -113,12 +115,13 @@ export default function MapSettingsModal({ isOpen, onClose, roomCode, map }) {
   const [cols, setCols] = useState(BOARD_CONFIG.DEFAULT_COLS);
   const [rows, setRows] = useState(BOARD_CONFIG.DEFAULT_ROWS);
   const [fogEnabled, setFogEnabled] = useState(false);
+  const [visionMode, setVisionMode] = useState('manual');
+  const [ambientLight, setAmbientLight] = useState('bright');
 
   const [compressing, setCompressing] = useState(false);
   const [uploadMeta, setUploadMeta] = useState('');
   const [localError, setLocalError] = useState('');
 
-  // ซิงค์ค่าเริ่มต้นจาก map ปัจจุบันทุกครั้งที่เปิดหน้าต่าง
   useEffect(() => {
     if (!isOpen) return;
     const preset = getMapPreset(map?.presetId);
@@ -134,6 +137,8 @@ export default function MapSettingsModal({ isOpen, onClose, roomCode, map }) {
     setCols(Number(map?.cols || BOARD_CONFIG.DEFAULT_COLS));
     setRows(Number(map?.rows || BOARD_CONFIG.DEFAULT_ROWS));
     setFogEnabled(Boolean(map?.fogEnabled));
+    setVisionMode(map?.visionMode || 'manual');
+    setAmbientLight(map?.ambientLight || 'bright');
     setUploadMeta(
       currentBg.startsWith('data:image/')
         ? `ใช้ภาพที่อัปโหลดอยู่ (~${Math.round((currentBg.length * 3) / 4 / 1024)} KB)`
@@ -155,7 +160,10 @@ export default function MapSettingsModal({ isOpen, onClose, roomCode, map }) {
 
   const activePreset = getMapPreset(presetId);
   const wallCount = map?.blockedTiles?.length || 0;
+  const lowObsCount = map?.lowObstacleTiles?.length || 0;
+  const doorCount = map?.doors?.length || 0;
   const fogCount = map?.fogTiles?.length || 0;
+  const exploredCount = map?.exploredTiles?.length || 0;
 
   const handleSelectPreset = (preset) => {
     setPresetId(preset.id);
@@ -228,6 +236,8 @@ export default function MapSettingsModal({ isOpen, onClose, roomCode, map }) {
       cols,
       rows,
       fogEnabled,
+      visionMode,
+      ambientLight,
     });
     onClose();
   };
@@ -288,7 +298,7 @@ export default function MapSettingsModal({ isOpen, onClose, roomCode, map }) {
                   จัดการแผนที่และฉาก (Scene Studio)
                 </div>
                 <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
-                  เปลี่ยนภาพพื้นหลัง, ขนาดตาราง และเส้นกริด ซิงค์ทุกคนทั้งห้องทันที
+                  เปลี่ยนภาพพื้นหลัง, ขนาดตาราง, ระบบสายตาและแสงสว่าง ซิงค์ทั้งห้องทันที
                 </div>
               </div>
             </div>
@@ -369,7 +379,7 @@ export default function MapSettingsModal({ isOpen, onClose, roomCode, map }) {
             </div>
           </div>
 
-          {/* 3. ภาพพื้นหลังแผนที่ (วาง URL หรืออัปโหลดแปลง WebP อัตโนมัติ) */}
+          {/* 3. ภาพพื้นหลังแผนที่ */}
           <div
             style={{
               display: 'grid',
@@ -396,7 +406,6 @@ export default function MapSettingsModal({ isOpen, onClose, roomCode, map }) {
               )}
             </div>
 
-            {/* ช่องวางลิงก์ URL + ปุ่มอัปโหลดจากเครื่อง */}
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
               <div style={{ position: 'relative', flex: '1 1 220px', display: 'flex', alignItems: 'center' }}>
                 <LinkIcon size={14} color="var(--text-muted)" style={{ position: 'absolute', left: 10, pointerEvents: 'none' }} />
@@ -447,7 +456,6 @@ export default function MapSettingsModal({ isOpen, onClose, roomCode, map }) {
               </div>
             )}
 
-            {/* ตัวอย่างภาพพื้นหลัง + โหมดจัดวาง + ความชัด */}
             {backgroundUrl && (
               <div style={{ display: 'grid', gap: 8 }}>
                 <div
@@ -653,44 +661,155 @@ export default function MapSettingsModal({ isOpen, onClose, roomCode, map }) {
             </div>
           </div>
 
-          {/* 5. สวิตช์หมอกบังตา & สถานะสิ่งกีดขวาง */}
+          {/* 5. โหมดหมอกบังตา & ระบบสายตาอัตโนมัติ (Dynamic Vision & Darkness) */}
           <div
             style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              flexWrap: 'wrap',
-              padding: '9px 12px',
-              borderRadius: 11,
+              display: 'grid',
+              gap: 9,
+              padding: '10px 12px',
+              borderRadius: 12,
               background: 'rgba(10, 12, 22, 0.72)',
-              border: '1px solid var(--border-subtle)',
+              border: `1px solid ${visionMode === 'dynamic' ? 'rgba(56, 189, 248, 0.48)' : 'var(--border-subtle)'}`,
             }}
           >
-            <div style={{ display: 'grid', gap: 2 }}>
-              <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#FFFBEB', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <CloudFog size={15} color="#C084FC" /> ระบบหมอกบังตา (Fog of War)
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <span style={{ fontSize: '0.75rem', fontWeight: 700, color: visionMode === 'dynamic' ? '#38BDF8' : '#C084FC', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                {visionMode === 'dynamic' ? <Eye size={14} /> : <CloudFog size={14} />}
+                <span>5. ระบบการมองเห็นและแสงสว่างของฉาก</span>
               </span>
               <span style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
-                กำแพงบนฉาก {wallCount} ช่อง · หมอกบังตา {fogCount} ช่อง
+                กำแพง {wallCount} · ขวางเตี้ย {lowObsCount} · ประตู {doorCount}
               </span>
             </div>
 
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => setFogEnabled((v) => !v)}
-              style={{
-                padding: '6px 11px',
-                fontSize: '0.74rem',
-                fontWeight: 700,
-                borderColor: fogEnabled ? '#C084FC' : 'var(--border-subtle)',
-                background: fogEnabled ? 'rgba(192, 132, 252, 0.22)' : 'transparent',
-                color: fogEnabled ? '#E9D5FF' : 'var(--text-muted)',
-              }}
-            >
-              {fogEnabled ? 'กำลังเปิดหมอก' : 'ปิดหมอกอยู่'}
-            </button>
+            {/* สลับโหมด: หมอกวาดมือ vs สายตาและแสงอัตโนมัติ */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setVisionMode('manual')}
+                style={{
+                  padding: '8px 9px',
+                  textAlign: 'left',
+                  display: 'grid',
+                  gap: 2,
+                  borderColor: visionMode === 'manual' ? '#C084FC' : 'var(--border-subtle)',
+                  background: visionMode === 'manual' ? 'rgba(192, 132, 252, 0.18)' : 'rgba(12, 14, 24, 0.6)',
+                }}
+              >
+                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: visionMode === 'manual' ? '#E9D5FF' : 'var(--text-main)' }}>
+                  🌫️ หมอกวาดมือ (Manual)
+                </span>
+                <span style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>
+                  GM ใช้พู่กันเปิด-ปิดหมอกเอง เหมาะกับเมือง/ลานกว้าง
+                </span>
+              </button>
+
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setVisionMode('dynamic')}
+                style={{
+                  padding: '8px 9px',
+                  textAlign: 'left',
+                  display: 'grid',
+                  gap: 2,
+                  borderColor: visionMode === 'dynamic' ? '#38BDF8' : 'var(--border-subtle)',
+                  background: visionMode === 'dynamic' ? 'rgba(56, 189, 248, 0.18)' : 'rgba(12, 14, 24, 0.6)',
+                }}
+              >
+                <span style={{ fontSize: '0.75rem', fontWeight: 800, color: visionMode === 'dynamic' ? '#E0F2FE' : 'var(--text-main)' }}>
+                  👁️ สายตา & ความมืด (Dynamic)
+                </span>
+                <span style={{ fontSize: '0.64rem', color: 'var(--text-muted)' }}>
+                  ติดกำแพง/ประตู + แสงคบเพลิง & Darkvision อัตโนมัติ
+                </span>
+              </button>
+            </div>
+
+            {visionMode === 'manual' ? (
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
+                <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                  ช่องหมอกที่วาดไว้: <strong style={{ color: '#E9D5FF' }}>{fogCount} ช่อง</strong>
+                </span>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setFogEnabled((v) => !v)}
+                  style={{
+                    padding: '5px 11px',
+                    fontSize: '0.73rem',
+                    fontWeight: 700,
+                    borderColor: fogEnabled ? '#C084FC' : 'var(--border-subtle)',
+                    background: fogEnabled ? 'rgba(192, 132, 252, 0.22)' : 'transparent',
+                    color: fogEnabled ? '#E9D5FF' : 'var(--text-muted)',
+                  }}
+                >
+                  {fogEnabled ? 'กำลังเปิดหมอก' : 'ปิดหมอกอยู่'}
+                </button>
+              </div>
+            ) : (
+              <div style={{ display: 'grid', gap: 8 }}>
+                <div style={{ fontSize: '0.71rem', color: '#BAE6FD', fontWeight: 700 }}>
+                  ระดับแสงสว่างประจำฉาก (Ambient Light)
+                </div>
+
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 6 }}>
+                  {AMBIENT_LIGHT_LEVELS.map((lvl) => {
+                    const chosen = ambientLight === lvl.id;
+                    return (
+                      <button
+                        key={lvl.id}
+                        type="button"
+                        onClick={() => setAmbientLight(lvl.id)}
+                        style={{
+                          padding: '7px 8px',
+                          borderRadius: 9,
+                          cursor: 'pointer',
+                          textAlign: 'left',
+                          display: 'grid',
+                          gap: 3,
+                          background: chosen ? `${lvl.color}24` : 'rgba(12, 14, 24, 0.65)',
+                          border: `1.5px solid ${chosen ? lvl.color : 'rgba(255,255,255,0.12)'}`,
+                          boxShadow: chosen ? `0 0 12px ${lvl.color}33` : 'none',
+                        }}
+                      >
+                        <span style={{ fontSize: '0.73rem', fontWeight: 800, color: chosen ? '#FFFBEB' : lvl.color }}>
+                          {lvl.label}
+                        </span>
+                        <span style={{ fontSize: '0.62rem', color: 'var(--text-muted)', lineHeight: 1.3 }}>
+                          {lvl.desc}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                  <span style={{ fontSize: '0.69rem', color: 'var(--text-muted)' }}>
+                    สำรวจแผนที่ไปแล้ว: <strong style={{ color: '#6EE7B7' }}>{exploredCount} ช่อง</strong>
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    disabled={exploredCount === 0}
+                    onClick={() => socketActions.resetExploredTiles(roomCode)}
+                    style={{
+                      padding: '4px 9px',
+                      fontSize: '0.7rem',
+                      color: '#FDE68A',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                      opacity: exploredCount === 0 ? 0.45 : 1,
+                    }}
+                    title="ล้างความจำแผนที่ที่เคยเดินผ่าน กลับไปมืดทั้งหมดยกเว้นระยะสายตาปัจจุบัน"
+                  >
+                    <RotateCcw size={12} /> รีเซ็ตพื้นที่สำรวจแล้ว
+                  </button>
+                </div>
+              </div>
+            )}
           </div>
 
           {/* ปุ่มบันทึก */}

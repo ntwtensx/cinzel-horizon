@@ -6,11 +6,16 @@ import {
   MAP_PRESET_MAP,
   MAP_SCENE_EVENTS,
   SCENE_EVENTS,
+  VISION_EVENTS,
+  VISION_MODES,
   getSceneSocketRoom,
-  isTileBlocked,
   parseTileKey,
   tileKey,
 } from '../../shared/mapPresets.js';
+import {
+  computeMergedExploredTiles,
+  getMovementBlockReason,
+} from '../../shared/visionEngine.js';
 import { MapScene } from '../models/MapScene.js';
 import { CombatSession } from '../models/CombatSession.js';
 import { rollD20 } from '../engines/diceEngine.js';
@@ -23,6 +28,7 @@ import {
 } from '../utils/sceneHelper.js';
 
 const movingTokenLocks = new Set();
+const VALID_AMBIENT = new Set(['bright', 'dim', 'dark']);
 
 function isTokenOwnedBySocket(token, socket) {
   if (socket.data.isGM) return true;
@@ -72,6 +78,21 @@ function pruneOutOfBoundsKeys(tileKeys = [], cols, rows) {
   return Array.from(next);
 }
 
+// แพตช์น้ำหนักเบาเฉพาะข้อมูล Vision/กำแพง/ประตู/หมอก (ไม่ส่ง backgroundUrl WebP ซ้ำให้เปลืองแบนด์วิดท์)
+function buildVisionPatch(map) {
+  return {
+    sceneId: map.sceneId,
+    visionMode: map.visionMode || 'manual',
+    ambientLight: map.ambientLight || 'bright',
+    blockedTiles: map.blockedTiles || [],
+    lowObstacleTiles: map.lowObstacleTiles || [],
+    doors: map.doors || [],
+    fogEnabled: Boolean(map.fogEnabled),
+    fogTiles: map.fogTiles || [],
+    exploredTiles: map.exploredTiles || [],
+  };
+}
+
 async function emitSceneListUpdate(io, code) {
   const [summaries, activeDoc] = await Promise.all([
     getSceneSummaries(code),
@@ -81,6 +102,17 @@ async function emitSceneListUpdate(io, code) {
     scenes: summaries,
     activeSceneId: activeDoc?.sceneId || '',
   });
+}
+
+// อัปเดตพื้นที่ที่สำรวจแล้วเมื่ออยู่ในโหมด Dynamic Vision
+function syncExploredInMemory(map) {
+  if (map.visionMode !== 'dynamic') return false;
+  const { exploredTiles, changed } = computeMergedExploredTiles(map, map.tokens || []);
+  if (changed) {
+    map.exploredTiles = exploredTiles;
+    map.markModified('exploredTiles');
+  }
+  return changed;
 }
 
 export function registerMapSocket(io, socket) {
@@ -101,7 +133,7 @@ export function registerMapSocket(io, socket) {
     });
   });
 
-  // 2. เมื่อปล่อยเมาส์วาง Token: ทำงานบนฉากที่กำลังดูอยู่ + กันเดินทับกำแพง (GM ในโหมดแอบจัดฉากขยับอิสระ)
+  // 2. เมื่อปล่อยเมาส์วาง Token: กันเดินทับกำแพง, สิ่งกีดขวางเตี้ย และประตูปิด + อัปเดต exploredTiles
   socket.on(
     SOCKET_EVENTS.TOKEN_MOVE_COMMIT,
     async ({ roomCode, tokenId, col, row, gmBypass = false }) => {
@@ -123,13 +155,18 @@ export function registerMapSocket(io, socket) {
             isActive: 1,
             cols: 1,
             rows: 1,
+            visionMode: 1,
+            ambientLight: 1,
             blockedTiles: 1,
-            tokens: { $elemMatch: { id: tokenId } },
+            lowObstacleTiles: 1,
+            doors: 1,
+            exploredTiles: 1,
+            tokens: 1,
           }).lean(),
           CombatSession.findOne({ roomCode: code }),
         ]);
 
-        const existing = map?.tokens?.[0];
+        const existing = (map?.tokens || []).find((t) => t.id === tokenId);
         if (!existing || !map?.sceneId) return;
 
         const sceneChannel = getSceneSocketRoom(code, map.sceneId);
@@ -152,12 +189,14 @@ export function registerMapSocket(io, socket) {
         const safeCol = Math.max(0, Math.min(maxCols - 1, Math.round(Number(col) || 0)));
         const safeRow = Math.max(0, Math.min(maxRows - 1, Math.round(Number(row) || 0)));
         const distFt = getGridDistanceFt(existing.col, existing.row, safeCol, safeRow);
-
         const isPrepMode = Boolean(socket.data.isGM && !map.isActive);
 
-        // เช็กช่องสิ่งกีดขวาง/กำแพง (ยกเว้น GM เปิดโหมด Bypass หรือกำลังแอบจัดฉาก)
-        if (!bypass && !isPrepMode && distFt > 0 && isTileBlocked(map.blockedTiles, safeCol, safeRow)) {
-          return snapBack('🧱 ช่องนั้นเป็นสิ่งกีดขวาง/กำแพง ไม่สามารถเดินทับได้');
+        // เช็กกำแพงทึบ + สิ่งกีดขวางเตี้ย + ประตูที่ปิดอยู่
+        if (!bypass && !isPrepMode && distFt > 0) {
+          const blockMsg = getMovementBlockReason(map, safeCol, safeRow);
+          if (blockMsg) {
+            return snapBack(blockMsg);
+          }
         }
 
         let updatedCombatState = null;
@@ -209,9 +248,26 @@ export function registerMapSocket(io, socket) {
           }
         }
 
+        const updateSet = {
+          'tokens.$.col': safeCol,
+          'tokens.$.row': safeRow,
+        };
+
+        let nextExplored = null;
+        if (map.visionMode === 'dynamic' && (existing.role === 'hero' || Number(existing.lightRadiusFt || 0) > 0)) {
+          const movedTokens = (map.tokens || []).map((t) =>
+            t.id === tokenId ? { ...t, col: safeCol, row: safeRow } : t
+          );
+          const merged = computeMergedExploredTiles(map, movedTokens);
+          if (merged.changed) {
+            updateSet.exploredTiles = merged.exploredTiles;
+            nextExplored = merged.exploredTiles;
+          }
+        }
+
         await MapScene.updateOne(
           { roomCode: code, sceneId: map.sceneId, 'tokens.id': tokenId },
-          { $set: { 'tokens.$.col': safeCol, 'tokens.$.row': safeRow } }
+          { $set: updateSet }
         );
 
         io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_MOVE_COMMIT, {
@@ -219,6 +275,13 @@ export function registerMapSocket(io, socket) {
           col: safeCol,
           row: safeRow,
         });
+
+        if (nextExplored) {
+          io.to(sceneChannel).emit(VISION_EVENTS.EXPLORED_UPDATE, {
+            sceneId: map.sceneId,
+            exploredTiles: nextExplored,
+          });
+        }
 
         if (updatedCombatState) {
           io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, updatedCombatState);
@@ -231,7 +294,7 @@ export function registerMapSocket(io, socket) {
     }
   );
 
-  // 3. เพิ่มโทเคนลงฉากที่กำลังดูอยู่ (ฮีโร่ลงฉากหลัก / NPC และมอนสเตอร์ลงฉากที่ GM กำลังจัด)
+  // 3. เพิ่มโทเคนลงฉากที่กำลังดูอยู่
   socket.on(SOCKET_EVENTS.TOKEN_ADD, async ({ roomCode, token }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !token?.name) return;
@@ -290,21 +353,28 @@ export function registerMapSocket(io, socket) {
         burstGauge: Number(token.burstGauge ?? 0),
         shield: 0,
         shieldCharges: 0,
+        lightRadiusFt: Math.max(0, Math.min(12, Number(token.lightRadiusFt ?? 0))),
+        lightColor: String(token.lightColor || '#FB923C'),
+        darkvisionFt: Math.max(0, Math.min(16, Number(token.darkvisionFt ?? 0))),
         statuses: [],
         usesRemaining: token.usesRemaining || {},
         ownerName: socket.data.playerName || '',
       };
 
-      await MapScene.updateOne(
-        { roomCode: code, sceneId: targetScene.sceneId },
-        { $push: { tokens: newToken } }
-      );
-      io.to(getSceneSocketRoom(code, targetScene.sceneId)).emit(
-        SOCKET_EVENTS.TOKEN_ADD,
-        newToken
-      );
+      targetScene.tokens.push(newToken);
+      targetScene.markModified('tokens');
+      const exploredChanged = syncExploredInMemory(targetScene);
+      await targetScene.save();
 
-      // ซิงค์เข้าคิว Initiative เฉพาะเมื่อเสกลงในฉากหลักที่กำลังต่อสู้ (ไม่ยุ่งกับคิวถ้า GM แอบเตรียมฉากอื่น)
+      const sceneChannel = getSceneSocketRoom(code, targetScene.sceneId);
+      io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_ADD, newToken);
+      if (exploredChanged) {
+        io.to(sceneChannel).emit(VISION_EVENTS.EXPLORED_UPDATE, {
+          sceneId: targetScene.sceneId,
+          exploredTiles: targetScene.exploredTiles,
+        });
+      }
+
       if (targetScene.isActive && newToken.role !== 'npc' && newToken.hp > 0) {
         const combat = await CombatSession.findOne({ roomCode: code });
         if (combat && combat.phase === 'rolling') {
@@ -383,7 +453,7 @@ export function registerMapSocket(io, socket) {
     }
   });
 
-  // 4. ลบโทเคนออกจากฉากที่ GM กำลังดูอยู่ (+ ถอดออกจากคิว Initiative หากเป็นฉากหลัก)
+  // 4. ลบโทเคนออกจากฉากที่ GM กำลังดูอยู่
   socket.on(SOCKET_EVENTS.TOKEN_DELETE, async ({ roomCode, tokenId }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !tokenId || !socket.data.isGM) return;
@@ -431,7 +501,7 @@ export function registerMapSocket(io, socket) {
     }
   });
 
-  // 5. ปักหมุดแสงบนแผนที่ (เห็นเฉพาะคนที่ดูฉากเดียวกัน)
+  // 5. ปักหมุดแสงบนแผนที่
   socket.on(SOCKET_EVENTS.MAP_PING, ({ roomCode, x, y, color }) => {
     const code = roomCode || socket.data.roomCode;
     const sceneId = socket.data.viewingSceneId;
@@ -446,7 +516,7 @@ export function registerMapSocket(io, socket) {
     });
   });
 
-  // 6. GM อัปเดตการตั้งค่าฉากที่กำลังดูอยู่ (ชื่อ, พรีเซ็ต, ภาพพื้นหลัง WebP/URL, ขนาดตาราง, เส้นกริด, หมอก)
+  // 6. GM อัปเดตการตั้งค่าฉาก (รวม visionMode และ ambientLight 3 ระดับ)
   socket.on(
     MAP_SCENE_EVENTS.UPDATE_CONFIG,
     async ({
@@ -461,6 +531,8 @@ export function registerMapSocket(io, socket) {
       cols,
       rows,
       fogEnabled,
+      visionMode,
+      ambientLight,
     } = {}) => {
       const code = roomCode || socket.data.roomCode;
       if (!code || !socket.data.isGM) return;
@@ -506,6 +578,14 @@ export function registerMapSocket(io, socket) {
 
         if (fogEnabled !== undefined) {
           map.fogEnabled = Boolean(fogEnabled);
+        }
+
+        if (visionMode !== undefined && VISION_MODES.includes(visionMode)) {
+          map.visionMode = visionMode;
+        }
+
+        if (ambientLight !== undefined && VALID_AMBIENT.has(ambientLight)) {
+          map.ambientLight = ambientLight;
         }
 
         let resized = false;
@@ -558,13 +638,26 @@ export function registerMapSocket(io, socket) {
             map.markModified('portals');
           }
 
+          if (Array.isArray(map.doors) && map.doors.length > 0) {
+            map.doors = map.doors.filter(
+              (d) => d.col >= 0 && d.col < map.cols && d.row >= 0 && d.row < map.rows
+            );
+            map.markModified('doors');
+          }
+
           map.blockedTiles = pruneOutOfBoundsKeys(map.blockedTiles, map.cols, map.rows);
+          map.lowObstacleTiles = pruneOutOfBoundsKeys(map.lowObstacleTiles, map.cols, map.rows);
           map.fogTiles = pruneOutOfBoundsKeys(map.fogTiles, map.cols, map.rows);
+          map.exploredTiles = pruneOutOfBoundsKeys(map.exploredTiles, map.cols, map.rows);
           map.markModified('blockedTiles');
+          map.markModified('lowObstacleTiles');
           map.markModified('fogTiles');
+          map.markModified('exploredTiles');
         }
 
+        syncExploredInMemory(map);
         await map.save();
+
         io.to(getSceneSocketRoom(code, map.sceneId)).emit(
           MAP_SCENE_EVENTS.STATE_UPDATE,
           map.toObject()
@@ -576,7 +669,7 @@ export function registerMapSocket(io, socket) {
     }
   );
 
-  // 7. GM วาดหรือลบช่องกำแพง / ช่องหมอกบังตาบนฉากที่กำลังดูอยู่
+  // 7. GM วาดหรือลบช่องกำแพงทึบ / สิ่งกีดขวางเตี้ย / หมอกบังตา (ส่งแพตช์เบาไม่พ่วงภาพ WebP)
   socket.on(
     MAP_SCENE_EVENTS.TOGGLE_TILES,
     async ({ roomCode, layer = 'wall', action = 'toggle', tiles = [] } = {}) => {
@@ -587,8 +680,20 @@ export function registerMapSocket(io, socket) {
         const map = await getTargetSceneForSocket(socket, code);
         if (!map) return;
 
-        const field = layer === 'fog' ? 'fogTiles' : 'blockedTiles';
+        const field =
+          layer === 'fog'
+            ? 'fogTiles'
+            : layer === 'low_obstacle'
+              ? 'lowObstacleTiles'
+              : 'blockedTiles';
         const set = new Set(map[field] || []);
+        const otherObstacleField =
+          field === 'blockedTiles'
+            ? 'lowObstacleTiles'
+            : field === 'lowObstacleTiles'
+              ? 'blockedTiles'
+              : null;
+        const otherSet = otherObstacleField ? new Set(map[otherObstacleField] || []) : null;
 
         for (const t of tiles.slice(0, 120)) {
           const c = Math.round(Number(t?.col));
@@ -606,25 +711,34 @@ export function registerMapSocket(io, socket) {
           const key = tileKey(c, r);
           if (action === 'add') {
             set.add(key);
+            if (otherSet) otherSet.delete(key);
           } else if (action === 'remove') {
             set.delete(key);
+            // ถ้าลบสิ่งกีดขวาง ให้ลบได้ทั้งกำแพงและสิ่งกีดขวางเตี้ยในจังหวะเดียว
+            if (otherSet && layer === 'wall') otherSet.delete(key);
           } else if (set.has(key)) {
             set.delete(key);
           } else {
             set.add(key);
+            if (otherSet) otherSet.delete(key);
           }
         }
 
         map[field] = Array.from(set);
+        map.markModified(field);
+        if (otherObstacleField && otherSet) {
+          map[otherObstacleField] = Array.from(otherSet);
+          map.markModified(otherObstacleField);
+        }
         if (layer === 'fog' && action === 'add' && !map.fogEnabled) {
           map.fogEnabled = true;
         }
-        map.markModified(field);
+
         await map.save();
 
         io.to(getSceneSocketRoom(code, map.sceneId)).emit(
-          MAP_SCENE_EVENTS.STATE_UPDATE,
-          map.toObject()
+          VISION_EVENTS.PATCH,
+          buildVisionPatch(map)
         );
       } catch (error) {
         console.error('MAP_TOGGLE_TILES error:', error);
@@ -653,8 +767,8 @@ export function registerMapSocket(io, socket) {
       await map.save();
 
       io.to(getSceneSocketRoom(code, map.sceneId)).emit(
-        MAP_SCENE_EVENTS.STATE_UPDATE,
-        map.toObject()
+        VISION_EVENTS.PATCH,
+        buildVisionPatch(map)
       );
       await emitSceneListUpdate(io, code);
     } catch (error) {
@@ -677,8 +791,8 @@ export function registerMapSocket(io, socket) {
       await map.save();
 
       io.to(getSceneSocketRoom(code, map.sceneId)).emit(
-        MAP_SCENE_EVENTS.STATE_UPDATE,
-        map.toObject()
+        VISION_EVENTS.PATCH,
+        buildVisionPatch(map)
       );
       await emitSceneListUpdate(io, code);
     } catch (error) {
@@ -686,7 +800,7 @@ export function registerMapSocket(io, socket) {
     }
   });
 
-  // 10. GM ล้างช่องสิ่งกีดขวาง/กำแพงทั้งหมด
+  // 10. GM ล้างช่องสิ่งกีดขวางทั้งหมด (กำแพง + สิ่งกีดขวางเตี้ย)
   socket.on(MAP_SCENE_EVENTS.WALLS_CLEAR_ALL, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !socket.data.isGM) return;
@@ -696,15 +810,231 @@ export function registerMapSocket(io, socket) {
       if (!map) return;
 
       map.blockedTiles = [];
+      map.lowObstacleTiles = [];
       map.markModified('blockedTiles');
+      map.markModified('lowObstacleTiles');
       await map.save();
 
       io.to(getSceneSocketRoom(code, map.sceneId)).emit(
-        MAP_SCENE_EVENTS.STATE_UPDATE,
-        map.toObject()
+        VISION_EVENTS.PATCH,
+        buildVisionPatch(map)
       );
     } catch (error) {
       console.error('MAP_WALLS_CLEAR_ALL error:', error);
+    }
+  });
+
+  // 11. GM ปักหรือสลับวางประตูบนช่องตาราง (เปิด-ปิดได้ในคลิกเดียว)
+  socket.on(VISION_EVENTS.DOOR_UPSERT, async ({ roomCode, col, row, label = '' } = {}) => {
+    const code = roomCode || socket.data.roomCode;
+    if (!code || !socket.data.isGM) return;
+
+    try {
+      const map = await getTargetSceneForSocket(socket, code);
+      if (!map) return;
+
+      const safeCol = Math.max(0, Math.min(map.cols - 1, Math.round(Number(col) || 0)));
+      const safeRow = Math.max(0, Math.min(map.rows - 1, Math.round(Number(row) || 0)));
+      const key = tileKey(safeCol, safeRow);
+
+      if (!Array.isArray(map.doors)) map.doors = [];
+      const existing = map.doors.find((d) => d.col === safeCol && d.row === safeRow);
+
+      if (existing) {
+        // แตะซ้ำช่องประตูเดิม -> สลับเปิด/ปิดทันที
+        existing.open = !existing.open;
+      } else {
+        map.doors.push({
+          id: crypto.randomUUID(),
+          col: safeCol,
+          row: safeRow,
+          open: false,
+          label: String(label || '').trim().slice(0, 24),
+        });
+        // ลบกำแพง/สิ่งกีดขวางเตี้ยที่ซ้อนทับช่องประตูนี้อัตโนมัติ
+        map.blockedTiles = (map.blockedTiles || []).filter((k) => k !== key);
+        map.lowObstacleTiles = (map.lowObstacleTiles || []).filter((k) => k !== key);
+        map.markModified('blockedTiles');
+        map.markModified('lowObstacleTiles');
+      }
+
+      map.markModified('doors');
+      syncExploredInMemory(map);
+      await map.save();
+
+      io.to(getSceneSocketRoom(code, map.sceneId)).emit(
+        VISION_EVENTS.PATCH,
+        buildVisionPatch(map)
+      );
+      await emitSceneListUpdate(io, code);
+    } catch (error) {
+      console.error('DOOR_UPSERT error:', error);
+    }
+  });
+
+  // 12. GM แตะสลับ เปิด ↔ ปิด ประตู (เปิดแล้วคำนวณแนวสายตา/exploredTiles ใหม่ทันที)
+  socket.on(VISION_EVENTS.DOOR_TOGGLE, async ({ roomCode, doorId } = {}) => {
+    const code = roomCode || socket.data.roomCode;
+    if (!code || !doorId || !socket.data.isGM) return;
+
+    try {
+      const map = await getTargetSceneForSocket(socket, code);
+      if (!map) return;
+
+      const door = (map.doors || []).find((d) => d.id === doorId);
+      if (!door) return;
+
+      door.open = !door.open;
+      map.markModified('doors');
+      syncExploredInMemory(map);
+      await map.save();
+
+      io.to(getSceneSocketRoom(code, map.sceneId)).emit(
+        VISION_EVENTS.PATCH,
+        buildVisionPatch(map)
+      );
+    } catch (error) {
+      console.error('DOOR_TOGGLE error:', error);
+    }
+  });
+
+  // 13. GM ลบประตูออกจากกระดาน
+  socket.on(VISION_EVENTS.DOOR_DELETE, async ({ roomCode, doorId } = {}) => {
+    const code = roomCode || socket.data.roomCode;
+    if (!code || !doorId || !socket.data.isGM) return;
+
+    try {
+      const map = await getTargetSceneForSocket(socket, code);
+      if (!map) return;
+
+      map.doors = (map.doors || []).filter((d) => d.id !== doorId);
+      map.markModified('doors');
+      syncExploredInMemory(map);
+      await map.save();
+
+      io.to(getSceneSocketRoom(code, map.sceneId)).emit(
+        VISION_EVENTS.PATCH,
+        buildVisionPatch(map)
+      );
+      await emitSceneListUpdate(io, code);
+    } catch (error) {
+      console.error('DOOR_DELETE error:', error);
+    }
+  });
+
+  // 14. ผู้เล่นหรือ GM กดจุด/ดับคบเพลิง-ตะเกียงบนโทเคน
+  socket.on(
+    VISION_EVENTS.TOKEN_LIGHT_TOGGLE,
+    async ({ roomCode, tokenId, lightRadiusFt = 0, lightColor = '#FB923C' } = {}) => {
+      const code = roomCode || socket.data.roomCode;
+      if (!code || !tokenId) return;
+
+      try {
+        const map = socket.data.isGM
+          ? await getTargetSceneForSocket(socket, code)
+          : await getActiveSceneDoc(code);
+        if (!map) return;
+
+        const token = (map.tokens || []).find((t) => t.id === tokenId);
+        if (!token) return;
+
+        if (!isTokenOwnedBySocket(token, socket)) {
+          socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+            message: 'คุณสามารถจุด/ดับคบเพลิงได้เฉพาะตัวละครของตัวเองเท่านั้น',
+          });
+          return;
+        }
+
+        token.lightRadiusFt = Math.max(0, Math.min(12, Math.round(Number(lightRadiusFt) || 0)));
+        if (/^#[0-9a-fA-F]{3,8}$/.test(String(lightColor || '').trim())) {
+          token.lightColor = String(lightColor).trim();
+        }
+        map.markModified('tokens');
+        const exploredChanged = syncExploredInMemory(map);
+        await map.save();
+
+        const sceneChannel = getSceneSocketRoom(code, map.sceneId);
+        io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_UPDATE, {
+          tokens: map.tokens,
+          zones: map.zones || [],
+        });
+        if (exploredChanged) {
+          io.to(sceneChannel).emit(VISION_EVENTS.EXPLORED_UPDATE, {
+            sceneId: map.sceneId,
+            exploredTiles: map.exploredTiles,
+          });
+        }
+      } catch (error) {
+        console.error('TOKEN_LIGHT_TOGGLE error:', error);
+      }
+    }
+  );
+
+  // 15. GM ปรับระยะ Darkvision หรือแสงสว่างของโทเคน
+  socket.on(
+    VISION_EVENTS.TOKEN_VISION_UPDATE,
+    async ({ roomCode, tokenId, darkvisionFt, lightRadiusFt, lightColor } = {}) => {
+      const code = roomCode || socket.data.roomCode;
+      if (!code || !tokenId || !socket.data.isGM) return;
+
+      try {
+        const map = await getTargetSceneForSocket(socket, code);
+        if (!map) return;
+
+        const token = (map.tokens || []).find((t) => t.id === tokenId);
+        if (!token) return;
+
+        if (darkvisionFt !== undefined && !Number.isNaN(Number(darkvisionFt))) {
+          token.darkvisionFt = Math.max(0, Math.min(16, Math.round(Number(darkvisionFt))));
+        }
+        if (lightRadiusFt !== undefined && !Number.isNaN(Number(lightRadiusFt))) {
+          token.lightRadiusFt = Math.max(0, Math.min(12, Math.round(Number(lightRadiusFt))));
+        }
+        if (lightColor && /^#[0-9a-fA-F]{3,8}$/.test(String(lightColor).trim())) {
+          token.lightColor = String(lightColor).trim();
+        }
+
+        map.markModified('tokens');
+        const exploredChanged = syncExploredInMemory(map);
+        await map.save();
+
+        const sceneChannel = getSceneSocketRoom(code, map.sceneId);
+        io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_UPDATE, {
+          tokens: map.tokens,
+          zones: map.zones || [],
+        });
+        if (exploredChanged) {
+          io.to(sceneChannel).emit(VISION_EVENTS.EXPLORED_UPDATE, {
+            sceneId: map.sceneId,
+            exploredTiles: map.exploredTiles,
+          });
+        }
+      } catch (error) {
+        console.error('TOKEN_VISION_UPDATE error:', error);
+      }
+    }
+  );
+
+  // 16. GM รีเซ็ตพื้นที่ที่สำรวจแล้ว (กลับไปมืดทั้งหมด ยกเว้นจุดที่ฮีโร่ยืนมองเห็นอยู่ตอนนี้)
+  socket.on(VISION_EVENTS.EXPLORED_RESET, async ({ roomCode } = {}) => {
+    const code = roomCode || socket.data.roomCode;
+    if (!code || !socket.data.isGM) return;
+
+    try {
+      const map = await getTargetSceneForSocket(socket, code);
+      if (!map) return;
+
+      map.exploredTiles = [];
+      syncExploredInMemory(map);
+      map.markModified('exploredTiles');
+      await map.save();
+
+      io.to(getSceneSocketRoom(code, map.sceneId)).emit(VISION_EVENTS.EXPLORED_UPDATE, {
+        sceneId: map.sceneId,
+        exploredTiles: map.exploredTiles,
+      });
+    } catch (error) {
+      console.error('EXPLORED_RESET error:', error);
     }
   });
 }

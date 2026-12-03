@@ -48,6 +48,10 @@ const tokenSchema = new mongoose.Schema(
     shield: { type: Number, default: 0 },
     shieldCharges: { type: Number, default: 0 },
     channelShieldActive: { type: Boolean, default: false },
+    // แหล่งกำเนิดแสง (คบเพลิง/ตะเกียง) และการมองเห็นในที่มืด (Darkvision)
+    lightRadiusFt: { type: Number, default: 0 },
+    lightColor: { type: String, default: '#FB923C' },
+    darkvisionFt: { type: Number, default: 0 },
     statuses: { type: [activeStatusSchema], default: [] },
     usesRemaining: { type: mongoose.Schema.Types.Mixed, default: {} },
     ownerName: { type: String, default: '' },
@@ -92,6 +96,18 @@ const portalSchema = new mongoose.Schema(
   { _id: false }
 );
 
+// ประตูเปิด-ปิดได้ภายในฉาก (ปิด = กันเดิน+บังสายตา / เปิด = เดินผ่าน+มองทะลุ)
+const doorSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    col: { type: Number, required: true },
+    row: { type: Number, required: true },
+    open: { type: Boolean, default: false },
+    label: { type: String, default: '' },
+  },
+  { _id: false }
+);
+
 const mapSceneSchema = new mongoose.Schema(
   {
     roomCode: {
@@ -126,7 +142,21 @@ const mapSceneSchema = new mongoose.Schema(
       row: { type: Number, default: 5 },
     },
     portals: { type: [portalSchema], default: [] },
+    // โหมดหมอกมือ (manual) vs โหมดสายตาและแสงอัตโนมัติ (dynamic)
+    visionMode: {
+      type: String,
+      enum: ['manual', 'dynamic'],
+      default: 'manual',
+    },
+    ambientLight: {
+      type: String,
+      enum: ['bright', 'dim', 'dark'],
+      default: 'bright',
+    },
     blockedTiles: { type: [String], default: [] },
+    lowObstacleTiles: { type: [String], default: [] },
+    doors: { type: [doorSchema], default: [] },
+    exploredTiles: { type: [String], default: [] },
     fogEnabled: { type: Boolean, default: false },
     fogTiles: { type: [String], default: [] },
     tokens: { type: [tokenSchema], default: [] },

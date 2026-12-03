@@ -2,6 +2,7 @@ import { useEffect, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   BrickWall,
+  Shield,
   Eraser,
   CloudFog,
   Sun,
@@ -13,15 +14,25 @@ import {
   Flag,
   DoorOpen,
   Plus,
+  RotateCcw,
 } from 'lucide-react';
+import { AMBIENT_LIGHT_LEVELS } from '@shared/mapPresets.js';
 import { useMapStore } from '../../store/useMapStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 
-const BRUSH_TOOLS = [
-  { id: 'wall_add', label: 'วาดกำแพง', icon: BrickWall, color: '#F87171', bg: 'rgba(248, 113, 113, 0.2)' },
-  { id: 'wall_remove', label: 'ลบกำแพง', icon: Eraser, color: '#FACC15', bg: 'rgba(250, 204, 21, 0.18)' },
+const BASE_TOOLS = [
+  { id: 'wall_add', label: 'กำแพงทึบ', icon: BrickWall, color: '#F87171', bg: 'rgba(248, 113, 113, 0.2)' },
+  { id: 'low_obstacle_add', label: 'ขวางเตี้ย', icon: Shield, color: '#38BDF8', bg: 'rgba(56, 189, 248, 0.2)' },
+  { id: 'wall_remove', label: 'ลบสิ่งขวาง/ประตู', icon: Eraser, color: '#FACC15', bg: 'rgba(250, 204, 21, 0.18)' },
+  { id: 'door', label: 'ประตู', icon: DoorOpen, color: '#F59E0B', bg: 'rgba(245, 158, 11, 0.22)' },
+];
+
+const MANUAL_FOG_TOOLS = [
   { id: 'fog_hide', label: 'ปิดหมอก', icon: CloudFog, color: '#C084FC', bg: 'rgba(192, 132, 252, 0.22)' },
   { id: 'fog_reveal', label: 'เปิดหมอก', icon: Sun, color: '#4ADE80', bg: 'rgba(74, 222, 128, 0.2)' },
+];
+
+const SCENE_PIN_TOOLS = [
   { id: 'spawn', label: 'จุดทางเข้า', icon: Flag, color: '#4ADE80', bg: 'rgba(74, 222, 128, 0.22)' },
   { id: 'portal', label: 'ประตูวาร์ป', icon: DoorOpen, color: '#38BDF8', bg: 'rgba(56, 189, 248, 0.22)' },
 ];
@@ -34,6 +45,15 @@ export default function GmMapToolbar({ roomCode, map, onOpenSceneManager }) {
   const setPortalTargetSceneId = useMapStore((s) => s.setPortalTargetSceneId);
 
   const active = mapToolMode !== 'none';
+  const visionMode = map?.visionMode || 'manual';
+  const ambientLight = map?.ambientLight || 'bright';
+  const isDynamic = visionMode === 'dynamic';
+
+  const visibleTools = useMemo(() => {
+    return isDynamic
+      ? [...BASE_TOOLS, ...SCENE_PIN_TOOLS]
+      : [...BASE_TOOLS, ...MANUAL_FOG_TOOLS, ...SCENE_PIN_TOOLS];
+  }, [isDynamic]);
 
   const otherScenes = useMemo(
     () => (scenes || []).filter((s) => s.sceneId !== map?.sceneId),
@@ -49,7 +69,13 @@ export default function GmMapToolbar({ roomCode, map, onOpenSceneManager }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [active, setMapToolMode]);
 
-  // ตั้งค่าฉากปลายทางเริ่มต้นให้อัตโนมัติเมื่อเลือกเครื่องมือปักหมุดประตูวาร์ป
+  // หากสลับเป็น Dynamic Vision ขณะถือพู่กันหมอกมืออยู่ ให้สลับไปพู่กันกำแพงอัตโนมัติ
+  useEffect(() => {
+    if (isDynamic && (mapToolMode === 'fog_hide' || mapToolMode === 'fog_reveal')) {
+      setMapToolMode('wall_add');
+    }
+  }, [isDynamic, mapToolMode, setMapToolMode]);
+
   useEffect(() => {
     if (mapToolMode !== 'portal') return;
     if (otherScenes.length === 0) return;
@@ -59,18 +85,26 @@ export default function GmMapToolbar({ roomCode, map, onOpenSceneManager }) {
     }
   }, [mapToolMode, otherScenes, portalTargetSceneId, setPortalTargetSceneId]);
 
-  const activeTool = BRUSH_TOOLS.find((t) => t.id === mapToolMode) || BRUSH_TOOLS[0];
-  const wallCount = map?.blockedTiles?.length || 0;
+  const activeTool =
+    visibleTools.find((t) => t.id === mapToolMode) || visibleTools[0];
+  const wallCount = (map?.blockedTiles?.length || 0) + (map?.lowObstacleTiles?.length || 0);
+  const doorCount = map?.doors?.length || 0;
   const fogCount = map?.fogTiles?.length || 0;
-  const portalCount = map?.portals?.length || 0;
+  const exploredCount = map?.exploredTiles?.length || 0;
   const fogEnabled = Boolean(map?.fogEnabled);
 
   const hintText =
     mapToolMode === 'spawn'
       ? 'แตะช่องบนกระดานเพื่อย้ายจุดทางเข้าปาร์ตี้ (Spawn Point)'
       : mapToolMode === 'portal'
-        ? 'เลือกฉากปลายทางด้านล่าง แล้วแตะช่องบนกระดานเพื่อปักหมุดประตู'
-        : `แตะ/ลากบนกระดานเพื่อวาด · กำแพง ${wallCount} · หมอก ${fogCount} · ประตู ${portalCount}`;
+        ? 'เลือกฉากปลายทางด้านล่าง แล้วแตะช่องบนกระดานเพื่อปักหมุดประตูวาร์ป'
+        : mapToolMode === 'door'
+          ? 'แตะช่องว่างเพื่อวางประตู · แตะประตูเดิมเพื่อสลับ เปิด ↔ ปิด'
+          : mapToolMode === 'low_obstacle_add'
+            ? 'ลากวาดสิ่งกีดขวางเตี้ย (โต๊ะ/แม่น้ำ — กันเดินทับ แต่มองทะลุได้)'
+            : mapToolMode === 'wall_remove'
+              ? 'แตะหรือลากเพื่อลบกำแพง, สิ่งกีดขวางเตี้ย และประตู'
+              : `แตะ/ลากวาดบนกระดาน · สิ่งขวาง ${wallCount} · ประตู ${doorCount}${isDynamic ? ` · สำรวจ ${exploredCount}` : ` · หมอก ${fogCount}`}`;
 
   return (
     <AnimatePresence>
@@ -92,7 +126,7 @@ export default function GmMapToolbar({ roomCode, map, onOpenSceneManager }) {
             pointerEvents: 'auto',
           }}
         >
-          {/* แถวบน: สถานะเครื่องมือ + คำแนะนำสั้นๆ + ปุ่มเสร็จสิ้น */}
+          {/* แถวบน: สถานะเครื่องมือ + ปุ่มสลับโหมด Vision + ปุ่มเสร็จสิ้น */}
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
               <span
@@ -113,26 +147,54 @@ export default function GmMapToolbar({ roomCode, map, onOpenSceneManager }) {
               </span>
             </div>
 
-            <button
-              type="button"
-              className="btn-gold"
-              onClick={() => setMapToolMode('none')}
-              style={{
-                padding: '4px 10px',
-                fontSize: '0.72rem',
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-              }}
-            >
-              <X size={13} /> เสร็จสิ้น
-            </button>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() =>
+                  socketActions.updateMapConfig({
+                    roomCode,
+                    visionMode: isDynamic ? 'manual' : 'dynamic',
+                  })
+                }
+                style={{
+                  padding: '4px 8px',
+                  fontSize: '0.7rem',
+                  fontWeight: 700,
+                  color: isDynamic ? '#38BDF8' : '#E9D5FF',
+                  borderColor: isDynamic ? 'rgba(56, 189, 248, 0.55)' : 'rgba(192, 132, 252, 0.5)',
+                  background: isDynamic ? 'rgba(56, 189, 248, 0.16)' : 'rgba(192, 132, 252, 0.16)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+                title="สลับระหว่างโหมดหมอกวาดมือ กับโหมดสายตา & ความมืดอัตโนมัติ"
+              >
+                {isDynamic ? <Eye size={12} /> : <CloudFog size={12} />}
+                <span>{isDynamic ? 'สายตาอัตโนมัติ' : 'หมอกวาดมือ'}</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn-gold"
+                onClick={() => setMapToolMode('none')}
+                style={{
+                  padding: '4px 10px',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 4,
+                }}
+              >
+                <X size={13} /> เสร็จสิ้น
+              </button>
+            </div>
           </div>
 
-          {/* แถวกลาง: ปุ่มสลับ 6 เครื่องมือ (กำแพง / หมอก / จุดทางเข้า / ประตูวาร์ป) + ปุ่มลัดทั้งฉาก */}
+          {/* แถวกลาง: ปุ่มเครื่องมือวาด/ปักหมุด + ปุ่มลัดตามโหมด Vision */}
           <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
-            {BRUSH_TOOLS.map((tool) => {
+            {visibleTools.map((tool) => {
               const Icon = tool.icon;
               const isSelected = mapToolMode === tool.id;
               return (
@@ -166,52 +228,103 @@ export default function GmMapToolbar({ roomCode, map, onOpenSceneManager }) {
               style={{ width: 1, height: 22, background: 'rgba(255,255,255,0.14)', margin: '0 2px' }}
             />
 
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() =>
-                socketActions.updateMapConfig({
-                  roomCode,
-                  fogEnabled: !fogEnabled,
-                })
-              }
-              style={{
-                padding: '5px 8px',
-                fontSize: '0.71rem',
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 4,
-                color: fogEnabled ? '#E9D5FF' : 'var(--text-muted)',
-                borderColor: fogEnabled ? '#C084FC' : 'var(--border-subtle)',
-                background: fogEnabled ? 'rgba(192, 132, 252, 0.18)' : 'transparent',
-              }}
-              title="เปิดหรือปิดการแสดงผลหมอกบังตาทั้งหมด"
-            >
-              {fogEnabled ? <Eye size={13} /> : <EyeOff size={13} />}
-              <span>{fogEnabled ? 'หมอก: เปิด' : 'หมอก: ปิด'}</span>
-            </button>
+            {isDynamic ? (
+              /* แถบสลับแสงสว่าง 3 ระดับด่วน + ปุ่มรีเซ็ตสำรวจ */
+              <>
+                {AMBIENT_LIGHT_LEVELS.map((lvl) => {
+                  const chosen = ambientLight === lvl.id;
+                  return (
+                    <button
+                      key={lvl.id}
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() =>
+                        socketActions.updateMapConfig({
+                          roomCode,
+                          ambientLight: lvl.id,
+                        })
+                      }
+                      style={{
+                        padding: '5px 8px',
+                        fontSize: '0.71rem',
+                        fontWeight: 700,
+                        color: chosen ? '#FFFBEB' : lvl.color,
+                        borderColor: chosen ? lvl.color : 'rgba(255,255,255,0.12)',
+                        background: chosen ? `${lvl.color}28` : 'transparent',
+                      }}
+                    >
+                      {lvl.id === 'bright' ? '☀️' : lvl.id === 'dim' ? '🌆' : '🌑'} {lvl.shortLabel}
+                    </button>
+                  );
+                })}
 
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => socketActions.fillMapFog(roomCode)}
-              style={{ padding: '5px 8px', fontSize: '0.71rem', color: '#D8B4FE' }}
-              title="ปูหมอกบังตาคลุมเต็มทั้งกระดาน"
-            >
-              ปูหมอกทั้งฉาก
-            </button>
+                {exploredCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => socketActions.resetExploredTiles(roomCode)}
+                    style={{
+                      padding: '5px 8px',
+                      fontSize: '0.71rem',
+                      color: '#FDE68A',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 3,
+                    }}
+                    title="ล้างพื้นที่ที่เคยสำรวจแล้วกลับไปมืดทั้งหมด"
+                  >
+                    <RotateCcw size={12} /> รีเซ็ตสำรวจ
+                  </button>
+                )}
+              </>
+            ) : (
+              /* ปุ่มลัดของโหมดหมอกวาดมือ */
+              <>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() =>
+                    socketActions.updateMapConfig({
+                      roomCode,
+                      fogEnabled: !fogEnabled,
+                    })
+                  }
+                  style={{
+                    padding: '5px 8px',
+                    fontSize: '0.71rem',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    color: fogEnabled ? '#E9D5FF' : 'var(--text-muted)',
+                    borderColor: fogEnabled ? '#C084FC' : 'var(--border-subtle)',
+                    background: fogEnabled ? 'rgba(192, 132, 252, 0.18)' : 'transparent',
+                  }}
+                >
+                  {fogEnabled ? <Eye size={13} /> : <EyeOff size={13} />}
+                  <span>{fogEnabled ? 'หมอก: เปิด' : 'หมอก: ปิด'}</span>
+                </button>
 
-            {fogCount > 0 && (
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => socketActions.clearMapFog(roomCode, false)}
-                style={{ padding: '5px 8px', fontSize: '0.71rem', color: '#4ADE80' }}
-                title="เปิดหมอกให้สว่างหมดทุกช่อง"
-              >
-                ล้างหมอก
-              </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => socketActions.fillMapFog(roomCode)}
+                  style={{ padding: '5px 8px', fontSize: '0.71rem', color: '#D8B4FE' }}
+                >
+                  ปูหมอกทั้งฉาก
+                </button>
+
+                {fogCount > 0 && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => socketActions.clearMapFog(roomCode, false)}
+                    style={{ padding: '5px 8px', fontSize: '0.71rem', color: '#4ADE80' }}
+                  >
+                    ล้างหมอก
+                  </button>
+                )}
+              </>
             )}
 
             {wallCount > 0 && (
@@ -227,9 +340,9 @@ export default function GmMapToolbar({ roomCode, map, onOpenSceneManager }) {
                   alignItems: 'center',
                   gap: 3,
                 }}
-                title="ลบช่องกำแพงทั้งหมดบนฉาก"
+                title="ลบกำแพงและสิ่งกีดขวางเตี้ยทั้งหมดบนฉาก"
               >
-                <Trash2 size={12} /> ล้างกำแพง
+                <Trash2 size={12} /> ล้างสิ่งขวาง
               </button>
             )}
           </div>
@@ -247,7 +360,7 @@ export default function GmMapToolbar({ roomCode, map, onOpenSceneManager }) {
               }}
             >
               <span style={{ fontSize: '0.71rem', fontWeight: 700, color: '#7DD3FC' }}>
-                ปลายทางของประตู:
+                ปลายทางของประตูวาร์ป:
               </span>
 
               {otherScenes.length === 0 ? (
