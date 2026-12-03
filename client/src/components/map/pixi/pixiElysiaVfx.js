@@ -122,34 +122,34 @@ function getCosmicNightSkyTexture(variant = 'galaxy') {
   });
 }
 
-// ==================== Texture 2: วงแหวนดาราจักร 12 แฉกหลากสีระยิบระยับ ====================
+// ==================== Texture 2: วงแหวนดาราจักร 12 แฉกเส้นเพรียวไล่สี (ไร้เส้นประ) ====================
 function getCelestialMandalaTexture() {
-  return getLocalTexture('elysia:mandala_v2', 256, 256, (ctx, w, h) => {
+  return getLocalTexture('elysia:mandala_v3', 256, 256, (ctx, w, h) => {
     const cx = w / 2;
     const cy = h / 2;
-    const r = 112;
+    const r = 108;
 
     ctx.save();
     const ringGrad = ctx.createLinearGradient(16, 16, w - 16, h - 16);
     ringGrad.addColorStop(0, EMERALD);
     ringGrad.addColorStop(0.25, CYAN);
-    ringGrad.addColorStop(0.5, GOLD);
+    ringGrad.addColorStop(0.5, VIOLET);
     ringGrad.addColorStop(0.75, ROSE);
-    ringGrad.addColorStop(1, VIOLET);
+    ringGrad.addColorStop(1, GOLD);
 
     ctx.strokeStyle = ringGrad;
-    ctx.lineWidth = 3.2;
+    ctx.lineWidth = 2.4;
     ctx.beginPath();
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.stroke();
 
-    ctx.strokeStyle = hexToRgba(GOLD, 0.78);
-    ctx.lineWidth = 1.4;
-    ctx.setLineDash([6, 5]);
+    ctx.strokeStyle = ringGrad;
+    ctx.globalAlpha = 0.72;
+    ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.arc(cx, cy, r * 0.88, 0, Math.PI * 2);
+    ctx.arc(cx, cy, r * 0.9, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.setLineDash([]);
+    ctx.globalAlpha = 1;
 
     const polyColors = [EMERALD, GOLD, CYAN];
     for (let p = 0; p < 3; p++) {
@@ -157,7 +157,7 @@ function getCelestialMandalaTexture() {
       ctx.translate(cx, cy);
       ctx.rotate((p * Math.PI) / 6);
       ctx.strokeStyle = hexToRgba(polyColors[p], 0.85);
-      ctx.lineWidth = 1.8;
+      ctx.lineWidth = 1.5;
       ctx.beginPath();
       for (let i = 0; i < 4; i++) {
         const a = (i * Math.PI) / 2;
@@ -173,24 +173,24 @@ function getCelestialMandalaTexture() {
 
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
-      const sx = cx + Math.cos(a) * (r * 0.94);
-      const sy = cy + Math.sin(a) * (r * 0.94);
+      const sx = cx + Math.cos(a) * (r * 0.95);
+      const sy = cy + Math.sin(a) * (r * 0.95);
       const hex = MULTICOLOR_STARS[i % MULTICOLOR_STARS.length];
-      const starR = i % 3 === 0 ? 9 : 6;
+      const starR = i % 3 === 0 ? 8.5 : 5.5;
 
       ctx.fillStyle = hex;
       ctx.beginPath();
       ctx.moveTo(sx, sy - starR);
-      ctx.quadraticCurveTo(sx + 1.8, sy - 1.8, sx + starR, sy);
-      ctx.quadraticCurveTo(sx + 1.8, sy + 1.8, sx, sy + starR);
-      ctx.quadraticCurveTo(sx - 1.8, sy + 1.8, sx - starR, sy);
-      ctx.quadraticCurveTo(sx - 1.8, sy - 1.8, sx, sy - starR);
+      ctx.quadraticCurveTo(sx + 1.6, sy - 1.6, sx + starR, sy);
+      ctx.quadraticCurveTo(sx + 1.6, sy + 1.6, sx, sy + starR);
+      ctx.quadraticCurveTo(sx - 1.6, sy + 1.6, sx - starR, sy);
+      ctx.quadraticCurveTo(sx - 1.6, sy - 1.6, sx, sy - starR);
       ctx.closePath();
       ctx.fill();
     }
 
-    ctx.strokeStyle = hexToRgba(STAR_WHITE, 0.85);
-    ctx.lineWidth = 1.8;
+    ctx.strokeStyle = hexToRgba(STAR_WHITE, 0.82);
+    ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.arc(cx, cy, r * 0.42, 0, Math.PI * 2);
     ctx.stroke();
@@ -293,6 +293,58 @@ function getAstralDragonHeadTexture() {
     ctx.fill();
 
     ctx.restore();
+  });
+}
+
+// ==================== Texture 4: ประกายดาว 8 แฉกขนาดใหญ่คมชัดสำหรับแนวลำแสง Burst ====================
+function getBigBeamStarTexture(hex = '#EAB37B') {
+  return getLocalTexture(`elysia:big_beam_star:${hex}`, 128, 128, (ctx, w, h) => {
+    const cx = w / 2;
+    const cy = h / 2;
+
+    // 1. วงแสงฟุ้งสีสดรองหลังให้ตัดขอบชัดบนแนวลำแสง
+    const halo = ctx.createRadialGradient(cx, cy, 2, cx, cy, 56);
+    halo.addColorStop(0, '#FFFFFF');
+    halo.addColorStop(0.22, hexToRgba(hex, 0.92));
+    halo.addColorStop(0.54, hexToRgba(hex, 0.34));
+    halo.addColorStop(1, hexToRgba(hex, 0));
+    ctx.fillStyle = halo;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 56, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. แฉกเฉียง 4 แฉกสีหลัก
+    const draw4Ray = (outerR, innerR, fillStyle, rotRad = 0) => {
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(rotRad);
+      ctx.beginPath();
+      ctx.moveTo(0, -outerR);
+      ctx.quadraticCurveTo(innerR, -innerR, outerR, 0);
+      ctx.quadraticCurveTo(innerR, innerR, 0, outerR);
+      ctx.quadraticCurveTo(-innerR, innerR, -outerR, 0);
+      ctx.quadraticCurveTo(-innerR, -innerR, 0, -outerR);
+      ctx.closePath();
+      ctx.fillStyle = fillStyle;
+      ctx.fill();
+      ctx.restore();
+    };
+
+    draw4Ray(42, 4.8, hexToRgba(hex, 0.82), Math.PI / 4);
+    // 3. แฉกตั้ง-นอน 4 แฉกยาวคมกริบสีหลัก + แกนขาวเจิดจ้า
+    draw4Ray(62, 6.2, hexToRgba(hex, 0.96), 0);
+    draw4Ray(48, 3.2, '#FFFFFF', 0);
+    draw4Ray(26, 2.2, '#FFFFFF', Math.PI / 4);
+
+    // 4. จุดศูนย์กลางสว่างจ้า
+    const core = ctx.createRadialGradient(cx, cy, 0.5, cx, cy, 13);
+    core.addColorStop(0, '#FFFFFF');
+    core.addColorStop(0.55, 'rgba(255, 255, 255, 0.88)');
+    core.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    ctx.fillStyle = core;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+    ctx.fill();
   });
 }
 
@@ -473,26 +525,10 @@ export const PIXI_ELYSIA_HANDLERS = {
     const mandalaOuter = new Sprite(getCelestialMandalaTexture());
     mandalaOuter.anchor.set(0.5);
     mandalaOuter.position.set(fxOrigin.x, fxOrigin.y);
-    mandalaOuter.width = areaR * 2.12;
-    mandalaOuter.height = areaR * 2.12;
+    mandalaOuter.width = areaR * 1.85;
+    mandalaOuter.height = areaR * 1.85;
     mandalaOuter.blendMode = 'add';
     fx.addSpinner(mandalaOuter, 0.55, 1, 2000);
-
-    fx.addAstrolabe(
-      fxOrigin.x,
-      fxOrigin.y,
-      areaR * 0.82,
-      {
-        primaryHex: EMERALD,
-        secondaryHex: GOLD,
-        tertiaryHex: CYAN,
-        intense: true,
-        outerSpeed: -0.95,
-        midSpeed: 1.4,
-        arcInterval: 95,
-      },
-      1950
-    );
 
     fx.addPillar(fxOrigin.x, fxOrigin.y + 20, EMERALD, 78, 280, 0, 620);
     fx.addPillar(fxOrigin.x, fxOrigin.y + 20, VIOLET, 44, 280, 70, 560);
@@ -706,7 +742,7 @@ export const PIXI_ELYSIA_HANDLERS = {
     });
   },
 
-  // ==================== 6. ★ BURST 3 องก์: ลมหายใจมังกรดารา + กระแสดวงดาวและประกายแสงยิงฟุ้งตลอดแนวลำแสง ====================
+  // ==================== 6. ★ BURST 3 องก์: ลมหายใจมังกรดารา + ประกายดาวขนาดใหญ่ระเบิดพร้อมแนวลำแสง ====================
   astral_dragons_breath(fx, { fxOrigin, fxDest, fxCenter, hitPoints, ts }) {
     fx.setDuration(3350);
     const p1 = fxOrigin;
@@ -804,14 +840,14 @@ export const PIXI_ELYSIA_HANDLERS = {
     dragonHead.blendMode = 'add';
     fx.addChild(dragonHead);
 
-    // กลุ่มดวงดาว (46 ดวง) + ประกายแสงพุ่งเป็นเส้น (34 สาย) ยิงฟุ้งกระจายไปตามแนวลำแสงสุดขอบแมพ
+    // กลุ่มดวงดาว + ประกายแสงพุ่งฟุ้งตามแนวลำแสง
     const beamStreamers = [];
     for (let i = 0; i < 80; i++) {
       const isStar = i < 46;
       const hex = MULTICOLOR_STARS[i % MULTICOLOR_STARS.length];
       const sp = new Sprite(isStar ? getStarTexture(hex) : getSparkTexture(hex));
       sp.anchor.set(0.5);
-      const baseSz = isStar ? rand(16, 36) : rand(24, 46);
+      const baseSz = isStar ? rand(18, 38) : rand(24, 46);
       const baseW = isStar ? baseSz : baseSz * 1.9;
       const baseH = isStar ? baseSz : baseSz * 0.42;
       sp.width = baseW;
@@ -844,12 +880,57 @@ export const PIXI_ELYSIA_HANDLERS = {
       });
     }
 
+    // ★★★ ประกายดาว 8 แฉกขนาดใหญ่คมชัด (68–118px) เรียงตรงแนวแกนลำแสง เกิดพร้อมเส้นทันทีที่ลำแสงพุ่งผ่าน ★★★
+    const spineStarCount = Math.max(8, Math.min(16, Math.round(beamLen / (ts * 0.9))));
+    const spineStars = Array.from({ length: spineStarCount }).map((_, i) => {
+      const frac = (i + 0.55) / spineStarCount;
+      const dist = Math.min(beamLen * 0.97, frac * beamLen + rand(-ts * 0.14, ts * 0.14));
+      const isMega = i % 2 === 0;
+      const hex = MULTICOLOR_STARS[i % MULTICOLOR_STARS.length];
+      const baseSz = isMega ? rand(94, 118) : rand(68, 88);
+
+      const sp = new Sprite(getBigBeamStarTexture(hex));
+      sp.anchor.set(0.5);
+      sp.width = baseSz;
+      sp.height = baseSz;
+      sp.alpha = 0;
+      sp.blendMode = 'add';
+      fx.addChild(sp);
+
+      // แฉกซ้อนหมุนสวนทางสำหรับดาวใหญ่พิเศษเพื่อความระยิบระยับชัดเจนบนลำแสง
+      let innerSp = null;
+      if (isMega) {
+        innerSp = new Sprite(getBigBeamStarTexture(STAR_WHITE));
+        innerSp.anchor.set(0.5);
+        innerSp.width = baseSz * 0.54;
+        innerSp.height = baseSz * 0.54;
+        innerSp.alpha = 0;
+        innerSp.blendMode = 'add';
+        fx.addChild(innerSp);
+      }
+
+      return {
+        node: sp,
+        innerNode: innerSp,
+        dist,
+        // เกาะติดแนวเส้นลำแสง (เบี่ยงข้างแค่นิดเดียวให้เห็นเป็นประกายดาวใหญ่บนลำแสงชัดเจน)
+        perp: (i % 2 === 0 ? 1 : -1) * rand(0, beamWidthPx * 0.16),
+        driftAlong: rand(14, 42),
+        baseSz,
+        // เกิดพร้อมปลายลำแสงทันทีที่เส้นพุ่งผ่านตำแหน่งนี้
+        spawnAt: null,
+        phase: rand(0, Math.PI * 2),
+        rot0: rand(0, Math.PI * 2),
+        rotSpd: (i % 2 === 0 ? 1 : -1) * rand(0.0022, 0.0044),
+      };
+    });
+
     // ละอองดาวระยิบระยับค้างเรืองแสงตามแนวลำแสง (28 ดวง)
     const wakeStars = Array.from({ length: 28 }).map((_, i) => {
       const hex = MULTICOLOR_STARS[i % MULTICOLOR_STARS.length];
       const sp = new Sprite(getStarTexture(hex));
       sp.anchor.set(0.5);
-      const sz = rand(14, 30);
+      const sz = rand(18, 34);
       sp.width = sz;
       sp.height = sz;
       sp.alpha = 0;
@@ -859,7 +940,7 @@ export const PIXI_ELYSIA_HANDLERS = {
         node: sp,
         baseSz: sz,
         dist: rand(ts * 0.6, beamLen * 0.96),
-        perp: rand(-beamWidthPx * 0.62, beamWidthPx * 0.62),
+        perp: rand(-beamWidthPx * 0.58, beamWidthPx * 0.58),
         driftPerp: rand(-26, 26),
         phase: rand(0, Math.PI * 2),
       };
@@ -973,13 +1054,17 @@ export const PIXI_ELYSIA_HANDLERS = {
 
       for (const cs of chargeStars) cs.node.alpha = 0;
 
-      // องก์ 3: ลำแสงมังกรดาราหลากสี + กระแสดาวและประกายแสงยิงฟุ้งตลอดแนว (1300–3250ms)
+      // องก์ 3: ลำแสงมังกรดารา + ประกายดาวขนาดใหญ่เกิดพร้อมแนวเส้น
       const bt = mt - fireAt;
       const beamDur = 1950;
       if (bt > beamDur) {
         coreGlow.alpha = 0;
         dragonHead.alpha = 0;
         for (const s of beamStreamers) s.node.alpha = 0;
+        for (const st of spineStars) {
+          st.node.alpha = 0;
+          if (st.innerNode) st.innerNode.alpha = 0;
+        }
         for (const ws of wakeStars) ws.node.alpha = 0;
         return;
       }
@@ -1061,7 +1146,7 @@ export const PIXI_ELYSIA_HANDLERS = {
       drawStrokePath(beamG, wave2, { colorHex: CYAN, width: 7.5 * fade, alpha: 0.88 * fade });
       drawStrokePath(beamG, wave3, { colorHex: GOLD, width: 7.5 * fade, alpha: 0.92 * fade });
 
-      // 4. กระแสดวงดาวและเส้นประกายแสงหลากสียิงพุ่งฟุ้งกระจายไปตามแนวลำแสง
+      // 4. กระแสดวงดาวและเส้นประกายแสงหลากสียิงพุ่งฟุ้งตามแนวลำแสง
       for (const s of beamStreamers) {
         const lt = bt - s.delay;
         if (lt < 0 || lt > s.life) {
@@ -1102,7 +1187,46 @@ export const PIXI_ELYSIA_HANDLERS = {
         }
       }
 
-      // 5. ละอองดาวหลากสีระยิบระยับค้างเรืองแสงตามแนวลำแสงตอนจาง
+      // 5. ประกายดาว 8 แฉกขนาดใหญ่คมชัดตามแนวแกนเส้น — เกิดพร้อมเส้นทันทีที่ปลายลำแสงพุ่งผ่าน!
+      for (const st of spineStars) {
+        if (curBeamLen < st.dist) {
+          st.node.alpha = 0;
+          if (st.innerNode) st.innerNode.alpha = 0;
+          continue;
+        }
+        if (st.spawnAt === null) {
+          st.spawnAt = bt;
+        }
+        const age = bt - st.spawnAt;
+        // เด้งขยายพุ่งถึง 1.32× ใน 110ms แรก แล้วกะพริบใหญ่ชัดเจนตลอดอายุเส้น
+        const popScale =
+          age < 110
+            ? 0.35 + easeOutExpo(age / 110) * 0.97
+            : 1.32 - Math.min(0.24, ((age - 110) / 260) * 0.24);
+        const twinkle = 0.86 + Math.sin(age * 0.022 + st.phase) * 0.22;
+        const finalScale = popScale * twinkle * (0.55 + fade * 0.45);
+
+        const curDist = st.dist + bp * st.driftAlong;
+        const sx = p1.x + ux * curDist + nx * st.perp;
+        const sy = p1.y + uy * curDist + ny * st.perp;
+
+        st.node.position.set(sx, sy);
+        st.node.width = st.baseSz * finalScale;
+        st.node.height = st.baseSz * finalScale;
+        st.node.rotation = st.rot0 + age * st.rotSpd;
+        st.node.alpha = Math.min(1, fade * 1.12);
+
+        if (st.innerNode) {
+          const innerScale = finalScale * (0.56 + Math.cos(age * 0.028 + st.phase) * 0.14);
+          st.innerNode.position.set(sx, sy);
+          st.innerNode.width = st.baseSz * innerScale;
+          st.innerNode.height = st.baseSz * innerScale;
+          st.innerNode.rotation = -st.rot0 - age * st.rotSpd * 1.6 + Math.PI / 4;
+          st.innerNode.alpha = Math.min(1, fade * 1.15);
+        }
+      }
+
+      // 6. ละอองดาวหลากสีระยิบระยับค้างเรืองแสงตามแนวลำแสงตอนจาง
       for (const ws of wakeStars) {
         if (ws.dist > curBeamLen) {
           ws.node.alpha = 0;
@@ -1118,7 +1242,7 @@ export const PIXI_ELYSIA_HANDLERS = {
         ws.node.alpha = tw * (bp < 0.1 ? bp / 0.1 : Math.pow(1 - bp, 0.85));
       }
 
-      // 6. หัวมังกรดาราพุ่งคำรามทะลวงไปตามลำแสง
+      // 7. หัวมังกรดาราพุ่งคำรามทะลวงไปตามลำแสง
       const surgeP = easeOutCubic(Math.min(1, bt / 520));
       dragonHead.position.set(
         p1.x + ux * beamLen * Math.min(0.95, surgeP * 0.98),
