@@ -21,7 +21,6 @@ import {
 } from './pixiPrimitives.js';
 
 const DEEP_FOREST = '#041210';
-const DEEP_AMETHYST = '#120624';
 const EMERALD = '#34D399';
 const SAGE = '#A4D0C1';
 const GOLD = '#F4DDA7';
@@ -60,10 +59,10 @@ function getEnchantedGroveBackdropTexture(variant = 'emerald') {
 
     const base = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
     if (isAmethyst) {
-      base.addColorStop(0, 'rgba(14, 4, 30, 0.96)');
-      base.addColorStop(0.54, 'rgba(32, 10, 58, 0.9)');
-      base.addColorStop(0.82, 'rgba(54, 18, 86, 0.56)');
-      base.addColorStop(1, 'rgba(14, 4, 30, 0)');
+      base.addColorStop(0, 'rgba(11, 3, 26, 0.98)');
+      base.addColorStop(0.54, 'rgba(28, 8, 52, 0.92)');
+      base.addColorStop(0.82, 'rgba(48, 16, 80, 0.62)');
+      base.addColorStop(1, 'rgba(11, 3, 26, 0)');
     } else if (isBlossom) {
       base.addColorStop(0, 'rgba(18, 8, 28, 0.92)');
       base.addColorStop(0.55, 'rgba(26, 20, 44, 0.84)');
@@ -80,14 +79,13 @@ function getEnchantedGroveBackdropTexture(variant = 'emerald') {
     ctx.arc(cx, cy, r, 0, Math.PI * 2);
     ctx.fill();
 
-    // หมอกวิญญาณพฤกษาหลากสีซ้อนด้านใน
     const clouds = isAmethyst
       ? [
-          [cx - 38, cy - 26, 70, '#A855F7', 0.48],
-          [cx + 38, cy - 20, 68, MAGENTA, 0.46],
-          [cx + 22, cy + 36, 66, GOLD, 0.36],
-          [cx - 30, cy + 32, 62, SAKURA, 0.4],
-          [cx, cy, 56, '#7E22CE', 0.42],
+          [cx - 38, cy - 26, 72, '#A855F7', 0.5],
+          [cx + 38, cy - 20, 70, MAGENTA, 0.48],
+          [cx + 22, cy + 36, 68, GOLD, 0.38],
+          [cx - 30, cy + 32, 64, SAKURA, 0.44],
+          [cx, cy, 60, '#7E22CE', 0.45],
         ]
       : isBlossom
         ? [
@@ -116,18 +114,17 @@ function getEnchantedGroveBackdropTexture(variant = 'emerald') {
       ctx.fill();
     }
 
-    // ละอองเกสรหิ่งห้อยวิญญาณ 56 จุดฝังในฉากพนาสวรรค์
     const motesPal = isAmethyst ? TREE_PALETTE : SPRING_PALETTE;
-    for (let i = 0; i < 56; i++) {
+    for (let i = 0; i < 64; i++) {
       const a = i * 2.39996;
-      const dist = Math.sqrt((i + 1) / 56) * (r * 0.86);
+      const dist = Math.sqrt((i + 1) / 64) * (r * 0.86);
       const sx = cx + Math.cos(a) * dist;
       const sy = cy + Math.sin(a) * dist;
       const hex = motesPal[i % motesPal.length];
 
       if (i % 5 === 0) {
         const len = 5.5 + (i % 3) * 1.8;
-        ctx.strokeStyle = hexToRgba(hex, 0.92);
+        ctx.strokeStyle = hexToRgba(hex, 0.94);
         ctx.lineWidth = 1.25;
         ctx.beginPath();
         ctx.moveTo(sx - len, sy);
@@ -140,7 +137,7 @@ function getEnchantedGroveBackdropTexture(variant = 'emerald') {
         ctx.arc(sx, sy, 1.8, 0, Math.PI * 2);
         ctx.fill();
       } else {
-        ctx.fillStyle = hexToRgba(hex, 0.86);
+        ctx.fillStyle = hexToRgba(hex, 0.88);
         ctx.beginPath();
         ctx.arc(sx, sy, 1.0 + (i % 3) * 0.45, 0, Math.PI * 2);
         ctx.fill();
@@ -179,7 +176,6 @@ function getSylvanMandalaTexture(variant = 'emerald') {
       ringGrad.addColorStop(1, SAKURA);
     }
 
-    // ขอบวงแหวนคู่ไล่สีเส้นเพรียว
     ctx.strokeStyle = ringGrad;
     ctx.lineWidth = 2.4;
     ctx.beginPath();
@@ -193,7 +189,6 @@ function getSylvanMandalaTexture(variant = 'emerald') {
     ctx.stroke();
     ctx.globalAlpha = 1;
 
-    // กลีบบัวเรขาคณิต 6 กลีบโปร่งแสงไล่สี
     for (let i = 0; i < 6; i++) {
       ctx.save();
       ctx.translate(cx, cy);
@@ -211,7 +206,6 @@ function getSylvanMandalaTexture(variant = 'emerald') {
       ctx.restore();
     }
 
-    // ดอกประกาย 12 จุดตามขอบวง
     const pal = isAmethyst ? TREE_PALETTE : SPRING_PALETTE;
     for (let i = 0; i < 12; i++) {
       const a = (i / 12) * Math.PI * 2;
@@ -238,7 +232,7 @@ function getSylvanMandalaTexture(variant = 'emerald') {
   });
 }
 
-// ==================== Texture 3: ประกายบุปผาดารา 6 กลีบขนาดใหญ่คมชัด (สำหรับเกิดพร้อมลำแสงและจุดปะทะ) ====================
+// ==================== Texture 3: ประกายบุปผาดารา 6 กลีบขนาดใหญ่คมชัด ====================
 function getBloomFlareTexture(hex = EMERALD, coreHex = GOLD) {
   return getLocalTexture(`nadia:bloom_flare:${hex}:${coreHex}`, 128, 128, (ctx, w, h) => {
     const cx = w / 2;
@@ -254,7 +248,6 @@ function getBloomFlareTexture(hex = EMERALD, coreHex = GOLD) {
     ctx.arc(cx, cy, 56, 0, Math.PI * 2);
     ctx.fill();
 
-    // กลีบแสง 6 กลีบคมชัด
     for (let i = 0; i < 6; i++) {
       ctx.save();
       ctx.translate(cx, cy);
@@ -277,7 +270,6 @@ function getBloomFlareTexture(hex = EMERALD, coreHex = GOLD) {
       ctx.restore();
     }
 
-    // แกนเกสรสีทอง-ขาวสว่างจ้า
     const core = ctx.createRadialGradient(cx, cy, 1, cx, cy, 16);
     core.addColorStop(0, '#FFFFFF');
     core.addColorStop(0.5, hexToRgba(coreHex, 0.95));
@@ -289,7 +281,143 @@ function getBloomFlareTexture(hex = EMERALD, coreHex = GOLD) {
   });
 }
 
-// ตัวช่วยวางฉากหลังพนาสวรรค์ยามค่ำคืน (normal blend) พร้อมเฟดเข้า-ออกและหมุนนุ่มนวล
+// ==================== Texture 4: กลีบดอกมหาบุปผาศักดิ์สิทธิ์ (โปร่งแสงมีเส้นใยและขอบเรืองแสงสีทอง-มุก) ====================
+function getSacredPetalTexture(baseHex = '#7E22CE', midHex = '#E879F9', tipHex = '#FFFBEB') {
+  return getLocalTexture(`nadia:sacred_petal:${baseHex}:${midHex}:${tipHex}`, 176, 108, (ctx, w, h) => {
+    const cy = h / 2;
+
+    const tracePetal = () => {
+      ctx.beginPath();
+      ctx.moveTo(10, cy);
+      ctx.bezierCurveTo(40, 8, 118, 6, w - 10, cy);
+      ctx.bezierCurveTo(118, h - 6, 40, h - 8, 10, cy);
+      ctx.closePath();
+    };
+
+    ctx.save();
+    // 1. แสงฟุ้งนุ่มรองขอบกลีบ
+    const softGrad = ctx.createLinearGradient(8, cy, w - 8, cy);
+    softGrad.addColorStop(0, hexToRgba(baseHex, 0.35));
+    softGrad.addColorStop(0.55, hexToRgba(midHex, 0.25));
+    softGrad.addColorStop(1, hexToRgba(tipHex, 0.12));
+    tracePetal();
+    ctx.strokeStyle = softGrad;
+    ctx.lineWidth = 10;
+    ctx.stroke();
+
+    // 2. ตัวกลีบดอกไล่เฉดโคนเข้ม -> กลางสด -> ปลายเรืองแสงมุก
+    const bodyGrad = ctx.createLinearGradient(10, cy, w - 10, cy);
+    bodyGrad.addColorStop(0, hexToRgba(baseHex, 0.88));
+    bodyGrad.addColorStop(0.42, hexToRgba(midHex, 0.78));
+    bodyGrad.addColorStop(0.84, hexToRgba(tipHex, 0.82));
+    bodyGrad.addColorStop(1, 'rgba(255, 255, 255, 0.96)');
+    tracePetal();
+    ctx.fillStyle = bodyGrad;
+    ctx.fill();
+
+    // 3. เส้นใยกลีบดอก (กลาง + คู่โค้งด้านข้าง)
+    ctx.strokeStyle = hexToRgba(tipHex, 0.62);
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(16, cy);
+    ctx.lineTo(w - 18, cy);
+    ctx.stroke();
+
+    ctx.strokeStyle = hexToRgba(GOLD, 0.44);
+    ctx.lineWidth = 1.1;
+    for (const dir of [-1, 1]) {
+      ctx.beginPath();
+      ctx.moveTo(22, cy);
+      ctx.bezierCurveTo(64, cy + dir * 20, 114, cy + dir * 18, w - 26, cy + dir * 4);
+      ctx.stroke();
+
+      ctx.beginPath();
+      ctx.moveTo(34, cy);
+      ctx.bezierCurveTo(72, cy + dir * 32, 112, cy + dir * 28, w - 34, cy + dir * 8);
+      ctx.stroke();
+    }
+
+    // 4. ขอบกลีบเรืองแสงคมชัด
+    const rimGrad = ctx.createLinearGradient(10, cy, w - 10, cy);
+    rimGrad.addColorStop(0, hexToRgba(midHex, 0.65));
+    rimGrad.addColorStop(0.55, hexToRgba(GOLD, 0.92));
+    rimGrad.addColorStop(1, '#FFFFFF');
+    tracePetal();
+    ctx.strokeStyle = rimGrad;
+    ctx.lineWidth = 2.0;
+    ctx.stroke();
+
+    // 5. ประกายแสงปลายกลีบ
+    const tipGlow = ctx.createRadialGradient(w - 14, cy, 1, w - 14, cy, 18);
+    tipGlow.addColorStop(0, '#FFFFFF');
+    tipGlow.addColorStop(0.45, hexToRgba(tipHex, 0.72));
+    tipGlow.addColorStop(1, hexToRgba(tipHex, 0));
+    ctx.fillStyle = tipGlow;
+    ctx.beginPath();
+    ctx.arc(w - 14, cy, 18, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  });
+}
+
+// ==================== Texture 5: ใจกลางเกสรทองคำเรืองแสงของมหาบุปผา ====================
+function getStamenHeartTexture() {
+  return getLocalTexture('nadia:stamen_heart_v1', 192, 192, (ctx, w, h) => {
+    const cx = w / 2;
+    const cy = h / 2;
+
+    // 1. แสงฟุ้งใจกลางสีทอง-มุก-อเมทิสต์
+    const aura = ctx.createRadialGradient(cx, cy, 4, cx, cy, 86);
+    aura.addColorStop(0, '#FFFFFF');
+    aura.addColorStop(0.24, hexToRgba(GOLD, 0.95));
+    aura.addColorStop(0.52, hexToRgba(MAGENTA, 0.48));
+    aura.addColorStop(0.78, hexToRgba(EMERALD, 0.24));
+    aura.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    ctx.fillStyle = aura;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 86, 0, Math.PI * 2);
+    ctx.fill();
+
+    // 2. ก้านเกสรทองคำ 16 เส้นแผ่รอบศูนย์กลางพร้อมเม็ดละอองเกสรเรืองแสงที่ปลาย
+    for (let i = 0; i < 16; i++) {
+      const a = (i / 16) * Math.PI * 2;
+      const isLong = i % 2 === 0;
+      const len = isLong ? 66 : 48;
+      const tx = cx + Math.cos(a) * len;
+      const ty = cy + Math.sin(a) * len;
+
+      ctx.strokeStyle = isLong ? hexToRgba(GOLD, 0.94) : hexToRgba(PEARL, 0.85);
+      ctx.lineWidth = isLong ? 2.0 : 1.35;
+      ctx.beginPath();
+      ctx.moveTo(cx + Math.cos(a) * 14, cy + Math.sin(a) * 14);
+      ctx.lineTo(tx, ty);
+      ctx.stroke();
+
+      const dotHex = isLong ? '#FDE047' : i % 4 === 1 ? SAKURA : EMERALD;
+      const dotHalo = ctx.createRadialGradient(tx, ty, 0.5, tx, ty, isLong ? 9 : 6.5);
+      dotHalo.addColorStop(0, '#FFFFFF');
+      dotHalo.addColorStop(0.45, hexToRgba(dotHex, 0.9));
+      dotHalo.addColorStop(1, hexToRgba(dotHex, 0));
+      ctx.fillStyle = dotHalo;
+      ctx.beginPath();
+      ctx.arc(tx, ty, isLong ? 9 : 6.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // 3. อัญมณีใจกลางดอกไม้ (วงแหวนทอง + ดาว 8 แฉกขาวสว่าง)
+    ctx.strokeStyle = '#FFFFFF';
+    ctx.lineWidth = 2.2;
+    ctx.beginPath();
+    ctx.arc(cx, cy, 18, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.beginPath();
+    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
+    ctx.fill();
+  });
+}
+
 function addGroveBackdrop(
   fx,
   x,
@@ -326,7 +454,7 @@ function addGroveBackdrop(
 }
 
 export const PIXI_NADIA_HANDLERS = {
-  // ==================== 1. ★ แส้หนามพฤกษา (Thorn Whip) — เถาวัลย์หนาม 3 ชั้น + ประกายบุปผาไล่ตามแนวแส้ ====================
+  // ==================== 1. ★ แส้หนามพฤกษา (Thorn Whip) ====================
   thorn_whip(fx, { fxOrigin, fxCenter, hitPoints }) {
     fx.setDuration(1960);
     const p1 = fxOrigin;
@@ -339,9 +467,8 @@ export const PIXI_NADIA_HANDLERS = {
 
     const latchAt = 280;
     const yankStart = 480;
-    const yankPeak = 580; // ตรง impactMs = 580ms
+    const yankPeak = 580;
 
-    // ฉากเงาพนาสวรรค์ใต้เป้าหมายเพื่อให้หนามและกลีบกุหลาบสว่างตัดฉากชัด
     addGroveBackdrop(fx, p2.x, p2.y, 170, {
       delay: 140,
       dur: 1520,
@@ -354,7 +481,6 @@ export const PIXI_NADIA_HANDLERS = {
     whipG.blendMode = 'add';
     fx.addChild(whipG);
 
-    // ประกายบุปผาดาราขนาดใหญ่ 5 จุดผุดขึ้นตามแนวแส้หนามตอนฟาดและกระชาก
     const whipFlares = Array.from({ length: 5 }).map((_, i) => {
       const hex = i % 2 === 0 ? SAKURA : i === 1 ? EMERALD : GOLD;
       const sp = new Sprite(getBloomFlareTexture(hex, PEARL));
@@ -373,7 +499,6 @@ export const PIXI_NADIA_HANDLERS = {
       };
     });
 
-    // วงเถาวัลย์หนาม 2 ชั้นรัดรอบตัวศัตรู
     const gripCoil = new Container();
     gripCoil.position.set(p2.x, p2.y);
     gripCoil.alpha = 0;
@@ -473,7 +598,6 @@ export const PIXI_NADIA_HANDLERS = {
           leafTips: false,
         });
 
-        // วางประกายบุปผาเกาะตามแนวแส้หนาม
         for (const fl of whipFlares) {
           const idx = Math.floor(fl.tFrac * (mainPts.length - 1));
           const pt = mainPts[idx];
@@ -520,11 +644,9 @@ export const PIXI_NADIA_HANDLERS = {
       }
     });
 
-    // จังหวะคล้อง (280ms)
     fx.addGlowBurst(p2.x, p2.y, EMERALD, 22, 128, latchAt, 400, 0.9);
     fx.addShockwave(p2.x, p2.y, EMERALD, 12, 62, latchAt, 420, 0.9);
 
-    // จังหวะกระชากกลับ (580ms — Impact)
     fx.addGlowBurst(p2.x, p2.y, SAKURA, 30, 182, yankPeak, 560, 0.96);
     fx.addShockwave(p2.x, p2.y, SAKURA, 68, 10, yankPeak - 30, 440, 0.96);
     fx.addShockwave(p2.x, p2.y, EMERALD, 14, 84, yankPeak, 560, 0.94);
@@ -548,7 +670,7 @@ export const PIXI_NADIA_HANDLERS = {
     });
   },
 
-  // ==================== 2. ★ พิโรธแห่งพงไพร (Nature's Wrath) — ลำแสงบุปผา 5 ชั้น + ประกายดอกไม้ใหญ่เกิดพร้อมแนวเส้น ====================
+  // ==================== 2. ★ พิโรธแห่งพงไพร (Nature's Wrath) ====================
   natures_wrath(fx, { fxOrigin, fxCenter, hitPoints }) {
     fx.setDuration(2120);
     const p1 = fxOrigin;
@@ -563,7 +685,7 @@ export const PIXI_NADIA_HANDLERS = {
     const ny = ux;
 
     const fireAt = 240;
-    const impactAt = 480; // ตรง impactMs = 480ms
+    const impactAt = 480;
     const beamTravel = impactAt - fireAt;
 
     const muzzlePt = {
@@ -572,7 +694,6 @@ export const PIXI_NADIA_HANDLERS = {
     };
     const beamDist = Math.hypot(p2.x - muzzlePt.x, p2.y - muzzlePt.y) || 1;
 
-    // ฉากเงาพนาสวรรค์ที่ปากกระบอกและเป้าหมายเพื่อให้ลำแสงและดอกไม้ตัดฉากอลังการ
     addGroveBackdrop(fx, p2.x, p2.y, 215, {
       delay: impactAt - 80,
       dur: 1580,
@@ -581,12 +702,10 @@ export const PIXI_NADIA_HANDLERS = {
       rotSpeed: -0.25,
     });
 
-    // ม่านเงาสีมรกตเข้มใต้ลำแสง (normal blend)
     const darkBeamG = new Graphics();
     darkBeamG.blendMode = 'normal';
     fx.addChild(darkBeamG);
 
-    // ปากกระบอกบุปผาไล่สี + 8 กลีบรวบเข้าหากัน
     const muzzleGroup = new Container();
     muzzleGroup.position.set(muzzlePt.x, muzzlePt.y);
 
@@ -622,7 +741,6 @@ export const PIXI_NADIA_HANDLERS = {
     beamG.blendMode = 'add';
     fx.addChild(beamG, muzzleGroup);
 
-    // ประกายบุปผาดาราขนาดใหญ่ (56–92px) เกิดตามแนวเส้นลำแสงพร้อมจังหวะที่ปลายลำแสงพุ่งผ่าน
     const spineCount = Math.max(5, Math.min(10, Math.round(beamDist / 58)));
     const spineBlooms = Array.from({ length: spineCount }).map((_, i) => {
       const frac = (i + 0.5) / spineCount;
@@ -647,7 +765,6 @@ export const PIXI_NADIA_HANDLERS = {
       };
     });
 
-    // กลีบดอกไม้และประกายแสง 24 ชิ้นพุ่งฟุ้งไปตามแนวลำแสง
     const streamNodes = Array.from({ length: 24 }).map((_, i) => {
       const hex = SPRING_PALETTE[i % SPRING_PALETTE.length];
       const isPetal = i % 2 === 0;
@@ -669,7 +786,6 @@ export const PIXI_NADIA_HANDLERS = {
       };
     });
 
-    // หัวหอกแสงพุ่งนำหน้าลำแสง (240 -> 480ms)
     const lance = new Container();
     lance.rotation = rad;
     const l1 = new Sprite(getTaperedCutTexture(EMERALD, PEARL));
@@ -743,11 +859,9 @@ export const PIXI_NADIA_HANDLERS = {
           const pulse = 1 + Math.sin(bt * 0.042) * 0.14;
           const wScale = pulse * (0.45 + fade * 0.55);
 
-          // แถบเงาพนาสวรรค์รองใต้ลำแสง
           darkBeamG.moveTo(muzzlePt.x, muzzlePt.y).lineTo(tip.x, tip.y);
           darkBeamG.stroke({ width: 48 * wScale, color: hexToInt(DEEP_FOREST), alpha: fade * 0.78, cap: 'round' });
 
-          // ลำแสงบุปผา 4 ชั้น (มรกต -> อเมทิสต์ -> ทอง -> แกนขาว)
           beamG.moveTo(muzzlePt.x, muzzlePt.y).lineTo(tip.x, tip.y);
           beamG.stroke({ width: 38 * wScale, color: hexToInt(EMERALD), alpha: fade * 0.48, cap: 'round' });
           beamG.moveTo(muzzlePt.x, muzzlePt.y).lineTo(tip.x, tip.y);
@@ -757,7 +871,6 @@ export const PIXI_NADIA_HANDLERS = {
           beamG.moveTo(muzzlePt.x, muzzlePt.y).lineTo(tip.x, tip.y);
           beamG.stroke({ width: 5.8 * fade, color: 0xffffff, alpha: fade, cap: 'round' });
 
-          // เกลียวบุปผา 3 สีพันรอบลำแสง
           const cycles = Math.max(2.6, len / 74);
           const amp = 22 * (0.55 + fade * 0.45);
           const phase = -bt * 0.036;
@@ -778,7 +891,6 @@ export const PIXI_NADIA_HANDLERS = {
           });
         }
 
-        // ประกายบุปผาขนาดใหญ่จุดระเบิดพร้อมปลายลำแสงทันทีที่พุ่งผ่าน
         for (const sb of spineBlooms) {
           if (curLen < sb.dist || fade <= 0.01) {
             sb.node.alpha = 0;
@@ -817,7 +929,6 @@ export const PIXI_NADIA_HANDLERS = {
       }
     });
 
-    // จังหวะปะทะ (480ms): ระเบิดบุปผา 3 ชั้น + ช็อกเวฟ 4 สี
     fx.addGlowBurst(p2.x, p2.y, '#FFFFFF', 40, 224, impactAt, 640, 0.98);
     fx.addGlowBurst(p2.x, p2.y, AMETHYST, 30, 198, impactAt + 30, 700, 0.9);
     fx.addShockwave(p2.x, p2.y, EMERALD, 16, 108, impactAt, 740, 0.98);
@@ -847,10 +958,10 @@ export const PIXI_NADIA_HANDLERS = {
     });
   },
 
-  // ==================== 3. ★ เถาวัลย์พันธนาการ (Vine Ensnarement) — พนาทมิฬ 3×3 + เถาวัลย์หนาม 10 สาย + กรงหนามรัด ====================
+  // ==================== 3. ★ เถาวัลย์พันธนาการ (Vine Ensnarement) ====================
   vine_ensnarement(fx, { fxCenter, hitPoints, areaR }) {
     fx.setDuration(2200);
-    const snapAt = 520; // ตรง impactMs = 520ms
+    const snapAt = 520;
 
     addGroveBackdrop(fx, fxCenter.x, fxCenter.y, areaR * 2.55, {
       dur: 2050,
@@ -991,10 +1102,10 @@ export const PIXI_NADIA_HANDLERS = {
     });
   },
 
-  // ==================== 4. ★ ปราการพฤกษา (Sylvan Shield) — โดมสวนแสงจันทร์ไล่สี + 6 บุปผาพิทักษ์ ====================
+  // ==================== 4. ★ ปราการพฤกษา (Sylvan Shield) ====================
   sylvan_shield(fx, { fxCenter, hitPoints, areaR }) {
     fx.setDuration(2160);
-    const lockAt = 420; // ตรง impactMs = 420ms
+    const lockAt = 420;
     const domeR = areaR * 0.94;
 
     addGroveBackdrop(fx, fxCenter.x, fxCenter.y, areaR * 2.45, {
@@ -1055,7 +1166,6 @@ export const PIXI_NADIA_HANDLERS = {
         alpha: 0.8 * openP * masterFade,
       });
 
-      // สานโค้งพฤกษา 6 คู่หลากสี (มรกต-ทอง-ลาเวนเดอร์)
       for (let i = 0; i < 6; i++) {
         const strandAt = i * 52;
         if (mt < strandAt) continue;
@@ -1082,7 +1192,6 @@ export const PIXI_NADIA_HANDLERS = {
       }
     });
 
-    // ดอกบัว 6 ดอกผลิบานตามขอบโดมพร้อมกันตอนล็อกเกราะ
     for (let i = 0; i < 6; i++) {
       const a = (i / 6) * Math.PI * 2;
       fx.addBloom(
@@ -1147,7 +1256,7 @@ export const PIXI_NADIA_HANDLERS = {
     });
   },
 
-  // ==================== 5. ★ บุปผาการุณย์ (Blossom of Benevolence) — สวนราตรีเรืองแสงหลากสี + ผีเสื้อภูตพราย 10 ตัว ====================
+  // ==================== 5. ★ บุปผาการุณย์ (Blossom of Benevolence) ====================
   blossom_of_benevolence(fx, { fxCenter, areaR, ts }) {
     fx.setDuration(2420);
 
@@ -1176,7 +1285,6 @@ export const PIXI_NADIA_HANDLERS = {
     fx.addBloom(createPixiFlower(fxCenter.x, fxCenter.y, SAKURA, PEARL, 1.92, 6), 60, 1.24, 0.42, 1980);
     fx.addBloom(createPixiFlower(fxCenter.x, fxCenter.y, GOLD, '#FFFFFF', 1.24, 6), 200, 1.18, -0.58, 1780);
 
-    // สวนบุปผาหลากสี 12 ดอกผลิบานเป็นระลอก
     for (let i = 0; i < 12; i++) {
       const ang = (i / 12) * Math.PI * 2 + rand(-0.18, 0.18);
       const dist = rand(ts * 0.5, areaR * 0.92);
@@ -1191,7 +1299,6 @@ export const PIXI_NADIA_HANDLERS = {
       fx.addBloom(fl, 90 + i * 52, 1.2, rand(-0.75, 0.75), 1780);
     }
 
-    // ผีเสื้อภูตพราย 10 ตัวโบยบินอ้อยอิ่งพร้อมออร่าแสงทอง
     const butterflies = [];
     for (let i = 0; i < 10; i++) {
       const scaleBase = rand(0.95, 1.38);
@@ -1260,55 +1367,53 @@ export const PIXI_NADIA_HANDLERS = {
     });
   },
 
-  // ==================== 6. ★ BURST 3 องก์สุดอลังการ: มหาพฤกษาพิพากษา (Wrath of the Ancient Tree) ====================
-  // องก์ 1 (0–480ms): ม่านพนาอเมทิสต์มืดลึกเปิดทั่ว 5×5 + วงแหวนบุปผาไล่สีคู่หมุนสวนทาง + รอยแยก 8 แฉก + เถาวัลย์หนาม 12 สายเลื้อยแผ่
-  // องก์ 2 (480–1200ms): ลำต้นมหาพฤกษาพุ่งสูง + 9 กิ่งก้าน + เรือนยอดออร่าอเมทิสต์เรืองแสง + ม่านเถาวัลย์ห้อยระย้า + ดอกบัวบานไล่ปลายกิ่ง
-  // องก์ 3 (1180–3200ms): คลื่นพิพากษา 4 ชั้น + ประกายบุปผาขนาดใหญ่ระเบิดทั่วอาณาเขต + พายุกลีบดอกไม้ + ฝูงผีเสื้อและหิ่งห้อยวิญญาณ!
+  // ==================== 6. ★ BURST 3 องก์โฉมใหม่: มหาบุปผาพิพากษา (Colossal 4-Tier Sacred Blossom) ====================
+  // องก์ 1 (0–480ms): ม่านพนาอเมทิสต์มืดลึกเปิดทั่ว 5×5 + วงแหวนไล่สีคู่หมุนสวนทาง + รากเถาวัลย์หนาม 12 สายเลื้อยแผ่ + ดอกตูมกลางวงพองแสง
+  // องก์ 2 (420–1180ms): มหาบุปผาศักดิ์สิทธิ์ 4 ชั้น (36 กลีบเรืองแสงหลากสี + เกสรทองคำ 16 เส้น) ค่อยๆ ผลิบานขยายครอบคลุมทั้งอาณาเขต 5×5!
+  // องก์ 3 (1180–3250ms): เบ่งบานเต็มพิกัด + คลื่นพิพากษา 4 ชั้น + ประกายบุปผาขนาดใหญ่ 8 จุด + ฝูงผีเสื้อ 12 ตัว + พายุกลีบและหิ่งห้อยเกสร!
   wrath_of_the_ancient_tree(fx, { fxCenter, areaR }) {
-    fx.setDuration(3200);
-    const act2Start = 480;
+    fx.setDuration(3250);
     const climaxAt = 1180; // ตรง impactMs = 1200ms
 
-    // องก์ 1: ม่านพนาอเมทิสต์มืดลึกขับแสงทั้ง 5×5 (normal blend)
-    addGroveBackdrop(fx, fxCenter.x, fxCenter.y, areaR * 2.8, {
-      dur: 3050,
+    // องก์ 1: ม่านพนาอเมทิสต์มืดลึกขับแสงกลีบดอกทั้ง 5×5 (normal blend)
+    addGroveBackdrop(fx, fxCenter.x, fxCenter.y, areaR * 2.85, {
+      dur: 3120,
       peak: 0.96,
       variant: 'amethyst',
       rotSpeed: 0.16,
     });
 
-    // วงแหวนบุปผาอเมทิสต์ไล่สี 2 ชั้นหมุนสวนทาง
+    // วงแหวนบุปผาไล่สีคู่หมุนสวนทางใต้กลีบดอก
     const mandalaOuter = new Sprite(getSylvanMandalaTexture('amethyst'));
     mandalaOuter.anchor.set(0.5);
     mandalaOuter.position.set(fxCenter.x, fxCenter.y);
-    mandalaOuter.width = areaR * 2.25;
-    mandalaOuter.height = areaR * 2.25;
+    mandalaOuter.width = areaR * 2.32;
+    mandalaOuter.height = areaR * 2.32;
     mandalaOuter.blendMode = 'add';
-    fx.addSpinner(mandalaOuter, 0.38, 1, 2980);
+    fx.addSpinner(mandalaOuter, 0.36, 1, 3050);
 
     const mandalaInner = new Sprite(getSylvanMandalaTexture('blossom'));
     mandalaInner.anchor.set(0.5);
     mandalaInner.position.set(fxCenter.x, fxCenter.y);
-    mandalaInner.width = areaR * 1.42;
-    mandalaInner.height = areaR * 1.42;
+    mandalaInner.width = areaR * 1.48;
+    mandalaInner.height = areaR * 1.48;
     mandalaInner.blendMode = 'add';
-    fx.addSpinner(mandalaInner, -0.72, 1, 2900);
+    fx.addSpinner(mandalaInner, -0.68, 1, 2980);
 
-    // รอยแยกพลังงานสีม่วง-ทอง 8 แฉก
+    // รอยแยกพลังงานสีม่วง-ทอง 8 แฉก + เถาวัลย์หนาม 12 สายเลื้อยแผ่เต็ม 5×5
     const fissureAngles = Array.from({ length: 8 }).map(
-      (_, i) => (i / 8) * Math.PI * 2 + rand(-0.12, 0.12)
+      (_, i) => (i / 8) * Math.PI * 2 + rand(-0.1, 0.1)
     );
 
-    // เถาวัลย์หนาม 12 สายเลื้อยช้าๆ ในองก์ 1
     const burstRoots = Array.from({ length: 12 }).map((_, i) => {
       const ang = (i / 12) * Math.PI * 2 + rand(-0.08, 0.08);
       return {
         endPt: {
-          x: fxCenter.x + Math.cos(ang) * areaR * 1.04,
-          y: fxCenter.y + Math.sin(ang) * areaR * 1.04,
+          x: fxCenter.x + Math.cos(ang) * areaR * 1.06,
+          y: fxCenter.y + Math.sin(ang) * areaR * 1.06,
         },
-        delay: i * 22,
-        bend: (i % 2 === 0 ? 1 : -1) * rand(20, 40),
+        delay: i * 20,
+        bend: (i % 2 === 0 ? 1 : -1) * rand(20, 38),
         waveAmp: rand(10, 18),
         phase: rand(0, Math.PI * 2),
         vineHex: i % 3 === 0 ? MAGENTA : i % 3 === 1 ? '#A855F7' : EMERALD,
@@ -1316,69 +1421,126 @@ export const PIXI_NADIA_HANDLERS = {
       };
     });
 
-    // องก์ 2: กิ่งก้านมหาพฤกษา 9 แขนงแผ่กว้างพร้อมม่านเถาวัลย์ห้อยระย้า
-    const treeHeight = Math.max(182, areaR * 1.32);
-    const branchSpecs = [
-      { ctrlX: -42, ctrlY: -treeHeight * 0.56, tipX: -108, tipY: -treeHeight * 0.82, w: 7.4, hex: AMETHYST, drapeLen: 60 },
-      { ctrlX: 44, ctrlY: -treeHeight * 0.6, tipX: 110, tipY: -treeHeight * 0.84, w: 7.4, hex: AMETHYST, drapeLen: 62 },
-      { ctrlX: -24, ctrlY: -treeHeight * 0.74, tipX: -66, tipY: -treeHeight * 1.08, w: 5.8, hex: MAGENTA, drapeLen: 52 },
-      { ctrlX: 26, ctrlY: -treeHeight * 0.76, tipX: 68, tipY: -treeHeight * 1.1, w: 5.8, hex: MAGENTA, drapeLen: 54 },
-      { ctrlX: -58, ctrlY: -treeHeight * 0.34, tipX: -128, tipY: -treeHeight * 0.5, w: 5.2, hex: '#A855F7', drapeLen: 48 },
-      { ctrlX: 58, ctrlY: -treeHeight * 0.36, tipX: 130, tipY: -treeHeight * 0.52, w: 5.2, hex: '#A855F7', drapeLen: 46 },
-      { ctrlX: -34, ctrlY: -treeHeight * 0.66, tipX: -88, tipY: -treeHeight * 0.98, w: 4.8, hex: SAKURA, drapeLen: 44 },
-      { ctrlX: 34, ctrlY: -treeHeight * 0.68, tipX: 88, tipY: -treeHeight * 1.0, w: 4.8, hex: EMERALD, drapeLen: 44 },
-      { ctrlX: 0, ctrlY: -treeHeight * 0.84, tipX: 0, tipY: -treeHeight * 1.22, w: 6.8, hex: GOLD, drapeLen: 40 },
-    ];
-
-    // ออร่าเรือนยอดมหาพฤกษา (ขยายสว่างบนยอดไม้ช่วงองก์ 2–3)
-    const canopyHalo = new Sprite(getGlowTexture(MAGENTA));
-    canopyHalo.anchor.set(0.5);
-    canopyHalo.position.set(fxCenter.x, fxCenter.y - treeHeight * 0.88);
-    canopyHalo.width = areaR * 2.1;
-    canopyHalo.height = areaR * 1.35;
-    canopyHalo.alpha = 0;
-    canopyHalo.blendMode = 'add';
-
     const dynamicG = new Graphics();
     dynamicG.blendMode = 'add';
-    fx.addChild(canopyHalo, dynamicG);
+    fx.addChild(dynamicG);
 
-    // ดอกบัวอเมทิสต์ผลิบานไล่ทีละปลายกิ่งในองก์ 2
-    branchSpecs.forEach((b, idx) => {
-      const canopyFl = createPixiFlower(
-        fxCenter.x + b.tipX,
-        fxCenter.y + b.tipY,
-        TREE_PALETTE[idx % TREE_PALETTE.length],
-        GOLD,
-        idx === 8 ? 1.56 : 1.15,
-        6
-      );
-      fx.addBloom(canopyFl, 740 + idx * 50, 1.22, idx % 2 === 0 ? 0.58 : -0.58, 2120);
+    // ==================== มหาบุปผาศักดิ์สิทธิ์ผลิบาน 4 ชั้นขนาดยักษ์ (36 กลีบ + ใจกลางเกสรทองคำ) ====================
+    const blossomRoot = new Container();
+    blossomRoot.position.set(fxCenter.x, fxCenter.y);
+    fx.addChild(blossomRoot);
+
+    // แสงออร่ากลีบดอกรองหลังมหาบุปผา
+    const blossomBackGlow = new Sprite(getGlowTexture(MAGENTA));
+    blossomBackGlow.anchor.set(0.5);
+    blossomBackGlow.width = areaR * 2.45;
+    blossomBackGlow.height = areaR * 2.45;
+    blossomBackGlow.alpha = 0;
+    blossomBackGlow.blendMode = 'add';
+    blossomRoot.addChild(blossomBackGlow);
+
+    const tierSpecs = [
+      // ชั้น 1 (นอกสุด): 12 กลีบอเมทิสต์-ม่วงเข้ม แผ่กว้างเต็ม 5×5
+      {
+        count: 12,
+        startMs: 360,
+        openDur: 520,
+        petalW: areaR * 1.06,
+        petalH: areaR * 0.56,
+        offsetAngle: 0,
+        rotSpeed: 0.16,
+        tex: getSacredPetalTexture('#4C1D95', '#A855F7', '#F5D0FE'),
+        maxAlpha: 0.92,
+      },
+      // ชั้น 2 (ชั้นหลัก): 10 กลีบมาเจนต้า-ซากุระ สดใสเรืองแสง
+      {
+        count: 10,
+        startMs: 520,
+        openDur: 500,
+        petalW: areaR * 0.86,
+        petalH: areaR * 0.48,
+        offsetAngle: Math.PI / 10,
+        rotSpeed: -0.22,
+        tex: getSacredPetalTexture('#9D174D', SAKURA, '#FCE7F3'),
+        maxAlpha: 0.94,
+      },
+      // ชั้น 3 (ชั้นกลาง): 8 กลีบมรกต-ทองดารา ตัดสีกับกลีบม่วง-ชมพูอย่างวิจิตร
+      {
+        count: 8,
+        startMs: 680,
+        openDur: 460,
+        petalW: areaR * 0.64,
+        petalH: areaR * 0.38,
+        offsetAngle: Math.PI / 8,
+        rotSpeed: 0.3,
+        tex: getSacredPetalTexture('#065F46', EMERALD, GOLD),
+        maxAlpha: 0.95,
+      },
+      // ชั้น 4 (ชั้นในสุด): 6 กลีบมุกทอง-ขาวสว่างหุ้มเกสร
+      {
+        count: 6,
+        startMs: 840,
+        openDur: 360,
+        petalW: areaR * 0.44,
+        petalH: areaR * 0.28,
+        offsetAngle: 0,
+        rotSpeed: -0.38,
+        tex: getSacredPetalTexture('#B45309', GOLD, '#FFFFFF'),
+        maxAlpha: 0.98,
+      },
+    ];
+
+    const blossomTiers = tierSpecs.map((spec) => {
+      const tierGroup = new Container();
+      const petals = [];
+      for (let i = 0; i < spec.count; i++) {
+        const sp = new Sprite(spec.tex);
+        sp.anchor.set(0.08, 0.5);
+        sp.rotation = spec.offsetAngle + (i / spec.count) * Math.PI * 2;
+        sp.width = 1;
+        sp.height = 1;
+        sp.alpha = 0;
+        sp.blendMode = 'add';
+        tierGroup.addChild(sp);
+        petals.push({
+          node: sp,
+          baseAng: spec.offsetAngle + (i / spec.count) * Math.PI * 2,
+          stagger: i * 16,
+        });
+      }
+      blossomRoot.addChild(tierGroup);
+      return { ...spec, group: tierGroup, petals };
     });
 
-    // ดอกบัวใหญ่ใจกลาง + ดอกบัว 10 ดอกรอบวง + ประกายบุปผาขนาดใหญ่ 8 จุดตอนไคลแมกซ์ (1180ms)
-    fx.addBloom(createPixiFlower(fxCenter.x, fxCenter.y, '#A855F7', GOLD, 2.7, 8), act2Start, 1.26, -0.35, 2400);
-    fx.addBloom(createPixiFlower(fxCenter.x, fxCenter.y, MAGENTA, '#FFFFFF', 1.8, 8), climaxAt, 1.22, 0.52, 1820);
+    // ใจกลางเกสรทองคำ 16 เส้น + ออร่ามุกกลางดอก
+    const stamenHeart = new Sprite(getStamenHeartTexture());
+    stamenHeart.anchor.set(0.5);
+    stamenHeart.width = areaR * 0.78;
+    stamenHeart.height = areaR * 0.78;
+    stamenHeart.alpha = 0;
+    stamenHeart.blendMode = 'add';
+    blossomRoot.addChild(stamenHeart);
 
+    // ดอกบัวบริวาร 10 ดอกบานล้อมขอบ 5×5 ตอนไคลแมกซ์ (1180ms)
     for (let i = 0; i < 10; i++) {
       const ang = (i / 10) * Math.PI * 2;
       const fl = createPixiFlower(
-        fxCenter.x + Math.cos(ang) * areaR * 0.86,
-        fxCenter.y + Math.sin(ang) * areaR * 0.86,
+        fxCenter.x + Math.cos(ang) * areaR * 0.92,
+        fxCenter.y + Math.sin(ang) * areaR * 0.92,
         TREE_PALETTE[i % TREE_PALETTE.length],
         GOLD,
-        1.38,
+        1.28,
         6
       );
-      fx.addBloom(fl, climaxAt + i * 42, 1.18, 0.68, 1740);
+      fx.addBloom(fl, climaxAt + i * 38, 1.18, i % 2 === 0 ? 0.65 : -0.65, 1780);
     }
 
-    // ประกายบุปผาดาราขนาดใหญ่ 8 จุดระเบิดพร้อมคลื่นพิพากษาตอนไคลแมกซ์ (1180ms)
+    // ประกายบุปผาดาราขนาดใหญ่ 8 จุดระเบิดตรงปลายกลีบตอนไคลแมกซ์ (1180ms)
     const climaxFlares = Array.from({ length: 8 }).map((_, i) => {
       const a = (i / 8) * Math.PI * 2 + Math.PI / 8;
-      const r = i % 2 === 0 ? areaR * 0.58 : areaR * 0.92;
+      const r = i % 2 === 0 ? areaR * 0.64 : areaR * 0.96;
       const hex = TREE_PALETTE[i % TREE_PALETTE.length];
-      const baseSz = i % 2 === 0 ? 104 : 82;
+      const baseSz = i % 2 === 0 ? 112 : 88;
       const sp = new Sprite(getBloomFlareTexture(hex, GOLD));
       sp.anchor.set(0.5);
       sp.position.set(fxCenter.x + Math.cos(a) * r, fxCenter.y + Math.sin(a) * r);
@@ -1387,44 +1549,49 @@ export const PIXI_NADIA_HANDLERS = {
       sp.alpha = 0;
       sp.blendMode = 'add';
       fx.addChild(sp);
-      return { node: sp, baseSz, delay: climaxAt + i * 35, phase: rand(0, Math.PI * 2) };
+      return { node: sp, baseSz, delay: climaxAt + i * 32, phase: rand(0, Math.PI * 2) };
     });
 
-    // ผีเสื้อวิญญาณ 10 ตัวโบยบินออกจากเรือนยอดมหาพฤกษาในองก์ 3
-    const spiritButterflies = Array.from({ length: 10 }).map((_, i) => {
-      const scaleBase = rand(0.96, 1.38);
+    // ผีเสื้อวิญญาณ 12 ตัวโบยบินทะยานออกจากใจกลางมหาบุปผาในองก์ 3
+    const spiritButterflies = Array.from({ length: 12 }).map((_, i) => {
+      const scaleBase = rand(0.96, 1.44);
       const bf = fx.addChild(createPixiButterfly(TREE_PALETTE[i % TREE_PALETTE.length], PEARL, scaleBase));
       bf.alpha = 0;
       return {
         node: bf,
         scaleBase,
-        ang0: (i / 10) * Math.PI * 2,
-        r0: rand(26, areaR * 0.62),
-        speed: rand(1.1, 1.85) * (i % 2 === 0 ? 1 : -1),
-        climb: rand(75, 138),
+        ang0: (i / 12) * Math.PI * 2,
+        r0: rand(18, areaR * 0.52),
+        speed: rand(1.15, 1.95) * (i % 2 === 0 ? 1 : -1),
+        climb: rand(78, 148),
         phase: rand(0, Math.PI * 2),
-        delay: climaxAt + i * 48,
-        life: 1750,
+        delay: climaxAt - 40 + i * 44,
+        life: 1850,
       };
     });
 
     fx.addUpdater((mt) => {
       dynamicG.clear();
-      if (mt > 3040) {
-        canopyHalo.alpha = 0;
+      if (mt > 3120) {
+        blossomBackGlow.alpha = 0;
+        stamenHeart.alpha = 0;
+        for (const tier of blossomTiers) {
+          for (const p of tier.petals) p.node.alpha = 0;
+        }
         for (const cf of climaxFlares) cf.node.alpha = 0;
         return;
       }
 
-      const masterFade = mt < 2450 ? 0.98 : Math.max(0, 0.98 * (1 - (mt - 2450) / 590));
+      const masterFade = mt < 2520 ? 1 : Math.max(0, 1 - (mt - 2520) / 600);
+      const sec = mt / 1000;
 
-      // 1. รอยแยกพลังงาน 8 แฉกบนพื้น
+      // 1. องก์ 1: รอยแยกพลังงานสีม่วง-ทอง 8 แฉกบนพื้น
       const fisP = easeOutCubic(Math.min(1, mt / 440));
-      const fisFade = mt < climaxAt ? 0.96 : Math.max(0, 0.96 * (1 - (mt - climaxAt) / 960));
+      const fisFade = mt < climaxAt ? 0.94 : Math.max(0, 0.94 * (1 - (mt - climaxAt) / 960));
       if (fisFade > 0.02) {
         for (let i = 0; i < fissureAngles.length; i++) {
           const a = fissureAngles[i];
-          const rMax = areaR * 0.9 * fisP;
+          const rMax = areaR * 0.92 * fisP;
           const midR = rMax * 0.52;
           const mx = fxCenter.x + Math.cos(a + 0.12) * midR;
           const my = fxCenter.y + Math.sin(a + 0.12) * midR;
@@ -1438,7 +1605,7 @@ export const PIXI_NADIA_HANDLERS = {
         }
       }
 
-      // 2. เถาวัลย์หนาม 12 สายเลื้อยแผ่เต็ม 5×5
+      // 2. เถาวัลย์หนาม 12 สายเลื้อยแผ่เต็ม 5×5 รองใต้กลีบดอก
       const yank = mt >= climaxAt && mt < climaxAt + 280 ? Math.sin(((mt - climaxAt) / 280) * Math.PI) : 0;
       for (const br of burstRoots) {
         const lt = mt - br.delay;
@@ -1453,93 +1620,80 @@ export const PIXI_NADIA_HANDLERS = {
           progress: growP,
         });
         drawThornyVinePixi(dynamicG, pts, {
-          width: 6.2,
+          width: 6.0,
           vineHex: br.vineHex,
           glowHex: AMETHYST,
           thornHex: br.thornHex,
           coreHex: PEARL,
           thornEvery: 3,
-          thornLen: 12,
-          alpha: masterFade,
+          thornLen: 11.5,
+          alpha: 0.92 * masterFade,
           leafTips: true,
         });
       }
 
-      // 3. องก์ 2: ลำต้นมหาพฤกษา + กิ่ง 9 แขนง + ออร่าเรือนยอด + ม่านเถาวัลย์ห้อยระย้า
-      if (mt >= act2Start) {
-        const tt = mt - act2Start;
-        const treeP = easeInOutCubic(Math.min(1, tt / 640));
-        const trunkTopY = fxCenter.y - treeHeight * 0.58 * treeP;
+      // 3. อัปเดตมหาบุปผา 4 ชั้นผลิบานทีละชั้น (องก์ 2 -> องก์ 3 เบ่งบานเต็มพิกัด)
+      const climaxPulse =
+        mt >= climaxAt
+          ? 1 + Math.sin(((mt - climaxAt) / 1000) * 5.2) * 0.055 + Math.max(0, 1 - (mt - climaxAt) / 280) * 0.14
+          : 1;
 
-        canopyHalo.alpha = Math.max(0, (treeP - 0.3) / 0.7) * 0.62 * masterFade;
+      const bloomGlowP = easeOutCubic(Math.min(1, Math.max(0, mt - 240) / 940));
+      blossomBackGlow.alpha = bloomGlowP * 0.72 * masterFade;
+      blossomBackGlow.scale.set((0.45 + bloomGlowP * 0.65) * climaxPulse);
 
-        dynamicG.moveTo(fxCenter.x, fxCenter.y + 16).lineTo(fxCenter.x, trunkTopY);
-        dynamicG.stroke({ width: 34, color: hexToInt(DEEP_AMETHYST), alpha: 0.65 * masterFade, cap: 'round' });
-        dynamicG.moveTo(fxCenter.x, fxCenter.y + 14).lineTo(fxCenter.x, trunkTopY);
-        dynamicG.stroke({ width: 28, color: hexToInt('#A855F7'), alpha: 0.46 * masterFade, cap: 'round' });
-        dynamicG.moveTo(fxCenter.x, fxCenter.y + 14).lineTo(fxCenter.x, trunkTopY);
-        dynamicG.stroke({ width: 13.5, color: hexToInt(MAGENTA), alpha: 0.88 * masterFade, cap: 'round' });
-        dynamicG.moveTo(fxCenter.x, fxCenter.y + 10).lineTo(fxCenter.x, trunkTopY);
-        dynamicG.stroke({ width: 4.6, color: hexToInt(GOLD), alpha: 0.96 * masterFade, cap: 'round' });
+      for (const tier of blossomTiers) {
+        tier.group.rotation = sec * tier.rotSpeed;
 
-        if (treeP > 0.26) {
-          const bGrow = easeOutCubic((treeP - 0.26) / 0.74);
-          branchSpecs.forEach((b, idx) => {
-            const sx = fxCenter.x;
-            const sy = fxCenter.y - treeHeight * 0.3 * treeP;
-            const cx = fxCenter.x + b.ctrlX * bGrow;
-            const cy = fxCenter.y + b.ctrlY * bGrow;
-            const tx = fxCenter.x + b.tipX * bGrow;
-            const ty = fxCenter.y + b.tipY * bGrow;
+        for (const p of tier.petals) {
+          const lt = mt - (tier.startMs + p.stagger);
+          if (lt <= 0) {
+            p.node.alpha = 0;
+            continue;
+          }
+          const openP = Math.min(1, lt / tier.openDur);
+          const eased = easeOutExpo(openP);
+          // กางความยาวกลีบพุ่งออก + ขยายความกว้างกลีบให้เหมือนกลีบดอกจริงค่อยๆ แย้มบาน
+          const lenScale = (0.14 + eased * 0.86) * climaxPulse;
+          const widScale = (0.28 + easeInOutCubic(openP) * 0.72) * climaxPulse;
+          // หมุนเอียงเล็กน้อยตอนแย้มบานแล้วคลี่ตรง
+          const unfurlTwist = (1 - eased) * 0.42;
 
-            dynamicG.moveTo(sx, sy).quadraticCurveTo(cx, cy, tx, ty);
-            dynamicG.stroke({ width: b.w * 2.2, color: hexToInt('#A855F7'), alpha: 0.36 * masterFade, cap: 'round' });
-            dynamicG.moveTo(sx, sy).quadraticCurveTo(cx, cy, tx, ty);
-            dynamicG.stroke({ width: b.w, color: hexToInt(b.hex), alpha: 0.94 * masterFade, cap: 'round' });
-            dynamicG.moveTo(sx, sy).quadraticCurveTo(cx, cy, tx, ty);
-            dynamicG.stroke({ width: Math.max(1.6, b.w * 0.34), color: 0xfffbeb, alpha: 0.9 * masterFade, cap: 'round' });
-
-            if (bGrow > 0.58) {
-              const drapeP = easeOutCubic((bGrow - 0.58) / 0.42);
-              const sway = Math.sin(mt * 0.0046 + idx * 1.3) * 9;
-              const dLen = b.drapeLen * drapeP;
-              for (const offset of [-0.18, 0]) {
-                const bx = fxCenter.x + b.tipX * (1 + offset) * bGrow;
-                const by = fxCenter.y + b.tipY * (1 + offset * 0.5) * bGrow;
-                const hang = dLen * (offset === 0 ? 1 : 0.72);
-                dynamicG
-                  .moveTo(bx, by)
-                  .quadraticCurveTo(bx + sway * 0.6, by + hang * 0.55, bx + sway, by + hang);
-                dynamicG.stroke({
-                  width: offset === 0 ? 2.8 : 1.8,
-                  color: offset === 0 ? hexToInt(MAGENTA) : hexToInt(GOLD),
-                  alpha: 0.84 * drapeP * masterFade,
-                  cap: 'round',
-                });
-              }
-            }
-          });
+          p.node.width = Math.max(1, tier.petalW * lenScale);
+          p.node.height = Math.max(1, tier.petalH * widScale);
+          p.node.rotation = p.baseAng + unfurlTwist;
+          p.node.alpha = Math.min(1, openP * 1.9) * tier.maxAlpha * masterFade;
         }
       }
 
-      // 4. ประกายบุปผาขนาดใหญ่ตอนไคลแมกซ์ (1180ms+)
+      // ใจกลางเกสรทองคำเริ่มสว่างตั้งแต่เป็นดอกตูม แล้วเจิดจ้าที่สุดตอนเบ่งบานเต็มที่ (1180ms)
+      if (mt >= 160) {
+        const heartP = easeOutExpo(Math.min(1, (mt - 160) / 1020));
+        const heartSize = areaR * (0.22 + heartP * 0.66) * climaxPulse;
+        stamenHeart.width = heartSize;
+        stamenHeart.height = heartSize;
+        stamenHeart.rotation = sec * 0.55;
+        stamenHeart.alpha = Math.min(1, heartP * 1.35) * masterFade;
+      }
+
+      // 4. ประกายบุปผาดาราขนาดใหญ่ 8 จุดตอนไคลแมกซ์
       for (const cf of climaxFlares) {
         const lt = mt - cf.delay;
-        if (lt < 0 || lt > 1650) {
+        if (lt < 0 || lt > 1750) {
           cf.node.alpha = 0;
           continue;
         }
-        const p = lt / 1650;
-        const pop = lt < 140 ? 0.25 + easeOutExpo(lt / 140) * 1.05 : 1.3 - Math.min(0.25, ((lt - 140) / 340) * 0.25);
-        const tw = 0.88 + Math.sin(lt * 0.02 + cf.phase) * 0.18;
+        const p = lt / 1750;
+        const pop = lt < 140 ? 0.25 + easeOutExpo(lt / 140) * 1.08 : 1.33 - Math.min(0.25, ((lt - 140) / 340) * 0.25);
+        const tw = 0.88 + Math.sin(lt * 0.022 + cf.phase) * 0.2;
         const sz = cf.baseSz * pop * tw;
         cf.node.width = sz;
         cf.node.height = sz;
         cf.node.rotation = lt * 0.003 + cf.phase;
-        cf.node.alpha = p < 0.62 ? 0.96 : Math.max(0, (1 - (p - 0.62) / 0.38) * 0.96);
+        cf.node.alpha = p < 0.62 ? 0.98 : Math.max(0, (1 - (p - 0.62) / 0.38) * 0.98);
       }
 
-      // 5. ผีเสื้อวิญญาณ 10 ตัวโบยบินออกจากเรือนยอด
+      // 5. ผีเสื้อวิญญาณ 12 ตัวโบยบินออกจากใจกลางมหาบุปผา
       for (const b of spiritButterflies) {
         const lt = mt - b.delay;
         if (lt < 0 || lt > b.life) {
@@ -1547,13 +1701,13 @@ export const PIXI_NADIA_HANDLERS = {
           continue;
         }
         const p = lt / b.life;
-        const sec = lt / 1000;
-        const a = b.ang0 + sec * b.speed;
-        const r = b.r0 + easeOutCubic(p) * (areaR * 0.56);
-        const bob = Math.sin(sec * 5 + b.phase) * 9;
+        const bSec = lt / 1000;
+        const a = b.ang0 + bSec * b.speed;
+        const r = b.r0 + easeOutCubic(p) * (areaR * 0.62);
+        const bob = Math.sin(bSec * 5 + b.phase) * 10;
         b.node.position.set(
           fxCenter.x + Math.cos(a) * r,
-          fxCenter.y + Math.sin(a) * r * 0.82 - p * b.climb + bob
+          fxCenter.y + Math.sin(a) * r * 0.84 - p * b.climb + bob
         );
         b.node.rotation = a + Math.PI / 2;
         const flap = (0.34 + Math.abs(Math.sin(lt * 0.022 + b.phase)) * 0.76) * b.scaleBase;
@@ -1562,52 +1716,52 @@ export const PIXI_NADIA_HANDLERS = {
       }
     });
 
-    // องก์ 3 (1180ms ไคลแมกซ์): เสาแสงคู่ + ช็อกเวฟ 4 ชั้น + พายุกลีบดอกไม้และหิ่งห้อยวิญญาณ
-    fx.addPillar(fxCenter.x, fxCenter.y + 24, AMETHYST, 114, 355, climaxAt, 1450);
-    fx.addPillar(fxCenter.x, fxCenter.y + 24, GOLD, 54, 355, climaxAt + 60, 1280);
-    fx.addGlowBurst(fxCenter.x, fxCenter.y, PEARL, 60, areaR * 2.75, climaxAt, 1120, 0.96);
-    fx.addGlowBurst(fxCenter.x, fxCenter.y, MAGENTA, 54, areaR * 2.6, climaxAt + 60, 1180, 0.92);
+    // องก์ 3 (1180ms ไคลแมกซ์): เสาแสงจากใจกลางดอก + ช็อกเวฟ 4 สี + พายุกลีบดอกไม้, หิ่งห้อยเกสร และดาวประกาย
+    fx.addPillar(fxCenter.x, fxCenter.y + 20, MAGENTA, 108, 340, climaxAt, 1380);
+    fx.addPillar(fxCenter.x, fxCenter.y + 20, GOLD, 54, 340, climaxAt + 55, 1220);
+    fx.addGlowBurst(fxCenter.x, fxCenter.y, PEARL, 60, areaR * 2.8, climaxAt, 1080, 0.98);
+    fx.addGlowBurst(fxCenter.x, fxCenter.y, SAKURA, 52, areaR * 2.6, climaxAt + 60, 1180, 0.9);
 
-    fx.addShockwave(fxCenter.x, fxCenter.y, AMETHYST, 24, areaR * 1.22, climaxAt, 1220, 0.98);
-    fx.addShockwave(fxCenter.x, fxCenter.y, GOLD, 18, areaR * 1.32, climaxAt + 120, 1180, 0.94);
-    fx.addShockwave(fxCenter.x, fxCenter.y, SAKURA, 14, areaR * 1.4, climaxAt + 240, 1140, 0.9);
-    fx.addShockwave(fxCenter.x, fxCenter.y, EMERALD, 12, areaR * 1.48, climaxAt + 360, 1100, 0.84);
+    fx.addShockwave(fxCenter.x, fxCenter.y, AMETHYST, 24, areaR * 1.24, climaxAt, 1240, 0.98);
+    fx.addShockwave(fxCenter.x, fxCenter.y, GOLD, 18, areaR * 1.34, climaxAt + 115, 1180, 0.95);
+    fx.addShockwave(fxCenter.x, fxCenter.y, SAKURA, 14, areaR * 1.42, climaxAt + 230, 1140, 0.92);
+    fx.addShockwave(fxCenter.x, fxCenter.y, EMERALD, 12, areaR * 1.5, climaxAt + 345, 1100, 0.86);
 
-    fx.spawnParticles(fxCenter.x, fxCenter.y, 64, TREE_PALETTE, {
+    fx.spawnParticles(fxCenter.x, fxCenter.y, 76, TREE_PALETTE, {
       kind: 'petal',
-      delayBase: climaxAt,
+      delayBase: climaxAt - 20,
       speedMin: 60,
-      speedMax: 270,
-      upDraft: 54,
-      spread: areaR * 0.48,
-      lifeMin: 1000,
-      lifeMax: 1820,
+      speedMax: 285,
+      upDraft: 56,
+      spread: areaR * 0.52,
+      lifeMin: 1050,
+      lifeMax: 1880,
       sizeMin: 18,
-      sizeMax: 34,
+      sizeMax: 36,
     });
-    fx.spawnParticles(fxCenter.x, fxCenter.y, 44, [GOLD, MAGENTA, AMETHYST, EMERALD, PEARL], {
+    fx.spawnParticles(fxCenter.x, fxCenter.y, 48, [GOLD, MAGENTA, SAKURA, EMERALD, PEARL], {
       kind: 'glow',
       delayBase: climaxAt - 120,
       speedMin: 16,
-      speedMax: 78,
-      upDraft: 96,
-      spread: areaR * 0.82,
-      lifeMin: 1100,
-      lifeMax: 1880,
+      speedMax: 84,
+      upDraft: 102,
+      spread: areaR * 0.84,
+      lifeMin: 1120,
+      lifeMax: 1920,
       sizeMin: 14,
-      sizeMax: 26,
+      sizeMax: 28,
     });
-    fx.spawnParticles(fxCenter.x, fxCenter.y, 38, TREE_PALETTE, {
+    fx.spawnParticles(fxCenter.x, fxCenter.y, 42, TREE_PALETTE, {
       kind: 'star',
-      delayBase: climaxAt + 20,
-      speedMin: 34,
-      speedMax: 165,
-      upDraft: 104,
-      spread: areaR * 0.78,
+      delayBase: climaxAt + 15,
+      speedMin: 36,
+      speedMax: 175,
+      upDraft: 108,
+      spread: areaR * 0.8,
       lifeMin: 1000,
-      lifeMax: 1780,
+      lifeMax: 1820,
       sizeMin: 14,
-      sizeMax: 30,
+      sizeMax: 32,
     });
   },
 };
