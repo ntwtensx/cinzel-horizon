@@ -14,10 +14,15 @@ import Konva from 'konva';
 import {
   BOARD_CONFIG,
   getGridDistanceFt,
+  getTokenCenterPx,
+  getTokenDistanceFt,
+  getTokenOccupiedTiles,
+  getTokenSpan,
   gridToCenterPx,
   isInsideBoard,
   isTileOccupied,
   isWithinRadiusFt,
+  pxToTokenGridPos,
   snapToGrid,
 } from '@shared/gameRules.js';
 import {
@@ -80,10 +85,12 @@ function getTouchCenter(t1, t2) {
 }
 
 function getAreaBoxPx(centerCol, centerRow, radiusFt, cols, rows, tileSize, pad = 3) {
-  const minCol = Math.max(0, centerCol - radiusFt);
-  const maxCol = Math.min(cols - 1, centerCol + radiusFt);
-  const minRow = Math.max(0, centerRow - radiusFt);
-  const maxRow = Math.min(rows - 1, centerRow + radiusFt);
+  const c = Math.round(centerCol);
+  const r = Math.round(centerRow);
+  const minCol = Math.max(0, c - radiusFt);
+  const maxCol = Math.min(cols - 1, c + radiusFt);
+  const minRow = Math.max(0, r - radiusFt);
+  const maxRow = Math.min(rows - 1, r + radiusFt);
 
   return {
     x: minCol * tileSize + pad,
@@ -91,6 +98,18 @@ function getAreaBoxPx(centerCol, centerRow, radiusFt, cols, rows, tileSize, pad 
     width: (maxCol - minCol + 1) * tileSize - pad * 2,
     height: (maxRow - minRow + 1) * tileSize - pad * 2,
   };
+}
+
+function checkFootprintBlocked(map, col, row, span = 1) {
+  const baseC = Math.round(col);
+  const baseR = Math.round(row);
+  for (let dc = 0; dc < span; dc++) {
+    for (let dr = 0; dr < span; dr++) {
+      const reason = getMovementBlockReason(map, baseC + dc, baseR + dr);
+      if (reason) return reason;
+    }
+  }
+  return '';
 }
 
 function PingRipple({ ping }) {
@@ -247,6 +266,9 @@ export default function BattleCanvas({
 
   const isGM = session?.mode === 'gm';
   const isPrepMode = Boolean(isGM && map?.sceneId && activeSceneId && map.sceneId !== activeSceneId);
+  // นอกฉากต่อสู้หรือในโหมดแอบจัดฉาก วางโทเคนได้อิสระตามตำแหน่งจริงบนภาพ (เก้าอี้/บาร์)
+  const freePlacement = combatPhase === 'idle' || isPrepMode;
+
   const myCharacterId = session?.character?.blueprint?.id || '';
   const myNameTh = session?.character?.blueprint?.nameTh || '';
 
@@ -277,7 +299,6 @@ export default function BattleCanvas({
   const lastCenterRef = useRef(null);
   const pointerDownRef = useRef(null);
 
-  // เก็บเส้นลากพู่กันชั่วคราว (ปล่อยมือแล้วค่อยส่ง Batch ทีเดียว)
   const isPaintingRef = useRef(false);
   const brushStrokeMapRef = useRef(new Map());
 
@@ -300,7 +321,6 @@ export default function BattleCanvas({
     [tokens, vfxOverrides]
   );
 
-  // คำนวณแนวสายตาและความมืด (รันเฉพาะเมื่ออยู่ในโหมด Dynamic Vision และมีข้อมูลเปลี่ยนแปลงเท่านั้น)
   const visionResult = useMemo(() => {
     if (visionMode !== 'dynamic' || !map) return null;
 
@@ -323,21 +343,25 @@ export default function BattleCanvas({
     return computeSceneVisibility(map, displayTokens, viewers);
   }, [visionMode, map, displayTokens, isGM, myCharacterId, myNameTh]);
 
-  // ซ่อนมอนสเตอร์และ NPC ที่อยู่นอกแนวสายตา/ในความมืด/ในหมอกบังตาสำหรับฝั่งผู้เล่น
+  // ซ่อนมอนสเตอร์และ NPC นอกสายตา/ในหมอก (บอส 2×2 จะโผล่ทันทีถ้าเห็นแม้เพียง 1 ใน 4 ช่อง)
   const visibleDisplayTokens = useMemo(() => {
     if (isGM) return displayTokens;
 
     if (visionMode === 'dynamic' && visionResult) {
       return displayTokens.filter((tok) => {
         if (tok.role === 'hero') return true;
-        return visionResult.visibleKeys.has(tileKey(tok.col, tok.row));
+        return getTokenOccupiedTiles(tok).some((cell) =>
+          visionResult.visibleKeys.has(tileKey(cell.col, cell.row))
+        );
       });
     }
 
     if (fogEnabled && fogTiles.length > 0) {
       return displayTokens.filter((tok) => {
         if (tok.role === 'hero') return true;
-        return !isTileFogged(fogEnabled, fogTiles, tok.col, tok.row);
+        return getTokenOccupiedTiles(tok).some(
+          (cell) => !isTileFogged(fogEnabled, fogTiles, cell.col, cell.row)
+        );
       });
     }
 
@@ -349,7 +373,6 @@ export default function BattleCanvas({
     [zones, vfxOverrides]
   );
 
-  // ส่งชุดพิกัดพู่กันที่ลากวาดไว้ทั้งหมดไปให้ Server ในรอบเดียว (โหมด wall_remove ลบประตูที่ลากผ่านด้วย)
   const flushBrushStroke = useCallback(() => {
     if (!isPaintingRef.current) return;
     isPaintingRef.current = false;
@@ -425,7 +448,6 @@ export default function BattleCanvas({
     };
   }, []);
 
-  // จัดกึ่งกลางกล้องเมื่อเข้าห้องครั้งแรก และทุกครั้งที่สลับไปยังฉากใหม่
   useEffect(() => {
     const stage = stageRef.current;
     const curSceneKey = map?.sceneId || 'initial';
@@ -441,7 +463,6 @@ export default function BattleCanvas({
     });
   }, [stageRef, map?.sceneId, boardW, boardH]);
 
-  // Impact Juice: หรี่ฉาก + สั่นหน้าจอพร้อมกันทั้ง 4 เลเยอร์
   useEffect(() => {
     const latest = vfxList[vfxList.length - 1];
     if (!latest || latest.id === lastProcessedVfxIdRef.current) return;
@@ -589,13 +610,13 @@ export default function BattleCanvas({
 
     const validTiles = [];
     if (shape === 'tile' && rangeFt > 0) {
-      const minC = Math.max(0, caster.col - rangeFt);
-      const maxC = Math.min(cols - 1, caster.col + rangeFt);
-      const minR = Math.max(0, caster.row - rangeFt);
-      const maxR = Math.min(rows - 1, caster.row + rangeFt);
+      const minC = Math.max(0, Math.round(caster.col) - rangeFt);
+      const maxC = Math.min(cols - 1, Math.round(caster.col) + rangeFt);
+      const minR = Math.max(0, Math.round(caster.row) - rangeFt);
+      const maxR = Math.min(rows - 1, Math.round(caster.row) + rangeFt);
       for (let c = minC; c <= maxC; c++) {
         for (let r = minR; r <= maxR; r++) {
-          if (c === caster.col && r === caster.row) continue;
+          if (c === Math.round(caster.col) && r === Math.round(caster.row)) continue;
           if (getMovementBlockReason(map, c, r)) continue;
           if (!isTileOccupied(tokens, c, r, caster.id)) {
             validTiles.push({ col: c, row: r });
@@ -607,15 +628,21 @@ export default function BattleCanvas({
     let aoeCenter = null;
     let aoeInRange = true;
     if (shape === 'self_aura') {
-      aoeCenter = { col: caster.col, row: caster.row };
+      aoeCenter = { col: Math.round(caster.col), row: Math.round(caster.row) };
     } else if (shape === 'circle') {
       if (hoverTile && isInsideBoard(hoverTile.col, hoverTile.row, cols, rows)) {
         aoeCenter = hoverTile;
       } else if (selectedToken && (selectedToken.hp ?? 0) > 0) {
-        aoeCenter = { col: selectedToken.col, row: selectedToken.row };
+        aoeCenter = { col: Math.round(selectedToken.col), row: Math.round(selectedToken.row) };
       }
       if (aoeCenter && rangeFt > 0) {
-        aoeInRange = getGridDistanceFt(caster.col, caster.row, aoeCenter.col, aoeCenter.row) <= rangeFt;
+        aoeInRange =
+          getGridDistanceFt(
+            Math.round(caster.col),
+            Math.round(caster.row),
+            aoeCenter.col,
+            aoeCenter.row
+          ) <= rangeFt;
       }
     }
 
@@ -624,14 +651,20 @@ export default function BattleCanvas({
 
     if (shape === 'self_aura' && aoeCenter) {
       highlightedTokens = livingTokens.filter((t) => {
-        if (!isWithinRadiusFt(aoeCenter.col, aoeCenter.row, t.col, t.row, radiusFt)) return false;
+        const hitAny = getTokenOccupiedTiles(t).some((cell) =>
+          isWithinRadiusFt(aoeCenter.col, aoeCenter.row, cell.col, cell.row, radiusFt)
+        );
+        if (!hitAny) return false;
         if (spec.affects === 'allies') return t.role === caster.role;
         if (spec.affects === 'enemies') return t.role !== caster.role && t.role !== 'npc';
         return t.role !== 'npc';
       });
     } else if (shape === 'circle' && aoeCenter && aoeInRange) {
       highlightedTokens = livingTokens.filter((t) => {
-        if (!isWithinRadiusFt(aoeCenter.col, aoeCenter.row, t.col, t.row, radiusFt)) return false;
+        const hitAny = getTokenOccupiedTiles(t).some((cell) =>
+          isWithinRadiusFt(aoeCenter.col, aoeCenter.row, cell.col, cell.row, radiusFt)
+        );
+        if (!hitAny) return false;
         if (spec.affects === 'enemies') return t.role !== caster.role && t.role !== 'npc';
         if (spec.affects === 'allies') return t.role === caster.role;
         return t.role !== 'npc';
@@ -640,13 +673,17 @@ export default function BattleCanvas({
       highlightedTokens = livingTokens.filter((t) => {
         if (spec.affects === 'enemies' && (t.role === caster.role || t.role === 'npc')) return false;
         if (spec.affects === 'allies' && t.role !== caster.role) return false;
-        if (rangeFt > 0 && getGridDistanceFt(caster.col, caster.row, t.col, t.row) > rangeFt) return false;
+        if (rangeFt > 0 && getTokenDistanceFt(caster, t) > rangeFt) return false;
         return true;
       });
 
       if (shape === 'chain') {
         const hoveredEnemy = hoverTile
-          ? highlightedTokens.find((t) => t.col === hoverTile.col && t.row === hoverTile.row)
+          ? highlightedTokens.find((t) =>
+              getTokenOccupiedTiles(t).some(
+                (cell) => cell.col === hoverTile.col && cell.row === hoverTile.row
+              )
+            )
           : null;
         chainOrigin =
           hoveredEnemy ||
@@ -755,7 +792,7 @@ export default function BattleCanvas({
     }
 
     if (shape === 'circle') {
-      const dist = getGridDistanceFt(caster.col, caster.row, clicked.col, clicked.row);
+      const dist = getTokenDistanceFt(caster, clicked);
       if (rangeFt > 0 && dist > rangeFt) {
         useRoomStore.getState().setError(`ไกลเกินระยะวาง AoE! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
         return;
@@ -765,7 +802,7 @@ export default function BattleCanvas({
         casterTokenId: caster.id,
         abilityId: ab.id,
         targetTokenId: clicked.id,
-        targetTile: { col: clicked.col, row: clicked.row },
+        targetTile: { col: Math.round(clicked.col), row: Math.round(clicked.row) },
         rollMode: targetingAbility.rollMode,
       });
       clearTargeting();
@@ -792,7 +829,7 @@ export default function BattleCanvas({
       useRoomStore.getState().setError('ท่านี้ใช้โจมตีศัตรูเท่านั้น กรุณาแตะเลือกศัตรู');
       return;
     }
-    const dist = getGridDistanceFt(caster.col, caster.row, clicked.col, clicked.row);
+    const dist = getTokenDistanceFt(caster, clicked);
     if (rangeFt > 0 && clicked.id !== caster.id && dist > rangeFt) {
       useRoomStore.getState().setError(`เป้าหมายไกลเกินระยะ! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
       return;
@@ -821,7 +858,6 @@ export default function BattleCanvas({
       if (moved > 8) return;
     }
 
-    // โหมดปักจุดทางเข้า (Spawn Point), ประตูเปิด-ปิดได้ (Door) หรือหมุดประตูวาร์ป (Portal) ของ GM
     if (isPlacementTool && room?.code) {
       const tile = getPointerTile();
       if (!tile) return;
@@ -887,7 +923,12 @@ export default function BattleCanvas({
     const spec = ab.targeting || { shape: 'single', affects: 'enemies' };
     const shape = spec.shape || 'single';
     const rangeFt = spec.rangeFt ?? 0;
-    const dist = getGridDistanceFt(caster.col, caster.row, tile.col, tile.row);
+    const dist = getGridDistanceFt(
+      Math.round(caster.col),
+      Math.round(caster.row),
+      tile.col,
+      tile.row
+    );
 
     if (shape === 'tile') {
       if (dist === 0) {
@@ -1108,10 +1149,22 @@ export default function BattleCanvas({
   };
 
   const handleDragStep = (token, pos, shouldEmit) => {
-    const snapped = snapToGrid(pos.x, pos.y, tileSize);
-    const targetCol = Math.max(0, Math.min(cols - 1, snapped.col));
-    const targetRow = Math.max(0, Math.min(rows - 1, snapped.row));
-    const distFt = getGridDistanceFt(token.col, token.row, targetCol, targetRow);
+    const span = getTokenSpan(token);
+    const mapped = pxToTokenGridPos(
+      pos.x,
+      pos.y,
+      span,
+      cols,
+      rows,
+      tileSize,
+      !freePlacement
+    );
+    const distFt = getGridDistanceFt(
+      Math.round(token.col),
+      Math.round(token.row),
+      Math.round(mapped.col),
+      Math.round(mapped.row)
+    );
 
     const bypass = Boolean(isGM && (gmBypass || isPrepMode));
     const usePoolForRuler =
@@ -1120,13 +1173,17 @@ export default function BattleCanvas({
       ? getRemainingMoveFt(token)
       : token.speedFt || BOARD_CONFIG.DEFAULT_SPEED_FT;
 
-    const blockReason = !bypass && distFt > 0 ? getMovementBlockReason(map, targetCol, targetRow) : '';
+    const movedEnough = Math.hypot(mapped.col - token.col, mapped.row - token.row) > 0.05;
+    const blockReason =
+      !bypass && movedEnough ? checkFootprintBlocked(map, mapped.col, mapped.row, span) : '';
 
     setRuler({
-      from: gridToCenterPx(token.col, token.row, tileSize),
+      from: getTokenCenterPx(token, tileSize),
       to: pos,
-      targetCol,
-      targetRow,
+      targetCol: Math.round(mapped.col),
+      targetRow: Math.round(mapped.row),
+      span,
+      freeMode: freePlacement,
       distFt,
       maxFt,
       blocked: Boolean(blockReason),
@@ -1151,11 +1208,18 @@ export default function BattleCanvas({
   const handleDragFinish = (token, col, row) => {
     setRuler(null);
 
+    const span = getTokenSpan(token);
     const bypass = Boolean(isGM && (gmBypass || isPrepMode));
-    const distFt = getGridDistanceFt(token.col, token.row, col, row);
+    const movedEnough = Math.hypot(col - token.col, row - token.row) > 0.01;
+    const distFt = getGridDistanceFt(
+      Math.round(token.col),
+      Math.round(token.row),
+      Math.round(col),
+      Math.round(row)
+    );
 
-    if (!bypass && distFt > 0) {
-      const blockMsg = getMovementBlockReason(map, col, row);
+    if (!bypass && movedEnough) {
+      const blockMsg = checkFootprintBlocked(map, col, row, span);
       if (blockMsg) {
         useRoomStore.getState().setError(blockMsg);
         commitTokenMove(token.id, token.col, token.row);
@@ -1193,7 +1257,7 @@ export default function BattleCanvas({
     return true;
   };
 
-  const overSpeed = ruler && (ruler.distFt > ruler.maxFt || ruler.blocked);
+  const overSpeed = ruler && ((!ruler.freeMode && ruler.distFt > ruler.maxFt) || ruler.blocked);
   const rulerColor = overSpeed ? '#FB7185' : '#F2C679';
 
   return (
@@ -1385,13 +1449,14 @@ export default function BattleCanvas({
               })()}
 
             {targetingVisual.highlightedTokens.map((t) => {
-              const p = gridToCenterPx(t.col, t.row, tileSize);
+              const p = getTokenCenterPx(t, tileSize);
+              const span = getTokenSpan(t);
               return (
                 <Circle
                   key={`hl-${t.id}`}
                   x={p.x}
                   y={p.y}
-                  radius={tileSize * 0.49}
+                  radius={span === 2 ? tileSize * 0.96 : tileSize * 0.49}
                   stroke={targetingVisual.accent}
                   strokeWidth={2.5}
                   dash={[6, 4]}
@@ -1402,16 +1467,17 @@ export default function BattleCanvas({
           </Group>
         )}
 
-        {ruler && (
+        {/* ไฮไลต์ช่องลงจอดเฉพาะตอนต่อสู้ (Snap Grid) หรือเมื่อทับกำแพง/ประตูปิด */}
+        {ruler && (!ruler.freeMode || ruler.blocked) && (
           <Rect
             x={ruler.targetCol * tileSize + 2}
             y={ruler.targetRow * tileSize + 2}
-            width={tileSize - 4}
-            height={tileSize - 4}
+            width={tileSize * (ruler.span || 1) - 4}
+            height={tileSize * (ruler.span || 1) - 4}
             cornerRadius={8}
-            fill={overSpeed ? 'rgba(251, 113, 133, 0.16)' : 'rgba(242, 198, 121, 0.15)'}
+            fill={overSpeed ? 'rgba(251, 113, 133, 0.18)' : 'rgba(242, 198, 121, 0.15)'}
             stroke={rulerColor}
-            strokeWidth={1.5}
+            strokeWidth={1.6}
             perfectDrawEnabled={false}
           />
         )}
@@ -1461,6 +1527,8 @@ export default function BattleCanvas({
             isSelected={selectedTokenId === token.id}
             isActiveTurn={activeTurnTokenId === token.id}
             canDrag={canDragToken(token)}
+            isGM={isGM}
+            freePlacement={freePlacement}
             cols={cols}
             rows={rows}
             onSelect={handleTokenSelect}
@@ -1522,7 +1590,7 @@ export default function BattleCanvas({
           perfectDrawEnabled={false}
         />
 
-        {ruler && ruler.distFt > 0 && (
+        {ruler && (ruler.blocked || (!ruler.freeMode && ruler.distFt > 0)) && (
           <Group>
             <Line
               points={[ruler.from.x, ruler.from.y, ruler.to.x, ruler.to.y]}
@@ -1584,14 +1652,14 @@ export default function BattleCanvas({
               return null;
             }
           }
-          const pos = vfx.origin
-            ? gridToCenterPx(vfx.origin.col, vfx.origin.row, tileSize)
-            : gridToCenterPx(caster.col, caster.row, tileSize);
+          const pos = caster
+            ? getTokenCenterPx(caster, tileSize)
+            : gridToCenterPx(vfx.origin.col, vfx.origin.row, tileSize);
           return (
             <OverheadDiceVfx
               key={`dice-${vfx.id}`}
               x={pos.x}
-              y={pos.y - 72}
+              y={pos.y - (caster && getTokenSpan(caster) === 2 ? 104 : 72)}
               roll={vfx.casterRoll}
               color={vfx.casterRoll?.statColor || vfx.color}
               outcome={tl.outcome}
@@ -1609,7 +1677,7 @@ export default function BattleCanvas({
             if (!targetToken) return null;
             const stackIdx = stackByToken[t.tokenId] || 0;
             stackByToken[t.tokenId] = stackIdx + 1;
-            const pos = gridToCenterPx(targetToken.col, targetToken.row, tileSize);
+            const pos = getTokenCenterPx(targetToken, tileSize);
             return (
               <VfxFloatText
                 key={`hit-${vfx.id}-${t.tokenId}-${idx}`}

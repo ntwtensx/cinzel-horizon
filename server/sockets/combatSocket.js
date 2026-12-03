@@ -7,7 +7,12 @@ import {
   resolveRollOption,
 } from '../../shared/statTheme.js';
 import { getSceneSocketRoom } from '../../shared/mapPresets.js';
-import { BOARD_CONFIG, getGridDistanceFt } from '../../shared/gameRules.js';
+import {
+  BOARD_CONFIG,
+  getTokenDistanceFt,
+  getTokenSpan,
+} from '../../shared/gameRules.js';
+import { findNearestFreeFootprint } from '../../shared/visionEngine.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '../../shared/characters/index.js';
 import { SKILLS_18, computeCharacterStats } from '../../shared/skillsAndStats.js';
 import { CombatSession } from '../models/CombatSession.js';
@@ -105,7 +110,7 @@ function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, t
       const shape = ab.targeting?.shape || 'single';
       const rangeFt = ab.targeting?.rangeFt ?? 0;
       if (shape === 'single' && rangeFt > 0) {
-        const dist = getGridDistanceFt(token.col, token.row, actorToken.col, actorToken.row);
+        const dist = getTokenDistanceFt(token, actorToken);
         if (dist > rangeFt) continue;
       }
 
@@ -490,7 +495,7 @@ export function registerCombatSocket(io, socket) {
               name: token.name,
               icon: token.icon || bp?.icon || '⚔️',
               color: token.color || bp?.color || '#F2C679',
-              avatar: bp?.avatar || '',
+              avatar: token.avatarUrl || bp?.avatar || '',
               palette: bp?.palette || [token.color || '#F2C679', '#FFF3D1', '#3B3F58'],
               modifiers: profile.modifiers,
               skillBonuses: profile.skillBonuses,
@@ -636,7 +641,7 @@ export function registerCombatSocket(io, socket) {
     io.to(code).emit(DICE_PROMPT_EVENTS.STATE, null);
   });
 
-  // 2. GM กด "เริ่มศึก" (บนฉากหลัก)
+  // 2. GM กด "เริ่มศึก" (บนฉากหลัก + Auto-Snap โทเคนที่วางอิสระกลับเข้ากลางช่องกริดอัตโนมัติ)
   socket.on(SOCKET_EVENTS.COMBAT_START, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code) return;
@@ -650,7 +655,25 @@ export function registerCombatSocket(io, socket) {
       const map = await getActiveSceneDoc(code);
       if (!map) return;
 
+      const cols = Number(map.cols || BOARD_CONFIG.DEFAULT_COLS);
+      const rows = Number(map.rows || BOARD_CONFIG.DEFAULT_ROWS);
+      const occupied = new Set();
+
+      // Auto-Snap โทเคนทั้งหมดจากการวางอิสระกลับเข้าช่องตารางที่ใกล้ที่สุดโดยไม่ซ้อนกัน
       for (const token of map.tokens) {
+        const span = getTokenSpan(token);
+        const prefCol = Math.round(Number(token.col) || 0);
+        const prefRow = Math.round(Number(token.row) || 0);
+
+        if ((token.hp ?? 0) > 0) {
+          const snapped = findNearestFreeFootprint(map, occupied, prefCol, prefRow, span);
+          token.col = snapped.col;
+          token.row = snapped.row;
+        } else {
+          token.col = Math.max(0, Math.min(cols - span, prefCol));
+          token.row = Math.max(0, Math.min(rows - span, prefRow));
+        }
+
         const bp = resolveBlueprintForToken(token);
         if (!bp) continue;
         const nextUses = { ...(token.usesRemaining || {}) };
@@ -687,7 +710,7 @@ export function registerCombatSocket(io, socket) {
         createLogEntry({
           type: 'turn',
           title: '🎲 เปิดเฟสทอยเต๋า Initiative!',
-          detail: 'ผู้เล่นทุกคนกดทอยเต๋าเพื่อชิงลำดับเทิร์นการต่อสู้',
+          detail: 'จัดตำแหน่งทุกตัวละครเข้าช่องตารางเรียบร้อยแล้ว — ผู้เล่นทุกคนกดทอยเต๋าเพื่อชิงลำดับเทิร์น',
         })
       );
 
@@ -792,7 +815,7 @@ export function registerCombatSocket(io, socket) {
         createLogEntry({
           type: 'system',
           title: '🕊️ จบฉากการต่อสู้แล้ว',
-          detail: 'กลับสู่โหมดสำรวจอิสระและล้างพื้นอาณาเขตบนกระดานแล้ว',
+          detail: 'กลับสู่โหมดสำรวจอิสระ (วางโทเคนได้อิสระตามฉาก) และล้างพื้นอาณาเขตแล้ว',
         })
       );
       combat.markModified('order');
@@ -1174,7 +1197,7 @@ export function registerCombatSocket(io, socket) {
     }
   );
 
-  // 9. เครื่องมือ GM ปรับค่าบน Token (รองรับทั้งฉากหลักและฉากที่ GM กำลังแอบจัดเตรียม)
+  // 9. เครื่องมือ GM ปรับค่าบน Token
   socket.on(
     SOCKET_EVENTS.COMBAT_GM_ADJUST,
     async ({ roomCode, tokenId, hpDelta = 0, energyDelta = 0, burstDelta = 0, addStatusId = '', clearStatuses = false }) => {

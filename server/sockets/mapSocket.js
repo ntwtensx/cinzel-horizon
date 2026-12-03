@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
-import { BOARD_CONFIG, getGridDistanceFt } from '../../shared/gameRules.js';
+import {
+  BOARD_CONFIG,
+  getGridDistanceFt,
+  getTokenOccupiedTiles,
+  getTokenSpan,
+} from '../../shared/gameRules.js';
 import {
   MAP_LIMITS,
   MAP_PRESET_MAP,
@@ -12,8 +17,10 @@ import {
   parseTileKey,
   tileKey,
 } from '../../shared/mapPresets.js';
+import { TOKEN_FORGE_LIMITS } from '../../shared/tokenForge.js';
 import {
   computeMergedExploredTiles,
+  findNearestFreeFootprint,
   getMovementBlockReason,
 } from '../../shared/visionEngine.js';
 import { MapScene } from '../models/MapScene.js';
@@ -21,11 +28,11 @@ import { CombatSession } from '../models/CombatSession.js';
 import { rollD20 } from '../engines/diceEngine.js';
 import { appendLogs, createLogEntry } from '../engines/combatEngine.js';
 import {
-  findFreeSpawnTile,
   getActiveSceneDoc,
   getSceneSummaries,
   getTargetSceneForSocket,
 } from '../utils/sceneHelper.js';
+import { validateAvatarUrl } from './tokenForgeSocket.js';
 
 const movingTokenLocks = new Set();
 const VALID_AMBIENT = new Set(['bright', 'dim', 'dark']);
@@ -78,7 +85,6 @@ function pruneOutOfBoundsKeys(tileKeys = [], cols, rows) {
   return Array.from(next);
 }
 
-// แพตช์น้ำหนักเบาเฉพาะข้อมูล Vision/กำแพง/ประตู/หมอก (ไม่ส่ง backgroundUrl WebP ซ้ำให้เปลืองแบนด์วิดท์)
 function buildVisionPatch(map) {
   return {
     sceneId: map.sceneId,
@@ -104,7 +110,6 @@ async function emitSceneListUpdate(io, code) {
   });
 }
 
-// อัปเดตพื้นที่ที่สำรวจแล้วเมื่ออยู่ในโหมด Dynamic Vision
 function syncExploredInMemory(map) {
   if (map.visionMode !== 'dynamic') return false;
   const { exploredTiles, changed } = computeMergedExploredTiles(map, map.tokens || []);
@@ -133,7 +138,7 @@ export function registerMapSocket(io, socket) {
     });
   });
 
-  // 2. เมื่อปล่อยเมาส์วาง Token: กันเดินทับกำแพง, สิ่งกีดขวางเตี้ย และประตูปิด + อัปเดต exploredTiles
+  // 2. เมื่อปล่อยเมาส์วาง Token: นอกการต่อสู้วางอิสระ (ทศนิยม 2 ตำแหน่ง) / ช่วงต่อสู้ล็อกเข้ากลางช่องกริด
   socket.on(
     SOCKET_EVENTS.TOKEN_MOVE_COMMIT,
     async ({ roomCode, tokenId, col, row, gmBypass = false }) => {
@@ -172,6 +177,7 @@ export function registerMapSocket(io, socket) {
         const sceneChannel = getSceneSocketRoom(code, map.sceneId);
         const maxCols = Number(map.cols || BOARD_CONFIG.DEFAULT_COLS);
         const maxRows = Number(map.rows || BOARD_CONFIG.DEFAULT_ROWS);
+        const span = getTokenSpan(existing);
 
         const snapBack = (message) => {
           if (message) socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message });
@@ -186,23 +192,47 @@ export function registerMapSocket(io, socket) {
           return snapBack('คุณสามารถขยับได้เฉพาะตัวละครของตัวเองเท่านั้น');
         }
 
-        const safeCol = Math.max(0, Math.min(maxCols - 1, Math.round(Number(col) || 0)));
-        const safeRow = Math.max(0, Math.min(maxRows - 1, Math.round(Number(row) || 0)));
-        const distFt = getGridDistanceFt(existing.col, existing.row, safeCol, safeRow);
         const isPrepMode = Boolean(socket.data.isGM && !map.isActive);
+        const inCombatPhase =
+          Boolean(map.isActive) &&
+          (combat?.phase === 'active' || combat?.phase === 'rolling');
+        const allowFreePlacement = !inCombatPhase || isPrepMode;
 
-        // เช็กกำแพงทึบ + สิ่งกีดขวางเตี้ย + ประตูที่ปิดอยู่
-        if (!bypass && !isPrepMode && distFt > 0) {
-          const blockMsg = getMovementBlockReason(map, safeCol, safeRow);
-          if (blockMsg) {
-            return snapBack(blockMsg);
+        const rawCol = Number(col);
+        const rawRow = Number(row);
+        const clampedMaxCol = Math.max(0, maxCols - span);
+        const clampedMaxRow = Math.max(0, maxRows - span);
+
+        const safeCol = allowFreePlacement
+          ? Math.max(0, Math.min(clampedMaxCol, Math.round((Number.isFinite(rawCol) ? rawCol : 0) * 100) / 100))
+          : Math.max(0, Math.min(clampedMaxCol, Math.round(Number.isFinite(rawCol) ? rawCol : 0)));
+        const safeRow = allowFreePlacement
+          ? Math.max(0, Math.min(clampedMaxRow, Math.round((Number.isFinite(rawRow) ? rawRow : 0) * 100) / 100))
+          : Math.max(0, Math.min(clampedMaxRow, Math.round(Number.isFinite(rawRow) ? rawRow : 0)));
+
+        const movedEnough = Math.hypot(safeCol - existing.col, safeRow - existing.row) > 0.01;
+        const distFt = getGridDistanceFt(
+          Math.round(existing.col),
+          Math.round(existing.row),
+          Math.round(safeCol),
+          Math.round(safeRow)
+        );
+
+        // เช็กกำแพงทึบ + สิ่งกีดขวางเตี้ย + ประตูที่ปิดอยู่ (ครอบคลุมพื้นที่บอส 2×2 ด้วย)
+        if (!bypass && !isPrepMode && movedEnough) {
+          const baseC = Math.round(safeCol);
+          const baseR = Math.round(safeRow);
+          for (let dc = 0; dc < span; dc++) {
+            for (let dr = 0; dr < span; dr++) {
+              const blockMsg = getMovementBlockReason(map, baseC + dc, baseR + dr);
+              if (blockMsg) {
+                return snapBack(blockMsg);
+              }
+            }
           }
         }
 
         let updatedCombatState = null;
-        const inCombatPhase =
-          Boolean(map.isActive) &&
-          (combat?.phase === 'active' || combat?.phase === 'rolling');
 
         if (!bypass && !isPrepMode && (!socket.data.isGM || inCombatPhase)) {
           if ((existing.hp ?? 0) <= 0) {
@@ -319,15 +349,28 @@ export function registerMapSocket(io, socket) {
         return;
       }
 
-      const occupied = new Set(
-        (targetScene.tokens || []).map((t) => tileKey(t.col, t.row))
-      );
+      const avatarCheck = validateAvatarUrl(token.avatarUrl);
+      if (!avatarCheck.ok) {
+        socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: avatarCheck.message });
+        return;
+      }
+
+      const size = Number(token.size) === 2 ? 2 : 1;
+      const occupied = new Set();
+      for (const tok of targetScene.tokens || []) {
+        if ((tok.hp ?? 0) <= 0) continue;
+        for (const cell of getTokenOccupiedTiles(tok)) {
+          occupied.add(tileKey(cell.col, cell.row));
+        }
+      }
+
       const isHeroDeploy = token.role === 'hero' && !socket.data.isGM;
-      const slot = findFreeSpawnTile(
+      const slot = findNearestFreeFootprint(
         targetScene,
         occupied,
         isHeroDeploy ? targetScene.spawnPoint?.col : token.col,
-        isHeroDeploy ? targetScene.spawnPoint?.row : token.row
+        isHeroDeploy ? targetScene.spawnPoint?.row : token.row,
+        size
       );
 
       const maxHp = Number(token.maxHp ?? token.hp ?? 20);
@@ -337,10 +380,19 @@ export function registerMapSocket(io, socket) {
       const newToken = {
         id: crypto.randomUUID(),
         characterId: String(token.characterId || ''),
-        name: String(token.name).trim().slice(0, 32),
+        name: String(token.name).trim().slice(0, 36),
+        title: String(token.title || '').trim().slice(0, 48),
         role: ['hero', 'monster', 'npc'].includes(token.role) ? token.role : 'hero',
         icon: token.icon || '✨',
+        avatarUrl: avatarCheck.value,
         color: token.color || '#A78BFA',
+        size,
+        hideName: Boolean(token.hideName),
+        hiddenName: String(token.hiddenName || '???').trim().slice(0, 32) || '???',
+        dialogueScript: String(token.dialogueScript || '').slice(
+          0,
+          TOKEN_FORGE_LIMITS.MAX_DIALOGUE_SCRIPT_LENGTH
+        ),
         col: slot.col,
         row: slot.row,
         hp: Number(token.hp ?? maxHp),
@@ -614,8 +666,9 @@ export function registerMapSocket(io, socket) {
         if (resized) {
           let tokensClamped = false;
           for (const tok of map.tokens || []) {
-            const clampedCol = Math.max(0, Math.min(map.cols - 1, tok.col));
-            const clampedRow = Math.max(0, Math.min(map.rows - 1, tok.row));
+            const span = getTokenSpan(tok);
+            const clampedCol = Math.max(0, Math.min(map.cols - span, tok.col));
+            const clampedRow = Math.max(0, Math.min(map.rows - span, tok.row));
             if (clampedCol !== tok.col || clampedRow !== tok.row) {
               tok.col = clampedCol;
               tok.row = clampedRow;
@@ -669,7 +722,7 @@ export function registerMapSocket(io, socket) {
     }
   );
 
-  // 7. GM วาดหรือลบช่องกำแพงทึบ / สิ่งกีดขวางเตี้ย / หมอกบังตา (ส่งแพตช์เบาไม่พ่วงภาพ WebP)
+  // 7. GM วาดหรือลบช่องกำแพงทึบ / สิ่งกีดขวางเตี้ย / หมอกบังตา
   socket.on(
     MAP_SCENE_EVENTS.TOGGLE_TILES,
     async ({ roomCode, layer = 'wall', action = 'toggle', tiles = [] } = {}) => {
@@ -714,7 +767,6 @@ export function registerMapSocket(io, socket) {
             if (otherSet) otherSet.delete(key);
           } else if (action === 'remove') {
             set.delete(key);
-            // ถ้าลบสิ่งกีดขวาง ให้ลบได้ทั้งกำแพงและสิ่งกีดขวางเตี้ยในจังหวะเดียว
             if (otherSet && layer === 'wall') otherSet.delete(key);
           } else if (set.has(key)) {
             set.delete(key);
@@ -824,7 +876,7 @@ export function registerMapSocket(io, socket) {
     }
   });
 
-  // 11. GM ปักหรือสลับวางประตูบนช่องตาราง (เปิด-ปิดได้ในคลิกเดียว)
+  // 11. GM ปักหรือสลับวางประตูบนช่องตาราง
   socket.on(VISION_EVENTS.DOOR_UPSERT, async ({ roomCode, col, row, label = '' } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !socket.data.isGM) return;
@@ -841,7 +893,6 @@ export function registerMapSocket(io, socket) {
       const existing = map.doors.find((d) => d.col === safeCol && d.row === safeRow);
 
       if (existing) {
-        // แตะซ้ำช่องประตูเดิม -> สลับเปิด/ปิดทันที
         existing.open = !existing.open;
       } else {
         map.doors.push({
@@ -851,7 +902,6 @@ export function registerMapSocket(io, socket) {
           open: false,
           label: String(label || '').trim().slice(0, 24),
         });
-        // ลบกำแพง/สิ่งกีดขวางเตี้ยที่ซ้อนทับช่องประตูนี้อัตโนมัติ
         map.blockedTiles = (map.blockedTiles || []).filter((k) => k !== key);
         map.lowObstacleTiles = (map.lowObstacleTiles || []).filter((k) => k !== key);
         map.markModified('blockedTiles');
@@ -872,7 +922,7 @@ export function registerMapSocket(io, socket) {
     }
   });
 
-  // 12. GM แตะสลับ เปิด ↔ ปิด ประตู (เปิดแล้วคำนวณแนวสายตา/exploredTiles ใหม่ทันที)
+  // 12. GM แตะสลับ เปิด ↔ ปิด ประตู
   socket.on(VISION_EVENTS.DOOR_TOGGLE, async ({ roomCode, doorId } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !doorId || !socket.data.isGM) return;
@@ -1015,7 +1065,7 @@ export function registerMapSocket(io, socket) {
     }
   );
 
-  // 16. GM รีเซ็ตพื้นที่ที่สำรวจแล้ว (กลับไปมืดทั้งหมด ยกเว้นจุดที่ฮีโร่ยืนมองเห็นอยู่ตอนนี้)
+  // 16. GM รีเซ็ตพื้นที่ที่สำรวจแล้ว
   socket.on(VISION_EVENTS.EXPLORED_RESET, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !socket.data.isGM) return;

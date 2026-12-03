@@ -1,6 +1,7 @@
 import { registerRoomSocket } from './roomSocket.js';
 import { registerMapSocket } from './mapSocket.js';
 import { registerSceneSocket } from './sceneSocket.js';
+import { registerTokenForgeSocket } from './tokenForgeSocket.js';
 import { registerCombatSocket } from './combatSocket.js';
 
 export function setupSockets(io) {
@@ -12,6 +13,7 @@ export function setupSockets(io) {
     registerRoomSocket(io, socket, context);
     registerMapSocket(io, socket);
     registerSceneSocket(io, socket);
+    registerTokenForgeSocket(io, socket);
     registerCombatSocket(io, socket);
   });
 }

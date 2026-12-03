@@ -28,13 +28,19 @@ const tokenSchema = new mongoose.Schema(
     id: { type: String, required: true },
     characterId: { type: String, default: '' },
     name: { type: String, required: true, trim: true },
+    title: { type: String, default: '', trim: true },
     role: {
       type: String,
       enum: ['hero', 'monster', 'npc'],
       default: 'hero',
     },
     icon: { type: String, default: '🛡️' },
+    avatarUrl: { type: String, default: '' },
     color: { type: String, default: '#F2C679' },
+    size: { type: Number, enum: [1, 2], default: 1 },
+    hideName: { type: Boolean, default: false },
+    hiddenName: { type: String, default: '???' },
+    dialogueScript: { type: String, default: '' },
     col: { type: Number, default: 2 },
     row: { type: Number, default: 2 },
     hp: { type: Number, default: 24 },
@@ -48,7 +54,6 @@ const tokenSchema = new mongoose.Schema(
     shield: { type: Number, default: 0 },
     shieldCharges: { type: Number, default: 0 },
     channelShieldActive: { type: Boolean, default: false },
-    // แหล่งกำเนิดแสง (คบเพลิง/ตะเกียง) และการมองเห็นในที่มืด (Darkvision)
     lightRadiusFt: { type: Number, default: 0 },
     lightColor: { type: String, default: '#FB923C' },
     darkvisionFt: { type: Number, default: 0 },
@@ -59,7 +64,6 @@ const tokenSchema = new mongoose.Schema(
   { _id: false }
 );
 
-// พื้นอาณาเขตค้างบนกระดาน (เช่น มหาพฤกษาพิพากษา 3 เทิร์น / พายุอัสนี 2 เทิร์น)
 const groundZoneSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
@@ -82,7 +86,6 @@ const groundZoneSchema = new mongoose.Schema(
   { _id: false }
 );
 
-// หมุดประตูวาร์ปเชื่อมต่อไปยังฉากอื่น (เช่น ประตูกิลด์นักผจญภัย, ปากถ้ำดันเจี้ยน)
 const portalSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
@@ -96,7 +99,6 @@ const portalSchema = new mongoose.Schema(
   { _id: false }
 );
 
-// ประตูเปิด-ปิดได้ภายในฉาก (ปิด = กันเดิน+บังสายตา / เปิด = เดินผ่าน+มองทะลุ)
 const doorSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
@@ -142,7 +144,6 @@ const mapSceneSchema = new mongoose.Schema(
       row: { type: Number, default: 5 },
     },
     portals: { type: [portalSchema], default: [] },
-    // โหมดหมอกมือ (manual) vs โหมดสายตาและแสงอัตโนมัติ (dynamic)
     visionMode: {
       type: String,
       enum: ['manual', 'dynamic'],

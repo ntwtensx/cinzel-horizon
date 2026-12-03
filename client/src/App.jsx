@@ -12,9 +12,20 @@ import {
   DoorOpen,
   Play,
   Eye,
+  EyeOff,
+  Edit3,
+  MessageSquare,
 } from 'lucide-react';
-import { BOARD_CONFIG, getGridDistanceFt } from '@shared/gameRules.js';
+import {
+  BOARD_CONFIG,
+  getTokenDistanceFt,
+  getTokenSpan,
+} from '@shared/gameRules.js';
 import { LIGHT_PRESETS } from '@shared/mapPresets.js';
+import {
+  getDisplayTokenName,
+  parseDialogueScript,
+} from '@shared/tokenForge.js';
 import { computeSceneVisibility } from '@shared/visionEngine.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
 import { useAuthStore } from './store/useAuthStore.js';
@@ -28,6 +39,8 @@ import PixiVfxOverlay from './components/map/PixiVfxOverlay.jsx';
 import MapSettingsModal from './components/map/MapSettingsModal.jsx';
 import SceneManagerDrawer, { GmPrepModeBanner } from './components/map/SceneManagerDrawer.jsx';
 import SceneTransitionOverlay from './components/map/SceneTransitionOverlay.jsx';
+import TokenForgeModal from './components/token/TokenForgeModal.jsx';
+import DialogueOverlay, { GmDialogueComposerModal } from './components/dialogue/DialogueOverlay.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
 import CharacterAvatar from './components/character/CharacterAvatar.jsx';
@@ -91,16 +104,24 @@ function resolveTokenVisual(token) {
     null;
 
   if (bp) {
-    return { avatar: bp.avatar, palette: bp.palette, color: bp.color };
+    return { avatar: token.avatarUrl || bp.avatar, palette: bp.palette, color: bp.color };
   }
   if (token.role === 'monster') {
-    return { avatar: '', palette: ['#881337', '#FB7185', '#4C0519'], color: '#FB7185' };
+    return {
+      avatar: token.avatarUrl || '',
+      palette: ['#881337', token.color || '#FB7185', '#4C0519'],
+      color: token.color || '#FB7185',
+    };
   }
   if (token.role === 'npc') {
-    return { avatar: '', palette: ['#0F766E', '#A7F3D0', '#134E4A'], color: '#6EE7B7' };
+    return {
+      avatar: token.avatarUrl || '',
+      palette: ['#0F766E', token.color || '#A7F3D0', '#134E4A'],
+      color: token.color || '#6EE7B7',
+    };
   }
   return {
-    avatar: '',
+    avatar: token.avatarUrl || '',
     palette: [token.color || '#F2C679', '#FFF3D1', '#3B3F58'],
     color: token.color || '#F2C679',
   };
@@ -110,11 +131,20 @@ export default function App() {
   useSocketSync();
 
   const stageRef = useRef(null);
-  // คุมลิ้นชักแถบบนให้เปิดได้ทีละ 1 อัน ('room' | 'gm' | 'dice' | 'log' | 'settings' | null)
   const [activeTopMenu, setActiveTopMenu] = useState(null);
   const [rollRequestOpen, setRollRequestOpen] = useState(false);
   const [mapSettingsOpen, setMapSettingsOpen] = useState(false);
   const [sceneManagerOpen, setSceneManagerOpen] = useState(false);
+  const [tokenForgeState, setTokenForgeState] = useState({
+    open: false,
+    editingToken: null,
+    initialTab: 'forge',
+  });
+  const [dialogueComposer, setDialogueComposer] = useState({
+    open: false,
+    token: null,
+    isNarrator: false,
+  });
   const [selectedPortalId, setSelectedPortalId] = useState(null);
   const [monsterAttackMode, setMonsterAttackMode] = useState('melee');
 
@@ -133,6 +163,7 @@ export default function App() {
   const map = useMapStore((s) => s.map);
   const scenes = useMapStore((s) => s.scenes);
   const activeSceneId = useMapStore((s) => s.activeSceneId);
+  const presets = useMapStore((s) => s.presets);
   const rawTokens = useMapStore((s) => s.tokens);
   const vfxOverrides = useMapStore((s) => s.vfxOverrides);
   const mapToolMode = useMapStore((s) => s.mapToolMode);
@@ -149,7 +180,6 @@ export default function App() {
     [rawTokens, vfxOverrides]
   );
 
-  // คำนวณสถานะว่าผู้เล่นกำลังยืนอยู่ในความมืดสนิทโดยไม่มีแสงและไม่มี Darkvision หรือไม่
   const isPlayerInDarkness = useMemo(() => {
     if (!session || session.mode === 'gm') return false;
     if (!map || map.visionMode !== 'dynamic' || map.ambientLight !== 'dark') return false;
@@ -235,6 +265,8 @@ export default function App() {
     : null;
   const selectedToken = tokens.find((t) => t.id === selectedTokenId);
   const selectedVisual = resolveTokenVisual(selectedToken);
+  const selectedDisplayName = getDisplayTokenName(selectedToken, isGM);
+  const selectedScriptLines = parseDialogueScript(selectedToken?.dialogueScript);
 
   const selectedPortal =
     isGM && selectedPortalId
@@ -370,6 +402,8 @@ export default function App() {
     setRollRequestOpen(false);
     setMapSettingsOpen(false);
     setSceneManagerOpen(false);
+    setTokenForgeState({ open: false, editingToken: null, initialTab: 'forge' });
+    setDialogueComposer({ open: false, token: null, isNarrator: false });
     setSelectedPortalId(null);
     logout();
     useRoomStore.getState().leaveRoom();
@@ -392,6 +426,9 @@ export default function App() {
       <BurstCutInOverlay />
 
       <SceneTransitionOverlay />
+
+      {/* กล่องบทสนทนา Visual Novel (ทุกคนเห็นพร้อมกัน — เฉพาะ GM กดคุมจังหวะ) */}
+      <DialogueOverlay isGM={isGM} roomCode={room.code} />
 
       {!isGM && (
         <TurnEdgeGlow
@@ -418,6 +455,30 @@ export default function App() {
           onClose={() => setMapSettingsOpen(false)}
           roomCode={room.code}
           map={map}
+        />
+      )}
+
+      {isGM && (
+        <TokenForgeModal
+          isOpen={tokenForgeState.open}
+          onClose={() =>
+            setTokenForgeState({ open: false, editingToken: null, initialTab: 'forge' })
+          }
+          roomCode={room.code}
+          editingToken={tokenForgeState.editingToken}
+          initialTab={tokenForgeState.initialTab}
+        />
+      )}
+
+      {isGM && (
+        <GmDialogueComposerModal
+          isOpen={dialogueComposer.open}
+          onClose={() =>
+            setDialogueComposer({ open: false, token: null, isNarrator: false })
+          }
+          roomCode={room.code}
+          token={dialogueComposer.token}
+          initialNarrator={dialogueComposer.isNarrator}
         />
       )}
 
@@ -506,7 +567,18 @@ export default function App() {
                   onToggleMapBrush={() =>
                     setMapToolMode(mapToolMode === 'none' ? 'wall_add' : 'none')
                   }
+                  onOpenTokenForge={() =>
+                    setTokenForgeState({
+                      open: true,
+                      editingToken: null,
+                      initialTab: presets.length > 0 ? 'presets' : 'forge',
+                    })
+                  }
+                  onOpenNarratorDialogue={() =>
+                    setDialogueComposer({ open: true, token: null, isNarrator: true })
+                  }
                   sceneCount={scenes.length || 1}
+                  presetCount={presets.length || 0}
                   isPrepMode={isPrepMode}
                   isMapBrushActive={mapToolMode !== 'none'}
                   hasActiveRollPrompt={Boolean(rollPrompt)}
@@ -568,7 +640,7 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง: แถบเตือนความมืดสนิท + แถบพู่กัน GM + แจ้งเตือน Reaction + แถบสกิล + การ์ดตัวละคร/โทเคน */}
+        {/* ส่วนล่าง */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
           {!isGM && isPlayerInDarkness && myToken && (
             <div
@@ -654,7 +726,7 @@ export default function App() {
                   ? `👁️ แอบจัดฉาก: ${map?.name} (ไม่กระทบจอผู้เล่น)`
                   : gmBypass
                     ? '🔓 โหมดจัดฉาก Bypass: ข้ามล็อกเทิร์น/ล็อกขา/กำแพง/ระยะโจมตีชั่วคราว'
-                    : `👑 โหมด GM · ฉาก: ${map?.name || 'ลานคบเพลิงแห่งฮอไรซอน'}`}
+                    : `👑 โหมด GM · ฉาก: ${map?.name || 'ลานคบเพลิงแห่งฮอไรซอน'}${combatPhase === 'idle' ? ' · วางโทเคนอิสระ' : ''}`}
               </div>
             )}
 
@@ -766,7 +838,7 @@ export default function App() {
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 8,
-                  maxWidth: 'min(540px, 100%)',
+                  maxWidth: 'min(560px, 100%)',
                   borderColor: `${selectedVisual.color}66`,
                 }}
               >
@@ -775,24 +847,52 @@ export default function App() {
                     <CharacterAvatar
                       src={selectedVisual.avatar}
                       icon={selectedToken.icon}
-                      alt={selectedToken.name}
+                      alt={selectedDisplayName}
                       palette={selectedVisual.palette}
-                      size={38}
+                      size={40}
                       dead={selectedDead}
                     />
                     <div style={{ minWidth: 0 }}>
-                      <div
-                        style={{
-                          fontWeight: 700,
-                          fontSize: '0.88rem',
-                          color: selectedDead ? 'var(--text-muted)' : selectedVisual.color,
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
-                      >
-                        {selectedToken.name}
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            fontWeight: 700,
+                            fontSize: '0.88rem',
+                            color: selectedDead ? 'var(--text-muted)' : selectedVisual.color,
+                            overflow: 'hidden',
+                            textOverflow: 'ellipsis',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {selectedDisplayName}
+                        </span>
+                        {getTokenSpan(selectedToken) === 2 && (
+                          <span
+                            className="badge-pill font-display"
+                            style={{
+                              padding: '0 6px',
+                              fontSize: '0.62rem',
+                              color: '#FDE68A',
+                              borderColor: '#F59E0B',
+                              background: 'rgba(245, 158, 11, 0.2)',
+                            }}
+                          >
+                            2×2
+                          </span>
+                        )}
+                        {isGM && selectedToken.hideName && (
+                          <span style={{ fontSize: '0.66rem', color: '#C084FC' }}>
+                            (ซ่อนเป็น "{selectedToken.hiddenName || '???'}")
+                          </span>
+                        )}
                       </div>
+
+                      {selectedToken.title && (!selectedToken.hideName || isGM) && (
+                        <div style={{ fontSize: '0.7rem', color: '#E2E8F0', opacity: 0.85 }}>
+                          {selectedToken.title}
+                        </div>
+                      )}
+
                       <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
                         HP {selectedToken.hp}/{selectedToken.maxHp}
                         {(selectedToken.shield || 0) > 0 && ` · 🛡️${selectedToken.shield}`}
@@ -805,21 +905,71 @@ export default function App() {
 
                   <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
                     {isGM && (
-                      <button
-                        className="btn-ghost hud-icon-btn"
-                        onClick={() =>
-                          socketActions.deleteToken({
-                            roomCode: room.code,
-                            tokenId: selectedToken.id,
-                          })
-                        }
-                        title="ลบออกจากแมพ (GM)"
-                        style={{ color: 'var(--danger)' }}
-                      >
-                        <Trash2 size={14} />
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          className="btn-ghost hud-icon-btn"
+                          onClick={() =>
+                            setDialogueComposer({
+                              open: true,
+                              token: selectedToken,
+                              isNarrator: false,
+                            })
+                          }
+                          title={
+                            selectedScriptLines.length > 0
+                              ? `เปิดกล่องบทสนทนา (${selectedScriptLines.length} ประโยคที่เตรียมไว้)`
+                              : 'เปิดกล่องบทสนทนาให้ตัวละครนี้พูด'
+                          }
+                          style={{
+                            color: '#6EE7B7',
+                            borderColor:
+                              selectedScriptLines.length > 0
+                                ? 'rgba(110, 231, 183, 0.55)'
+                                : undefined,
+                            background:
+                              selectedScriptLines.length > 0
+                                ? 'rgba(110, 231, 183, 0.14)'
+                                : undefined,
+                          }}
+                        >
+                          <MessageSquare size={14} />
+                        </button>
+
+                        <button
+                          type="button"
+                          className="btn-ghost hud-icon-btn"
+                          onClick={() =>
+                            setTokenForgeState({
+                              open: true,
+                              editingToken: selectedToken,
+                              initialTab: 'forge',
+                            })
+                          }
+                          title="แก้ไขรูป, ขนาด 2×2, ค่าพลัง และบทพูด"
+                          style={{ color: '#7DD3FC' }}
+                        >
+                          <Edit3 size={14} />
+                        </button>
+
+                        <button
+                          type="button"
+                          className="btn-ghost hud-icon-btn"
+                          onClick={() =>
+                            socketActions.deleteToken({
+                              roomCode: room.code,
+                              tokenId: selectedToken.id,
+                            })
+                          }
+                          title="ลบออกจากแมพ (GM)"
+                          style={{ color: 'var(--danger)' }}
+                        >
+                          <Trash2 size={14} />
+                        </button>
+                      </>
                     )}
                     <button
+                      type="button"
                       className="btn-ghost hud-icon-btn"
                       onClick={() => selectToken(null)}
                       title="ปิด"
@@ -828,6 +978,55 @@ export default function App() {
                     </button>
                   </div>
                 </div>
+
+                {/* ปุ่มลัดสั่งพูดทันทีสำหรับ GM เมื่อตัวละครมีสคริปต์บทสนทนาเตรียมไว้แล้ว */}
+                {isGM && selectedScriptLines.length > 0 && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn-gold"
+                      onClick={() =>
+                        socketActions.startDialogue({
+                          roomCode: room.code,
+                          tokenId: selectedToken.id,
+                          speakerName: selectedToken.hideName
+                            ? getDisplayTokenName(selectedToken, false)
+                            : selectedToken.name,
+                          speakerTitle: selectedToken.title || '',
+                          speakerIcon: selectedToken.icon || '💬',
+                          speakerAvatar: selectedToken.avatarUrl || '',
+                          speakerColor: selectedToken.color || '#6EE7B7',
+                          script: selectedToken.dialogueScript,
+                        })
+                      }
+                      style={{
+                        padding: '5px 10px',
+                        fontSize: '0.73rem',
+                        fontWeight: 800,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                      }}
+                    >
+                      <MessageSquare size={13} /> พูดตามสคริปต์ ({selectedScriptLines.length} ประโยค)
+                    </button>
+
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() =>
+                        setDialogueComposer({
+                          open: true,
+                          token: selectedToken,
+                          isNarrator: false,
+                        })
+                      }
+                      style={{ padding: '5px 9px', fontSize: '0.71rem', color: '#E2E8F0' }}
+                    >
+                      ปรับคำพูดก่อนส่ง
+                    </button>
+                  </div>
+                )}
 
                 {isGM && !isPrepMode && combatPhase === 'active' && selectedToken.role !== 'npc' && (
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, alignItems: 'center' }}>
@@ -982,7 +1181,33 @@ export default function App() {
                           +5 HP
                         </button>
 
-                        {/* ปุ่มสลับแสงคบเพลิง/ตะเกียง + ระยะ Darkvision บนโทเคน */}
+                        {selectedToken.role !== 'hero' && (
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            onClick={() =>
+                              socketActions.updateTokenMeta(room.code, selectedToken.id, {
+                                hideName: !selectedToken.hideName,
+                              })
+                            }
+                            style={{
+                              padding: '4px 8px',
+                              fontSize: '0.72rem',
+                              color: selectedToken.hideName ? '#E9D5FF' : 'var(--text-muted)',
+                              borderColor: selectedToken.hideName
+                                ? 'rgba(192, 132, 252, 0.55)'
+                                : undefined,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                            title="สลับซ่อน/เปิดเผยชื่อจริงให้ผู้เล่นเห็น"
+                          >
+                            {selectedToken.hideName ? <EyeOff size={12} /> : <Eye size={12} />}
+                            <span>{selectedToken.hideName ? 'เผยชื่อจริง' : 'ซ่อนชื่อ'}</span>
+                          </button>
+                        )}
+
                         <button
                           type="button"
                           className="btn-ghost"
@@ -1190,12 +1415,7 @@ export default function App() {
 
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                         {livingHeroes.map((hero) => {
-                          const distFt = getGridDistanceFt(
-                            selectedToken.col,
-                            selectedToken.row,
-                            hero.col,
-                            hero.row
-                          );
+                          const distFt = getTokenDistanceFt(selectedToken, hero);
                           const maxRange = activeMonsterAbility.targeting.rangeFt;
                           const outOfRange = !gmBypass && distFt > maxRange;
                           const disabled = !canGmAttackSelected || outOfRange;

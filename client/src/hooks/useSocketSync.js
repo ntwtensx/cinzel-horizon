@@ -6,6 +6,10 @@ import {
   SCENE_EVENTS,
   VISION_EVENTS,
 } from '@shared/mapPresets.js';
+import {
+  DIALOGUE_EVENTS,
+  TOKEN_FORGE_EVENTS,
+} from '@shared/tokenForge.js';
 import { socket } from '../services/socket.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { useRoomStore } from '../store/useRoomStore.js';
@@ -48,9 +52,9 @@ export function useSocketSync() {
     const onConnect = () => useRoomStore.getState().setConnected(true);
     const onDisconnect = () => useRoomStore.getState().setConnected(false);
 
-    const onRoomState = ({ room, map, scenes, activeSceneId, players, combat }) => {
+    const onRoomState = ({ room, map, scenes, activeSceneId, presets, players, combat }) => {
       useRoomStore.getState().setRoomData({ room, players });
-      useMapStore.getState().setMap(map, scenes, activeSceneId);
+      useMapStore.getState().setMap(map, scenes, activeSceneId, presets);
       if (combat) {
         useCombatStore.getState().setCombatState(combat);
         const cur = combat.order?.[combat.turnIndex];
@@ -59,6 +63,7 @@ export function useSocketSync() {
       }
       if (room?.code) {
         socket.emit(DICE_PROMPT_EVENTS.SYNC, { roomCode: room.code });
+        socket.emit(DIALOGUE_EVENTS.SYNC, { roomCode: room.code });
       }
     };
 
@@ -104,7 +109,6 @@ export function useSocketSync() {
       }, 1400);
     };
 
-    // ซิงค์การตั้งค่าแผนที่, ภาพพื้นหลัง, กำแพง, หมอก หรือสลับฉาก
     const onMapSceneUpdate = (nextMap) => {
       const prevSceneId = useMapStore.getState().map?.sceneId;
       if (nextMap?.sceneId && prevSceneId && nextMap.sceneId !== prevSceneId) {
@@ -114,7 +118,6 @@ export function useSocketSync() {
       useMapStore.getState().updateMapScene(nextMap);
     };
 
-    // ซิงค์แพตช์น้ำหนักเบาเฉพาะกำแพง/สิ่งกีดขวางเตี้ย/ประตู/หมอก/พื้นที่สำรวจ
     const onVisionPatch = (patch) => {
       useMapStore.getState().patchMapVision(patch);
     };
@@ -123,12 +126,18 @@ export function useSocketSync() {
       useMapStore.getState().setExploredTiles(sceneId, exploredTiles);
     };
 
-    // อัปเดตรายชื่อฉากทั้งหมดในห้อง (ไม่มีภาพ WebP แนบมา ประหยัด RAM)
     const onSceneListUpdate = ({ scenes, activeSceneId } = {}) => {
       useMapStore.getState().setScenes(scenes, activeSceneId);
     };
 
-    // เล่นอนิเมชั่นเฟดตัดฉากพร้อมป้ายชื่อสถานที่เมื่อ GM สั่งเปลี่ยนฉากให้ทั้งห้อง
+    const onPresetList = (presets) => {
+      useMapStore.getState().setPresets(presets);
+    };
+
+    const onDialogueState = (dialogue) => {
+      useMapStore.getState().setActiveDialogue(dialogue);
+    };
+
     const onSceneTransition = (payload) => {
       if (!payload?.name) return;
       playSfx('turn');
@@ -355,6 +364,8 @@ export function useSocketSync() {
     socket.on(VISION_EVENTS.EXPLORED_UPDATE, onExploredUpdate);
     socket.on(SCENE_EVENTS.LIST_UPDATE, onSceneListUpdate);
     socket.on(SCENE_EVENTS.TRANSITION, onSceneTransition);
+    socket.on(TOKEN_FORGE_EVENTS.PRESET_LIST, onPresetList);
+    socket.on(DIALOGUE_EVENTS.STATE, onDialogueState);
     socket.on(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
     socket.on(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
     socket.on(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
@@ -380,6 +391,8 @@ export function useSocketSync() {
       socket.off(VISION_EVENTS.EXPLORED_UPDATE, onExploredUpdate);
       socket.off(SCENE_EVENTS.LIST_UPDATE, onSceneListUpdate);
       socket.off(SCENE_EVENTS.TRANSITION, onSceneTransition);
+      socket.off(TOKEN_FORGE_EVENTS.PRESET_LIST, onPresetList);
+      socket.off(DIALOGUE_EVENTS.STATE, onDialogueState);
       socket.off(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
       socket.off(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
       socket.off(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
@@ -410,6 +423,33 @@ export const socketActions = {
   },
   deleteToken(payload) {
     socket.emit(SOCKET_EVENTS.TOKEN_DELETE, payload);
+  },
+  updateTokenMeta(roomCode, tokenId, patch) {
+    socket.emit(TOKEN_FORGE_EVENTS.TOKEN_UPDATE_META, { roomCode, tokenId, patch });
+  },
+  upsertPreset(roomCode, preset) {
+    socket.emit(TOKEN_FORGE_EVENTS.PRESET_UPSERT, { roomCode, preset });
+  },
+  deletePreset(roomCode, presetId) {
+    socket.emit(TOKEN_FORGE_EVENTS.PRESET_DELETE, { roomCode, presetId });
+  },
+  spawnPreset(payload) {
+    socket.emit(TOKEN_FORGE_EVENTS.PRESET_SPAWN, payload);
+  },
+  startDialogue(payload) {
+    socket.emit(DIALOGUE_EVENTS.START, payload);
+  },
+  nextDialogue(roomCode, revealOnly = false) {
+    socket.emit(DIALOGUE_EVENTS.NEXT, { roomCode, revealOnly });
+  },
+  prevDialogue(roomCode) {
+    socket.emit(DIALOGUE_EVENTS.PREV, { roomCode });
+  },
+  appendDialogue(roomCode, script) {
+    socket.emit(DIALOGUE_EVENTS.APPEND, { roomCode, script });
+  },
+  closeDialogue(roomCode) {
+    socket.emit(DIALOGUE_EVENTS.CLOSE, { roomCode });
   },
   sendPing(payload) {
     socket.emit(SOCKET_EVENTS.MAP_PING, payload);

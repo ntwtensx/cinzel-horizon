@@ -14,6 +14,10 @@ export function formatMod(mod) {
   return mod >= 0 ? `+${mod}` : `${mod}`;
 }
 
+export function getTokenSpan(token) {
+  return Number(token?.size) === 2 ? 2 : 1;
+}
+
 export function snapToGrid(pixelX, pixelY, tileSize = BOARD_CONFIG.TILE_SIZE) {
   const col = Math.max(0, Math.floor(pixelX / tileSize));
   const row = Math.max(0, Math.floor(pixelY / tileSize));
@@ -25,10 +29,82 @@ export function snapToGrid(pixelX, pixelY, tileSize = BOARD_CONFIG.TILE_SIZE) {
   };
 }
 
+// แปลงพิกัดจุดศูนย์กลางของโทเคน (รองรับทั้ง 1×1, บอส 2×2 และโหมดวางอิสระนอกการต่อสู้)
+export function getTokenCenterPx(token, tileSize = BOARD_CONFIG.TILE_SIZE) {
+  const span = getTokenSpan(token);
+  const col = Number(token?.col ?? 0);
+  const row = Number(token?.row ?? 0);
+  return {
+    x: (col + span / 2) * tileSize,
+    y: (row + span / 2) * tileSize,
+  };
+}
+
+// แปลงพิกัดพิกเซลกลับเป็น col/row (snap=true ใช้ตอนต่อสู้ / snap=false วางอิสระทศนิยม 2 ตำแหน่ง)
+export function pxToTokenGridPos(
+  pixelX,
+  pixelY,
+  size = 1,
+  cols = BOARD_CONFIG.DEFAULT_COLS,
+  rows = BOARD_CONFIG.DEFAULT_ROWS,
+  tileSize = BOARD_CONFIG.TILE_SIZE,
+  snap = true
+) {
+  const span = Number(size) === 2 ? 2 : 1;
+  const maxCol = Math.max(0, cols - span);
+  const maxRow = Math.max(0, rows - span);
+
+  const rawCol = pixelX / tileSize - span / 2;
+  const rawRow = pixelY / tileSize - span / 2;
+
+  const col = snap
+    ? Math.max(0, Math.min(maxCol, Math.round(rawCol)))
+    : Math.max(0, Math.min(maxCol, Math.round(rawCol * 100) / 100));
+  const row = snap
+    ? Math.max(0, Math.min(maxRow, Math.round(rawRow)))
+    : Math.max(0, Math.min(maxRow, Math.round(rawRow * 100) / 100));
+
+  return {
+    col,
+    row,
+    x: (col + span / 2) * tileSize,
+    y: (row + span / 2) * tileSize,
+  };
+}
+
+// คืนรายการช่องตารางจำนวนเต็มที่โทเคนนี้ครอบครองอยู่ (1 ช่อง หรือ 4 ช่องสำหรับบอส 2×2)
+export function getTokenOccupiedTiles(token) {
+  const span = getTokenSpan(token);
+  const baseCol = Math.round(Number(token?.col ?? 0));
+  const baseRow = Math.round(Number(token?.row ?? 0));
+  const tiles = [];
+  for (let dc = 0; dc < span; dc++) {
+    for (let dr = 0; dr < span; dr++) {
+      tiles.push({ col: baseCol + dc, row: baseRow + dr });
+    }
+  }
+  return tiles;
+}
+
 // ระยะห่างแบบกริด (Chebyshev): รอบตัว 8 ทิศ (3x3) = 1 ft
 export function getGridDistanceFt(fromCol, fromRow, toCol, toRow) {
   const tiles = Math.max(Math.abs(toCol - fromCol), Math.abs(toRow - fromRow));
   return tiles * BOARD_CONFIG.FEET_PER_TILE;
+}
+
+// ระยะห่างระหว่างโทเคน 2 ตัวโดยวัดจากขอบที่ใกล้ที่สุด (รองรับบอส 2×2)
+export function getTokenDistanceFt(tokenA, tokenB) {
+  if (!tokenA || !tokenB) return 0;
+  const tilesA = getTokenOccupiedTiles(tokenA);
+  const tilesB = getTokenOccupiedTiles(tokenB);
+  let best = Infinity;
+  for (const a of tilesA) {
+    for (const b of tilesB) {
+      const d = getGridDistanceFt(a.col, a.row, b.col, b.row);
+      if (d < best) best = d;
+    }
+  }
+  return Number.isFinite(best) ? best : 0;
 }
 
 export function isWithinRadiusFt(originCol, originRow, targetCol, targetRow, radiusFt) {
@@ -46,15 +122,15 @@ export function isInsideBoard(col, row, cols = BOARD_CONFIG.DEFAULT_COLS, rows =
   return Number.isInteger(col) && Number.isInteger(row) && col >= 0 && col < cols && row >= 0 && row < rows;
 }
 
-// ตรวจว่าช่องนี้มีโทเคนที่ยังมีชีวิตยืนขวางอยู่หรือไม่
+// ตรวจว่าช่องนี้มีโทเคนที่ยังมีชีวิตยืนขวางอยู่หรือไม่ (รองรับพื้นที่ 2×2)
 export function isTileOccupied(tokens = [], col, row, ignoreTokenId = '') {
-  return tokens.some(
-    (t) =>
-      t.id !== ignoreTokenId &&
-      (t.hp ?? 0) > 0 &&
-      t.col === col &&
-      t.row === row
-  );
+  return tokens.some((t) => {
+    if (t.id === ignoreTokenId || (t.hp ?? 0) <= 0) return false;
+    const span = getTokenSpan(t);
+    const baseCol = Math.round(Number(t.col ?? 0));
+    const baseRow = Math.round(Number(t.row ?? 0));
+    return col >= baseCol && col < baseCol + span && row >= baseRow && row < baseRow + span;
+  });
 }
 
 // ดึงเป้าหมายเข้าหาจุดศูนย์กลางทีละช่อง (ใช้กับ Thorn Whip)
@@ -69,8 +145,8 @@ export function stepTowardTile(
   tokens = [],
   ignoreTokenId = ''
 ) {
-  let curCol = fromCol;
-  let curRow = fromRow;
+  let curCol = Math.round(fromCol);
+  let curRow = Math.round(fromRow);
 
   for (let i = 0; i < steps; i++) {
     if (getGridDistanceFt(curCol, curRow, toCol, toRow) <= 1) break;
@@ -115,8 +191,8 @@ export function stepAwayFromTile(
   tokens = [],
   ignoreTokenId = ''
 ) {
-  let curCol = targetCol;
-  let curRow = targetRow;
+  let curCol = Math.round(targetCol);
+  let curRow = Math.round(targetRow);
 
   for (let i = 0; i < steps; i++) {
     let dc = Math.sign(curCol - originCol);

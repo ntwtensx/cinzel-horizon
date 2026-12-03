@@ -1,0 +1,45 @@
+import crypto from 'node:crypto';
+import mongoose from 'mongoose';
+import { BOARD_CONFIG } from '../../shared/gameRules.js';
+
+const tokenPresetSchema = new mongoose.Schema(
+  {
+    roomCode: {
+      type: String,
+      required: true,
+      uppercase: true,
+      index: true,
+    },
+    presetId: {
+      type: String,
+      default: () => crypto.randomUUID(),
+      index: true,
+    },
+    name: { type: String, required: true, trim: true },
+    title: { type: String, default: '', trim: true },
+    role: {
+      type: String,
+      enum: ['monster', 'npc'],
+      default: 'monster',
+    },
+    icon: { type: String, default: '🐉' },
+    avatarUrl: { type: String, default: '' },
+    color: { type: String, default: '#FB7185' },
+    size: { type: Number, enum: [1, 2], default: 1 },
+    hp: { type: Number, default: 24 },
+    ac: { type: Number, default: 13 },
+    speedFt: { type: Number, default: BOARD_CONFIG.DEFAULT_SPEED_FT },
+    dexMod: { type: Number, default: 1 },
+    lightRadiusFt: { type: Number, default: 0 },
+    lightColor: { type: String, default: '#FB923C' },
+    darkvisionFt: { type: Number, default: 0 },
+    hideName: { type: Boolean, default: false },
+    hiddenName: { type: String, default: '???' },
+    dialogueScript: { type: String, default: '' },
+  },
+  { timestamps: true }
+);
+
+tokenPresetSchema.index({ roomCode: 1, presetId: 1 }, { unique: true });
+
+export const TokenPreset = mongoose.model('TokenPreset', tokenPresetSchema);

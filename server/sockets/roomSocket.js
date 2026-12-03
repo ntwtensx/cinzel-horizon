@@ -1,6 +1,7 @@
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
 import { Room } from '../models/Room.js';
 import { CombatSession } from '../models/CombatSession.js';
+import { TokenPreset } from '../models/TokenPreset.js';
 import {
   ensureRoomScenes,
   joinSocketToSceneRoom,
@@ -28,9 +29,13 @@ export function registerRoomSocket(io, socket, context) {
           room = (await Room.create({ code })).toObject();
         }
 
-        const { activeScene, scenes } = await ensureRoomScenes(code);
+        const [{ activeScene, scenes }, existingCombat, presets] = await Promise.all([
+          ensureRoomScenes(code),
+          CombatSession.findOne({ roomCode: code }).lean(),
+          TokenPreset.find({ roomCode: code }).sort({ updatedAt: -1 }).lean(),
+        ]);
 
-        let combat = await CombatSession.findOne({ roomCode: code }).lean();
+        let combat = existingCombat;
         if (!combat) {
           combat = (await CombatSession.create({ roomCode: code })).toObject();
         }
@@ -59,6 +64,7 @@ export function registerRoomSocket(io, socket, context) {
           map: activeScene,
           scenes,
           activeSceneId: activeScene.sceneId,
+          presets,
           players,
           combat,
         });

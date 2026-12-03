@@ -1,8 +1,14 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Group, Circle, Text, Rect, Line, Image as KonvaImage } from 'react-konva';
 import Konva from 'konva';
-import { BOARD_CONFIG, gridToCenterPx, snapToGrid } from '@shared/gameRules.js';
+import {
+  BOARD_CONFIG,
+  getTokenCenterPx,
+  getTokenSpan,
+  pxToTokenGridPos,
+} from '@shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
+import { getDisplayTokenName } from '@shared/tokenForge.js';
 import {
   easeOutExpo,
   getGlowSprite,
@@ -57,6 +63,7 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
   const cx = size / 2;
   const cy = size / 2;
   const [c1, c2, c3] = palette;
+  const isLarge = outerRadius > 40;
 
   ctx.save();
   ctx.beginPath();
@@ -78,8 +85,9 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
   ctx.fillStyle = metalGrad;
   ctx.fillRect(0, 0, size, size);
 
-  for (let i = 0; i < 36; i++) {
-    const angle = (i / 36) * Math.PI * 2;
+  const tickCount = isLarge ? 48 : 36;
+  for (let i = 0; i < tickCount; i++) {
+    const angle = (i / tickCount) * Math.PI * 2;
     const isMajor = i % 3 === 0;
     const rStart = innerRadius + (isMajor ? 0.8 : 1.6);
     const rEnd = outerRadius - (isMajor ? 0.8 : 1.8);
@@ -87,16 +95,16 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
     ctx.moveTo(cx + Math.cos(angle) * rStart, cy + Math.sin(angle) * rStart);
     ctx.lineTo(cx + Math.cos(angle) * rEnd, cy + Math.sin(angle) * rEnd);
     ctx.strokeStyle = isMajor ? 'rgba(10, 12, 20, 0.42)' : 'rgba(255, 255, 255, 0.24)';
-    ctx.lineWidth = isMajor ? 1.25 : 0.75;
+    ctx.lineWidth = isMajor ? (isLarge ? 1.6 : 1.25) : 0.75;
     ctx.stroke();
   }
 
   const midR = (outerRadius + innerRadius) / 2;
   ctx.beginPath();
   ctx.arc(cx, cy, midR, 0, Math.PI * 2);
-  ctx.setLineDash([2.4, 2.6]);
+  ctx.setLineDash(isLarge ? [3.4, 3.2] : [2.4, 2.6]);
   ctx.strokeStyle = 'rgba(255, 255, 255, 0.55)';
-  ctx.lineWidth = 1.1;
+  ctx.lineWidth = isLarge ? 1.4 : 1.1;
   ctx.stroke();
   ctx.setLineDash([]);
 
@@ -116,15 +124,16 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
   ctx.beginPath();
   ctx.arc(cx, cy, outerRadius - 0.5, 0, Math.PI * 2);
   ctx.strokeStyle = 'rgba(10, 12, 20, 0.85)';
-  ctx.lineWidth = 1.4;
+  ctx.lineWidth = isLarge ? 1.8 : 1.4;
   ctx.stroke();
 
   ctx.beginPath();
   ctx.arc(cx, cy, innerRadius + 0.5, 0, Math.PI * 2);
   ctx.strokeStyle = c2;
-  ctx.lineWidth = 1.3;
+  ctx.lineWidth = isLarge ? 1.6 : 1.3;
   ctx.stroke();
 
+  const gemHalf = isLarge ? 3.8 : 2.4;
   const gemAngles = [0, Math.PI / 2, Math.PI, (Math.PI * 3) / 2];
   for (const ang of gemAngles) {
     const gx = cx + Math.cos(ang) * midR;
@@ -135,8 +144,8 @@ function getOrCreateRimTexture(palette, outerRadius, innerRadius) {
     ctx.fillStyle = c2;
     ctx.strokeStyle = 'rgba(12, 14, 22, 0.9)';
     ctx.lineWidth = 1.1;
-    ctx.fillRect(-2.4, -2.4, 4.8, 4.8);
-    ctx.strokeRect(-2.4, -2.4, 4.8, 4.8);
+    ctx.fillRect(-gemHalf, -gemHalf, gemHalf * 2, gemHalf * 2);
+    ctx.strokeRect(-gemHalf, -gemHalf, gemHalf * 2, gemHalf * 2);
     ctx.restore();
   }
 
@@ -155,7 +164,11 @@ function useLoadedImage(src) {
     }
     let active = true;
     const image = new window.Image();
-    image.crossOrigin = 'anonymous';
+    // ตั้ง crossOrigin เฉพาะลิงก์ภายนอก (Data URL WebP ไม่ต้องตั้งเพื่อเลี่ยงบั๊ก Safari/มือถือ)
+    if (!String(src).startsWith('data:')) {
+      image.crossOrigin = 'anonymous';
+    }
+    image.decoding = 'async';
     image.onload = () => {
       if (active && image.naturalWidth > 0) setImg(image);
     };
@@ -456,6 +469,8 @@ export default function TokenNode({
   isSelected,
   isActiveTurn,
   canDrag,
+  isGM = false,
+  freePlacement = false,
   cols,
   rows,
   onSelect,
@@ -469,8 +484,10 @@ export default function TokenNode({
   const lastEmitRef = useRef(0);
   const tileSize = BOARD_CONFIG.TILE_SIZE;
 
-  const outerRadius = tileSize * 0.43;
-  const innerRadius = tileSize * 0.34;
+  const span = getTokenSpan(token);
+  const isBoss = span === 2;
+  const outerRadius = isBoss ? tileSize * 0.86 : tileSize * 0.43;
+  const innerRadius = isBoss ? tileSize * 0.72 : tileSize * 0.34;
 
   const blueprint = useMemo(() => {
     if (token.characterId) {
@@ -485,20 +502,27 @@ export default function TokenNode({
   const hpRatio = Math.max(0, Math.min(1, hp / maxHp));
   const hpColor = hpRatio > 0.5 ? '#6EE7B7' : hpRatio > 0.25 ? '#F2C679' : '#FB7185';
   const isDead = hp <= 0;
+  const hasLight = Number(token.lightRadiusFt || 0) > 0 && !isDead;
 
   const wasAliveRef = useRef(hp > 0);
 
   const palette = useMemo(() => {
     if (isDead) return ['#475569', '#94A3B8', '#334155'];
     if (blueprint?.palette?.length === 3) return blueprint.palette;
-    if (token.role === 'monster') return ['#881337', '#FB7185', '#4C0519'];
-    if (token.role === 'npc') return ['#0F766E', '#A7F3D0', '#134E4A'];
+    if (token.role === 'monster') {
+      const accent = token.color || '#FB7185';
+      return ['#881337', accent, '#4C0519'];
+    }
+    if (token.role === 'npc') {
+      const accent = token.color || '#A7F3D0';
+      return ['#0F766E', accent, '#134E4A'];
+    }
     const base = token.color || '#F2C679';
     return [base, '#FFF3D1', '#3B3F58'];
   }, [isDead, blueprint, token.role, token.color]);
 
-  const accentColor = blueprint?.color || palette[1] || token.color || '#F2C679';
-  const avatarSrc = blueprint?.avatar || token.avatar || '';
+  const accentColor = token.color || blueprint?.color || palette[1] || '#F2C679';
+  const avatarSrc = token.avatarUrl || blueprint?.avatar || token.avatar || '';
   const portraitImg = useLoadedImage(isDead ? '' : avatarSrc);
 
   const rimTex = useMemo(
@@ -524,7 +548,8 @@ export default function TokenNode({
     };
   }, [portraitImg, innerRadius]);
 
-  const basePos = gridToCenterPx(token.col, token.row, tileSize);
+  // รองรับทั้งพิกัดกริด, บอส 2×2 และพิกัดทศนิยมช่วงวางอิสระ
+  const basePos = getTokenCenterPx(token, tileSize);
   const renderX = dragPreview ? dragPreview.x : basePos.x;
   const renderY = dragPreview ? dragPreview.y : basePos.y;
 
@@ -547,11 +572,12 @@ export default function TokenNode({
     fxRoot.destroyChildren();
     const layer = fxRoot.getLayer();
     const duration = 980;
+    const burstScale = isBoss ? 1.55 : 1;
 
     const ring = new Konva.Circle({
       radius: outerRadius * 0.7,
       stroke: '#FB7185',
-      strokeWidth: 4,
+      strokeWidth: isBoss ? 5.5 : 4,
       opacity: 0.95,
       globalCompositeOperation: 'lighter',
     });
@@ -562,10 +588,10 @@ export default function TokenNode({
     if (glowSprite) {
       flashBurst = new Konva.Image({
         image: glowSprite,
-        width: 48,
-        height: 48,
-        offsetX: 24,
-        offsetY: 24,
+        width: 48 * burstScale,
+        height: 48 * burstScale,
+        offsetX: 24 * burstScale,
+        offsetY: 24 * burstScale,
         opacity: 0.9,
         globalCompositeOperation: 'lighter',
       });
@@ -579,13 +605,13 @@ export default function TokenNode({
     for (let i = 0; i < 8; i++) {
       const sp = getSmokeSprite(smokeColors[i % smokeColors.length]);
       if (!sp) continue;
-      const sz = rand(34, 62);
+      const sz = rand(34, 62) * burstScale;
       const ang = (i / 8) * Math.PI * 2 + rand(-0.25, 0.25);
-      const spd = rand(24, 68);
+      const spd = rand(24, 68) * burstScale;
       const n = new Konva.Image({
         image: sp,
-        x: rand(-6, 6),
-        y: rand(-6, 6),
+        x: rand(-6, 6) * burstScale,
+        y: rand(-6, 6) * burstScale,
         width: sz,
         height: sz,
         offsetX: sz / 2,
@@ -605,14 +631,14 @@ export default function TokenNode({
     for (let i = 0; i < 12; i++) {
       const sp = getSparkSprite(sparkColors[i % sparkColors.length]);
       if (!sp) continue;
-      const w = rand(18, 30);
+      const w = rand(18, 30) * burstScale;
       const h = w * 0.38;
       const ang = rand(0, Math.PI * 2);
-      const spd = rand(65, 165);
+      const spd = rand(65, 165) * burstScale;
       const n = new Konva.Image({
         image: sp,
-        x: rand(-8, 8),
-        y: rand(-8, 8),
+        x: rand(-8, 8) * burstScale,
+        y: rand(-8, 8) * burstScale,
         width: w,
         height: h,
         offsetX: w / 2,
@@ -637,12 +663,12 @@ export default function TokenNode({
       const dt = Math.min(0.05, (frame.timeDiff || 16) / 1000);
       const p = Math.min(1, t / duration);
 
-      ring.radius(outerRadius * 0.7 + easeOutExpo(p) * 54);
-      ring.strokeWidth(Math.max(0.8, 4 * (1 - p)));
+      ring.radius(outerRadius * 0.7 + easeOutExpo(p) * 54 * burstScale);
+      ring.strokeWidth(Math.max(0.8, 4 * burstScale * (1 - p)));
       ring.opacity(Math.pow(1 - p, 1.4));
 
       if (flashBurst) {
-        const sz = 44 + easeOutExpo(Math.min(1, p * 1.4)) * 96;
+        const sz = (44 + easeOutExpo(Math.min(1, p * 1.4)) * 96) * burstScale;
         flashBurst.width(sz);
         flashBurst.height(sz);
         flashBurst.offsetX(sz / 2);
@@ -677,7 +703,7 @@ export default function TokenNode({
       anim.stop();
       fxRoot.destroyChildren();
     };
-  }, [hp, outerRadius]);
+  }, [hp, outerRadius, isBoss]);
 
   // แรงกระตุกและแฟลชเมื่อโดนดาเมจหรือรับการรักษา
   useEffect(() => {
@@ -752,20 +778,35 @@ export default function TokenNode({
   const hasTopStatus = Boolean(statusIcons);
 
   const hpText = `${hp}/${maxHp}${(token.shield || 0) > 0 ? ` 🛡️${token.shield}` : ''}`;
+  const hpBarW = isBoss ? 86 : 48;
   const arrowBaseY = hasTopStatus ? -outerRadius - 49 : -outerRadius - 35;
+
+  const displayName = getDisplayTokenName(token, isGM);
+  const nameText = isGM && token.hideName ? `${displayName} 🔒` : displayName;
 
   const handleDragStart = (e) => {
     e.cancelBubble = true;
+    e.target.moveToTop();
     onSelect(token.id);
     onDragStep(token, { x: e.target.x(), y: e.target.y() }, false);
   };
 
   const handleDragMove = (e) => {
     e.cancelBubble = true;
-    const x = e.target.x();
-    const y = e.target.y();
-    const now = performance.now();
+    const node = e.target;
 
+    const minX = (span / 2) * tileSize;
+    const maxX = Math.max(minX, (cols - span / 2) * tileSize);
+    const minY = (span / 2) * tileSize;
+    const maxY = Math.max(minY, (rows - span / 2) * tileSize);
+
+    const x = Math.max(minX, Math.min(maxX, node.x()));
+    const y = Math.max(minY, Math.min(maxY, node.y()));
+    if (x !== node.x() || y !== node.y()) {
+      node.position({ x, y });
+    }
+
+    const now = performance.now();
     const shouldEmit = now - lastEmitRef.current >= 40;
     if (shouldEmit) lastEmitRef.current = now;
 
@@ -774,13 +815,18 @@ export default function TokenNode({
 
   const handleDragEnd = (e) => {
     e.cancelBubble = true;
-    const snapped = snapToGrid(e.target.x(), e.target.y(), tileSize);
-    const clampedCol = Math.max(0, Math.min(cols - 1, snapped.col));
-    const clampedRow = Math.max(0, Math.min(rows - 1, snapped.row));
-    const finalPx = gridToCenterPx(clampedCol, clampedRow, tileSize);
+    const mapped = pxToTokenGridPos(
+      e.target.x(),
+      e.target.y(),
+      span,
+      cols,
+      rows,
+      tileSize,
+      !freePlacement
+    );
 
-    const accepted = onDragFinish(token, clampedCol, clampedRow);
-    e.target.position(accepted === false ? basePos : finalPx);
+    const accepted = onDragFinish(token, mapped.col, mapped.row);
+    e.target.position(accepted === false ? basePos : { x: mapped.x, y: mapped.y });
   };
 
   return (
@@ -802,6 +848,23 @@ export default function TokenNode({
       onDragEnd={handleDragEnd}
     >
       <Group ref={recoilRef} opacity={isDead ? 0.46 : isStealth ? 0.64 : 1}>
+        {/* กรอบพื้นที่ 4 ช่องสำหรับบอส 2×2 */}
+        {isBoss && (
+          <Rect
+            x={-tileSize + 4}
+            y={-tileSize + 4}
+            width={tileSize * 2 - 8}
+            height={tileSize * 2 - 8}
+            cornerRadius={16}
+            fill={`${accentColor}14`}
+            stroke={`${accentColor}66`}
+            strokeWidth={1.6}
+            dash={[8, 6]}
+            listening={false}
+            perfectDrawEnabled={false}
+          />
+        )}
+
         {isActiveTurn && !isDead && (
           <FloatingTurnArrow baseY={arrowBaseY} color={accentColor} />
         )}
@@ -809,9 +872,9 @@ export default function TokenNode({
         {hasTopStatus && (
           <Text
             text={statusIcons}
-            x={-48}
+            x={-56}
             y={-outerRadius - 37}
-            width={96}
+            width={112}
             align="center"
             fontSize={12}
             fill="#F5EFE6"
@@ -822,11 +885,11 @@ export default function TokenNode({
 
         <Text
           text={isDead ? 'สิ้นชีพ' : hpText}
-          x={-48}
+          x={-56}
           y={-outerRadius - 22}
-          width={96}
+          width={112}
           align="center"
-          fontSize={10.5}
+          fontSize={isBoss ? 11.5 : 10.5}
           fontStyle="bold"
           fontFamily="Noto Sans Thai"
           fill={isDead ? '#FDA4AF' : '#F5EFE6'}
@@ -838,10 +901,10 @@ export default function TokenNode({
         />
 
         <Rect
-          x={-24}
+          x={-hpBarW / 2}
           y={-outerRadius - 9}
-          width={48}
-          height={6}
+          width={hpBarW}
+          height={isBoss ? 7 : 6}
           cornerRadius={3}
           fill="rgba(8, 10, 16, 0.9)"
           stroke="rgba(255, 255, 255, 0.16)"
@@ -850,10 +913,10 @@ export default function TokenNode({
           perfectDrawEnabled={false}
         />
         <Rect
-          x={-24}
+          x={-hpBarW / 2}
           y={-outerRadius - 9}
-          width={48 * hpRatio}
-          height={6}
+          width={hpBarW * hpRatio}
+          height={isBoss ? 7 : 6}
           cornerRadius={3}
           fill={hpColor}
           listening={false}
@@ -933,7 +996,7 @@ export default function TokenNode({
           ) : (
             <Text
               text={isDead ? '💀' : token.icon || '✨'}
-              fontSize={22}
+              fontSize={isBoss ? 44 : 22}
               width={innerRadius * 2}
               height={innerRadius * 2}
               offsetX={innerRadius}
@@ -963,6 +1026,50 @@ export default function TokenNode({
 
         <LiveStatusAura statusKey={statusKey} radius={outerRadius} isDead={isDead} />
 
+        {/* ตรามงกุฎบอส 2×2 มุมขวาบน */}
+        {isBoss && !isDead && (
+          <Group x={outerRadius * 0.72} y={-outerRadius * 0.7} listening={false}>
+            <Circle
+              radius={12}
+              fill="#161221"
+              stroke="#F59E0B"
+              strokeWidth={1.8}
+              perfectDrawEnabled={false}
+            />
+            <Text
+              text="👑"
+              x={-9}
+              y={-7}
+              width={18}
+              align="center"
+              fontSize={12}
+              perfectDrawEnabled={false}
+            />
+          </Group>
+        )}
+
+        {/* ป้ายคบเพลิง/แสงสว่าง มุมซ้ายบน */}
+        {hasLight && (
+          <Group x={-outerRadius * 0.74} y={-outerRadius * 0.7} listening={false}>
+            <Circle
+              radius={isBoss ? 11 : 9}
+              fill="#1D140E"
+              stroke={token.lightColor || '#FB923C'}
+              strokeWidth={1.5}
+              perfectDrawEnabled={false}
+            />
+            <Text
+              text="🔥"
+              x={-8}
+              y={-6}
+              width={16}
+              align="center"
+              fontSize={isBoss ? 11 : 9.5}
+              perfectDrawEnabled={false}
+            />
+          </Group>
+        )}
+
         <Circle
           ref={flashRef}
           radius={outerRadius + 1}
@@ -972,13 +1079,15 @@ export default function TokenNode({
           listening={false}
         />
 
+        {/* ป้ายชื่อโทเคน (รองรับระบบซ่อนชื่อจริงจากผู้เล่น) */}
         <Text
-          text={token.name}
-          x={-52}
+          text={nameText}
+          x={-68}
           y={outerRadius + 5}
-          width={104}
+          width={136}
           align="center"
-          fontSize={11}
+          fontSize={isBoss ? 12 : 11}
+          fontStyle={isBoss ? 'bold' : 'normal'}
           fontFamily="Noto Sans Thai"
           fill={isDead ? '#94A3B8' : '#F5EFE6'}
           stroke="#090B12"

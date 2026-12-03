@@ -51,6 +51,8 @@ export const useMapStore = create((set) => ({
   scenes: [],
   activeSceneId: '',
   sceneTransition: null, // { id, sceneId, name, icon, presetId, carriedCount }
+  presets: [],           // คลังแม่แบบมอนสเตอร์ & NPC ประจำห้อง
+  activeDialogue: null,  // กล่องบทสนทนาที่ GM กำลังเปิดให้ทั้งห้องอ่าน
   tokens: [],
   zones: [],
   dragPreviews: {},
@@ -71,14 +73,21 @@ export const useMapStore = create((set) => ({
       activeSceneId: activeSceneId || state.activeSceneId,
     })),
 
+  setPresets: (presets = []) =>
+    set({ presets: Array.isArray(presets) ? presets : [] }),
+
+  setActiveDialogue: (dialogue) => set({ activeDialogue: dialogue || null }),
+  clearActiveDialogue: () => set({ activeDialogue: null }),
+
   setSceneTransition: (payload) => set({ sceneTransition: payload || null }),
   clearSceneTransition: () => set({ sceneTransition: null }),
 
-  setMap: (map, scenes, activeSceneId) =>
+  setMap: (map, scenes, activeSceneId, presets) =>
     set((state) => ({
       map,
       scenes: Array.isArray(scenes) ? scenes : state.scenes,
       activeSceneId: activeSceneId || map?.sceneId || state.activeSceneId,
+      presets: Array.isArray(presets) ? presets : state.presets,
       tokens: map?.tokens || [],
       zones: map?.zones || [],
       dragPreviews: {},
@@ -110,7 +119,7 @@ export const useMapStore = create((set) => ({
       };
     }),
 
-  // แพตช์น้ำหนักเบาเฉพาะกำแพง, สิ่งกีดขวางเตี้ย, ประตู, หมอก และพื้นที่สำรวจแล้ว (ไม่แตะ backgroundUrl หรือ tokens)
+  // แพตช์น้ำหนักเบาเฉพาะกำแพง, สิ่งกีดขวางเตี้ย, ประตู, หมอก และพื้นที่สำรวจแล้ว
   patchMapVision: (patch) =>
     set((state) => {
       if (!patch || !state.map) return state;
@@ -125,7 +134,6 @@ export const useMapStore = create((set) => ({
       };
     }),
 
-  // อัปเดตเฉพาะช่องที่สำรวจแล้วเมื่อฮีโร่ขยับหรือเปิดประตู
   setExploredTiles: (sceneId, exploredTiles = []) =>
     set((state) => {
       if (!state.map) return state;
@@ -262,6 +270,8 @@ export const useMapStore = create((set) => ({
       scenes: [],
       activeSceneId: '',
       sceneTransition: null,
+      presets: [],
+      activeDialogue: null,
       tokens: [],
       zones: [],
       dragPreviews: {},
