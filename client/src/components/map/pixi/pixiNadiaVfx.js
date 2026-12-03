@@ -443,16 +443,15 @@ function getBloomFlareTexture(hex = EMERALD, coreHex = GOLD) {
   });
 }
 
-// ==================== Texture 4: กลีบดอกกุหลาบเวทมนตร์โปร่งแสง (โคนแคบ-ปลายแผ่กว้างม้วนขอบพร้อมรอยหยักอ่อนๆ) ====================
+// ==================== Texture 4: กลีบกุหลาบเวทมนตร์ไล่สีโคนเข้มเรืองแสง -> ปลายโปร่งแสงและเรืองรอง ====================
 function getTranslucentRosePetalTexture(deepHex, mainHex, glowHex, rimHex = GOLD) {
   return getLocalTexture(
-    `nadia:sheer_rose_petal_v5:${deepHex}:${mainHex}:${glowHex}:${rimHex}`,
+    `nadia:radiant_rose_petal_v6:${deepHex}:${mainHex}:${glowHex}:${rimHex}`,
     192,
     192,
     (ctx, w, h) => {
       const cy = h / 2;
 
-      // โครงกลีบกุหลาบแท้: โคนแคบด้านซ้าย -> แผ่โค้งอวบกว้างคล้ายรูปหัวใจมน -> ปลายกลีบหยักนุ่มม้วนขอบด้านขวา
       const traceRosePetal = () => {
         ctx.beginPath();
         ctx.moveTo(18, cy - 9);
@@ -466,66 +465,67 @@ function getTranslucentRosePetalTexture(deepHex, mainHex, glowHex, rimHex = GOLD
       };
 
       ctx.save();
-      // 1. เนื้อกลีบกุหลาบโปร่งแสง (alpha 0.24–0.46) มองทะลุเห็นวงแหวนเวทและกลีบซ้อนชั้นด้านล่างชัด
-      const sheerGrad = ctx.createRadialGradient(142, cy, 10, 100, cy, 98);
-      sheerGrad.addColorStop(0, hexToRgba(glowHex, 0.46));
-      sheerGrad.addColorStop(0.46, hexToRgba(mainHex, 0.34));
-      sheerGrad.addColorStop(0.84, hexToRgba(deepHex, 0.28));
-      sheerGrad.addColorStop(1, hexToRgba(deepHex, 0.38));
+      // 1. ไล่สีหลักในกลีบ: โคนสีเข้มเรืองแสง (alpha 0.86 -> 0.70) ค่อยๆ จางโปร่งแสง (alpha 0.14) ที่ปลายกลีบ
+      const petalGrad = ctx.createLinearGradient(16, cy, 180, cy);
+      petalGrad.addColorStop(0, hexToRgba(deepHex, 0.88));
+      petalGrad.addColorStop(0.28, hexToRgba(mainHex, 0.74));
+      petalGrad.addColorStop(0.58, hexToRgba(mainHex, 0.36));
+      petalGrad.addColorStop(0.84, hexToRgba(glowHex, 0.15));
+      petalGrad.addColorStop(1, hexToRgba(glowHex, 0.24));
       traceRosePetal();
-      ctx.fillStyle = sheerGrad;
+      ctx.fillStyle = petalGrad;
       ctx.fill();
 
-      // 2. มิติขอบกลีบม้วน (Rolled Rose Lip) + เงาแอ่งกลีบ + ประกายดาวเวทมนตร์ด้านใน
+      // 2. มิติเรืองแสงด้านในกลีบ + ปลายกลีบม้วนโปร่งแสงเรืองรอง
       ctx.save();
       traceRosePetal();
       ctx.clip();
 
-      // แสงสะท้อนโค้งตามแนวขอบม้วนปลายกลีบกุหลาบ
-      const lipGrad = ctx.createLinearGradient(122, cy, 182, cy);
-      lipGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
-      lipGrad.addColorStop(0.55, hexToRgba(glowHex, 0.24));
-      lipGrad.addColorStop(1, 'rgba(255, 255, 255, 0.44)');
-      ctx.fillStyle = lipGrad;
-      ctx.fillRect(118, 0, 74, h);
-
-      // แอ่งเงาสีเข้มนุ่มๆ ตรงโคนกลีบเพิ่มความลึกแบบกลีบกุหลาบซ้อน
-      const cupGrad = ctx.createRadialGradient(34, cy, 4, 48, cy, 72);
-      cupGrad.addColorStop(0, hexToRgba(deepHex, 0.38));
-      cupGrad.addColorStop(0.65, hexToRgba(deepHex, 0.1));
-      cupGrad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-      ctx.fillStyle = cupGrad;
+      // แกนเรืองแสงสีเข้มอิ่มบริเวณโคนถึงกลางกลีบ (ให้สีเข้มดูเปล่งแสง ไม่ทึบหม่น)
+      const innerCoreGlow = ctx.createRadialGradient(48, cy, 6, 58, cy, 78);
+      innerCoreGlow.addColorStop(0, hexToRgba(mainHex, 0.62));
+      innerCoreGlow.addColorStop(0.5, hexToRgba(glowHex, 0.24));
+      innerCoreGlow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+      ctx.globalCompositeOperation = 'lighter';
+      ctx.fillStyle = innerCoreGlow;
       ctx.fillRect(0, 0, w, h);
 
-      // เส้นโค้งขอบม้วนด้านในกลีบกุหลาบ (สื่อถึงขอบกลีบที่พับโค้งอย่างอ่อนช้อย)
+      // ไอแสงเรืองรองบางเบาบริเวณปลายขอบม้วนของกลีบกุหลาบ
+      const tipRadiance = ctx.createLinearGradient(118, cy, 182, cy);
+      tipRadiance.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      tipRadiance.addColorStop(0.62, hexToRgba(glowHex, 0.22));
+      tipRadiance.addColorStop(1, 'rgba(255, 251, 235, 0.56)');
+      ctx.fillStyle = tipRadiance;
+      ctx.fillRect(114, 0, 78, h);
+
+      // เส้นโค้งขอบม้วนด้านในและเส้นออร่าเวทมนตร์บางๆ
       ctx.beginPath();
-      ctx.moveTo(126, 28);
-      ctx.bezierCurveTo(156, 44, 158, cy - 16, 154, cy);
-      ctx.bezierCurveTo(158, cy + 16, 156, h - 44, 126, h - 28);
-      ctx.strokeStyle = hexToRgba(glowHex, 0.42);
-      ctx.lineWidth = 1.6;
+      ctx.moveTo(128, 28);
+      ctx.bezierCurveTo(158, 44, 160, cy - 16, 156, cy);
+      ctx.bezierCurveTo(160, cy + 16, 158, h - 44, 128, h - 28);
+      ctx.strokeStyle = hexToRgba(glowHex, 0.52);
+      ctx.lineWidth = 1.65;
       ctx.stroke();
 
-      // เส้นโค้งออร่าเวทมนตร์รับรูปหัวใจกลีบ
       ctx.beginPath();
-      ctx.moveTo(34, cy);
-      ctx.bezierCurveTo(64, cy - 38, 118, 42, 148, 52);
-      ctx.moveTo(34, cy);
-      ctx.bezierCurveTo(64, cy + 38, 118, h - 42, 148, h - 52);
-      ctx.strokeStyle = hexToRgba(rimHex, 0.28);
-      ctx.lineWidth = 1.25;
+      ctx.moveTo(32, cy);
+      ctx.bezierCurveTo(64, cy - 36, 118, 42, 148, 52);
+      ctx.moveTo(32, cy);
+      ctx.bezierCurveTo(64, cy + 36, 118, h - 42, 148, h - 52);
+      ctx.strokeStyle = hexToRgba(rimHex, 0.34);
+      ctx.lineWidth = 1.2;
       ctx.stroke();
 
-      // ละอองดาวประกาย 5 ดวงลอยในเนื้อกลีบกุหลาบเวทมนตร์
+      // ละอองดาวประกายเรืองรองบริเวณปลายกลีบโปร่งแสง
       const sparkles = [
-        [108, cy - 30, 4.4],
-        [134, cy + 26, 3.8],
-        [148, cy - 12, 5.2],
-        [82, cy + 18, 3.2],
-        [124, cy, 3.6],
+        [114, cy - 30, 4.4],
+        [138, cy + 26, 3.8],
+        [152, cy - 12, 5.2],
+        [88, cy + 16, 3.2],
+        [130, cy, 3.8],
       ];
       for (const [sx, sy, sr] of sparkles) {
-        ctx.fillStyle = 'rgba(255, 255, 255, 0.9)';
+        ctx.fillStyle = 'rgba(255, 255, 255, 0.92)';
         ctx.beginPath();
         ctx.moveTo(sx, sy - sr);
         ctx.quadraticCurveTo(sx + sr * 0.22, sy - sr * 0.22, sx + sr, sy);
@@ -537,22 +537,27 @@ function getTranslucentRosePetalTexture(deepHex, mainHex, glowHex, rimHex = GOLD
       }
       ctx.restore();
 
-      // 3. ขอบกลีบกุหลาบเรืองแสง (Fresnel Edge) ทำให้เห็นชั้นกลีบกุหลาบโปร่งแสงซ้อนกันอย่างวิจิตร
-      ctx.shadowColor = hexToRgba(mainHex, 0.85);
-      ctx.shadowBlur = 10;
-      const rimGrad = ctx.createLinearGradient(18, cy, 178, cy);
-      rimGrad.addColorStop(0, hexToRgba(mainHex, 0.56));
-      rimGrad.addColorStop(0.52, hexToRgba(rimHex, 0.94));
+      // 3. ขอบกลีบเรืองรองไล่สว่างจัดขึ้นที่ปลายกลีบ (โคนนุ่ม -> ปลายเปล่งรัศมีทอง-ขาว)
+      ctx.shadowColor = hexToRgba(glowHex, 0.95);
+      ctx.shadowBlur = 14;
+      const rimGrad = ctx.createLinearGradient(18, cy, 180, cy);
+      rimGrad.addColorStop(0, hexToRgba(mainHex, 0.45));
+      rimGrad.addColorStop(0.45, hexToRgba(rimHex, 0.88));
+      rimGrad.addColorStop(0.82, hexToRgba(glowHex, 0.96));
       rimGrad.addColorStop(1, '#FFFFFF');
       traceRosePetal();
       ctx.strokeStyle = rimGrad;
-      ctx.lineWidth = 2.5;
+      ctx.lineWidth = 2.6;
       ctx.stroke();
 
       ctx.shadowBlur = 0;
+      const crispTipGrad = ctx.createLinearGradient(70, cy, 180, cy);
+      crispTipGrad.addColorStop(0, 'rgba(255, 255, 255, 0)');
+      crispTipGrad.addColorStop(0.55, 'rgba(255, 251, 235, 0.55)');
+      crispTipGrad.addColorStop(1, '#FFFFFF');
       traceRosePetal();
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.62)';
-      ctx.lineWidth = 0.95;
+      ctx.strokeStyle = crispTipGrad;
+      ctx.lineWidth = 1.25;
       ctx.stroke();
 
       ctx.restore();
@@ -577,7 +582,6 @@ function getMagicalRoseHeartTexture() {
     ctx.arc(cx, cy, 82, 0, Math.PI * 2);
     ctx.fill();
 
-    // กลีบกุหลาบชั้นในสุดม้วนซ้อนวนเกลียว 3 วง (สื่อทรงดอกกุหลาบชัดเจนเมื่อมองจากด้านบน)
     const swirlLayers = [
       { r: 54, count: 4, rot: 0.2, hex: SAKURA, width: 2.2 },
       { r: 36, count: 3, rot: 1.1, hex: GOLD, width: 2.0 },
@@ -591,7 +595,6 @@ function getMagicalRoseHeartTexture() {
         const a1 = a0 + Math.PI * 0.72;
         const aMid = (a0 + a1) / 2;
 
-        // เนื้อกลีบม้วนโปร่งแสง
         ctx.beginPath();
         ctx.arc(cx, cy, layer.r, a0, a1);
         ctx.quadraticCurveTo(
@@ -604,7 +607,6 @@ function getMagicalRoseHeartTexture() {
         ctx.fillStyle = hexToRgba(layer.hex, 0.28);
         ctx.fill();
 
-        // เส้นขอบกลีบม้วนสว่างคม
         ctx.beginPath();
         ctx.arc(cx, cy, layer.r, a0, a1);
         ctx.strokeStyle = hexToRgba(layer.hex, 0.94);
@@ -614,7 +616,6 @@ function getMagicalRoseHeartTexture() {
       }
     }
 
-    // ประกายเกสรเวทมนตร์รอบใจกลางกุหลาบ
     for (let i = 0; i < 10; i++) {
       const a = (i / 10) * Math.PI * 2;
       const dist = i % 2 === 0 ? 64 : 45;
@@ -626,7 +627,6 @@ function getMagicalRoseHeartTexture() {
       ctx.fill();
     }
 
-    // แกนสว่างใจกลางดอกตูม
     ctx.fillStyle = '#FFFFFF';
     ctx.beginPath();
     ctx.arc(cx, cy, 8, 0, Math.PI * 2);
@@ -637,12 +637,12 @@ function getMagicalRoseHeartTexture() {
 
 // ==================== Texture 6: ดอกกุหลาบโปร่งแสงซ้อน 2 ชั้นสำหรับทุ่งดอกไม้ ====================
 function getTranslucentMeadowRoseTexture(outerHex, innerHex, coreHex = '#FDE047') {
-  return getLocalTexture(`nadia:sheer_meadow_rose_v3:${outerHex}:${innerHex}:${coreHex}`, 96, 96, (ctx, w, h) => {
+  return getLocalTexture(`nadia:sheer_meadow_rose_v4:${outerHex}:${innerHex}:${coreHex}`, 96, 96, (ctx, w, h) => {
     const cx = w / 2;
     const cy = h / 2;
 
     const halo = ctx.createRadialGradient(cx, cy, 4, cx, cy, 44);
-    halo.addColorStop(0, hexToRgba(outerHex, 0.42));
+    halo.addColorStop(0, hexToRgba(outerHex, 0.44));
     halo.addColorStop(0.65, hexToRgba(outerHex, 0.14));
     halo.addColorStop(1, hexToRgba(outerHex, 0));
     ctx.fillStyle = halo;
@@ -650,18 +650,18 @@ function getTranslucentMeadowRoseTexture(outerHex, innerHex, coreHex = '#FDE047'
     ctx.arc(cx, cy, 44, 0, Math.PI * 2);
     ctx.fill();
 
-    const drawRoseRing = (count, radius, rotOffset, fillAlpha, strokeAlpha) => {
+    const drawRoseRing = (count, radius, rotOffset, baseAlpha, tipAlpha, strokeAlpha) => {
       ctx.save();
       ctx.translate(cx, cy);
       for (let i = 0; i < count; i++) {
         ctx.save();
         ctx.rotate(rotOffset + (i * Math.PI * 2) / count);
-        const grad = ctx.createRadialGradient(radius * 0.65, 0, 2, radius * 0.52, 0, radius * 0.65);
-        grad.addColorStop(0, `rgba(255, 255, 255, ${fillAlpha * 1.25})`);
-        grad.addColorStop(0.45, hexToRgba(innerHex, fillAlpha));
-        grad.addColorStop(1, hexToRgba(outerHex, fillAlpha * 1.15));
+        // ไล่สีโคนเข้มเรืองแสง -> ปลายโปร่งแสงเรืองรองเข้าชุดกับดอกใหญ่
+        const grad = ctx.createLinearGradient(2, 0, radius, 0);
+        grad.addColorStop(0, hexToRgba(outerHex, baseAlpha));
+        grad.addColorStop(0.5, hexToRgba(innerHex, baseAlpha * 0.52));
+        grad.addColorStop(1, `rgba(255, 251, 235, ${tipAlpha})`);
 
-        // กลีบกุหลาบจิ๋วปลายแผ่กว้างหยักอ่อนๆ
         ctx.beginPath();
         ctx.moveTo(2, -2);
         ctx.bezierCurveTo(radius * 0.25, -radius * 0.56, radius * 0.78, -radius * 0.68, radius * 0.96, -radius * 0.24);
@@ -678,11 +678,9 @@ function getTranslucentMeadowRoseTexture(outerHex, innerHex, coreHex = '#FDE047'
       ctx.restore();
     };
 
-    // ชั้นนอก 5 กลีบกุหลาบ + ชั้นใน 4 กลีบซ้อนสับหว่าง
-    drawRoseRing(5, 36, 0, 0.42, 0.88);
-    drawRoseRing(4, 22, Math.PI / 5, 0.52, 0.95);
+    drawRoseRing(5, 36, 0, 0.72, 0.22, 0.9);
+    drawRoseRing(4, 22, Math.PI / 5, 0.78, 0.28, 0.96);
 
-    // ก้นหอยกุหลาบตูมตรงกลาง
     ctx.save();
     ctx.strokeStyle = '#FFFFFF';
     ctx.lineWidth = 1.45;
@@ -1867,7 +1865,7 @@ export const PIXI_NADIA_HANDLERS = {
     });
   },
 
-  // ==================== 6. ★ BURST 4 ช่วง: วงแหวนเวท 3 ชั้น -> มหากุหลาบเวทมนตร์โปร่งแสง 4 ชั้น -> ระเบิดแสง+ผีเสื้อ 24 ตัว -> ทุ่งกุหลาบ 38 ดอก ====================
+  // ==================== 6. ★ BURST 4 ช่วง: วงแหวนเวท 3 ชั้น -> มหากุหลาบ 2 ชั้นโคนเข้มเรืองแสงปลายโปร่งแสง -> ระเบิด+ผีเสื้อ 24 ตัว -> ทุ่งกุหลาบ 38 ดอก ====================
   wrath_of_the_ancient_tree(fx, { fxCenter, areaR }) {
     fx.setDuration(4000);
     const climaxAt = 1480;       // ตรงกับ impactMs = 1500ms ใน vfxTimeline.js
@@ -1875,7 +1873,7 @@ export const PIXI_NADIA_HANDLERS = {
     const dissolveDur = 500;
     const meadowStart = 1920;
 
-    // 1. พื้นพนาราตรีเข้มนุ่มๆ คุมคอนทราสต์ให้วงแหวนเวทและกลีบกุหลาบโปร่งแสงเด่นชัด
+    // 1. พื้นพนาราตรีเข้มนุ่มๆ คุมคอนทราสต์ให้วงแหวนเวทและกลีบกุหลาบเด่นชัด
     addGroveBackdrop(fx, fxCenter.x, fxCenter.y, areaR * 2.75, {
       dur: 3880,
       peak: 0.82,
@@ -1995,59 +1993,35 @@ export const PIXI_NADIA_HANDLERS = {
       };
     });
 
-    // 4. ช่วงที่ 2 (480–1480ms): มหากุหลาบเวทมนตร์โปร่งแสง 4 ชั้นซ้อน (โคนแคบ-ปลายแผ่กว้างม้วนขอบ)
+    // 4. ช่วงที่ 2 (480–1480ms): มหากุหลาบเวทมนตร์ 2 ชั้น (โคนเข้มเรืองแสง -> ปลายโปร่งแสงและเรืองรอง)
     const blossomRoot = new Container();
     blossomRoot.position.set(fxCenter.x, fxCenter.y);
     fx.addChild(blossomRoot);
 
     const tierSpecs = [
-      // ชั้น 1 (นอกสุด — 9 กลีบกุหลาบกว้างสีม่วงอเมทิสต์ขอบทอง)
-      {
-        count: 9,
-        startMs: 480,
-        openDur: 480,
-        petalW: areaR * 1.04,
-        petalH: areaR * 0.96,
-        offsetAngle: 0,
-        rotSpeed: 0.14,
-        maxAlpha: 0.8,
-        tex: getTranslucentRosePetalTexture('#4C1D95', '#A855F7', '#F5D0FE', GOLD),
-      },
-      // ชั้น 2 (8 กลีบกุหลาบกว้างสีแดงกุหลาบ-ซากุระขอบมุก)
+      // ชั้นนอก (8 กลีบกุหลาบใหญ่: โคนม่วงอเมทิสต์เข้มเรืองแสง -> ปลายโปร่งแสงเรืองรองสีมุก-ทอง)
       {
         count: 8,
-        startMs: 660,
-        openDur: 460,
-        petalW: areaR * 0.84,
-        petalH: areaR * 0.8,
+        startMs: 480,
+        openDur: 540,
+        petalW: areaR * 1.08,
+        petalH: areaR * 1.02,
+        offsetAngle: 0,
+        rotSpeed: 0.15,
+        maxAlpha: 0.92,
+        tex: getTranslucentRosePetalTexture('#4C1D95', '#A855F7', '#F5D0FE', GOLD),
+      },
+      // ชั้นใน (6 กลีบสับหว่าง: โคนแดงกุหลาบ-ซากุระเข้มเรืองแสง -> ปลายโปร่งแสงเรืองรองสีมุกขาว)
+      {
+        count: 6,
+        startMs: 740,
+        openDur: 500,
+        petalW: areaR * 0.74,
+        petalH: areaR * 0.74,
         offsetAngle: Math.PI / 8,
-        rotSpeed: -0.19,
-        maxAlpha: 0.83,
-        tex: getTranslucentRosePetalTexture('#881337', '#F43F5E', '#FECDD3', PEARL),
-      },
-      // ชั้น 3 (7 กลีบกุหลาบสีชมพูซากุระ-มรกตเวทมนตร์)
-      {
-        count: 7,
-        startMs: 840,
-        openDur: 440,
-        petalW: areaR * 0.65,
-        petalH: areaR * 0.64,
-        offsetAngle: 0.3,
-        rotSpeed: 0.24,
-        maxAlpha: 0.85,
-        tex: getTranslucentRosePetalTexture('#9D174D', SAKURA, '#FCE7F3', GOLD),
-      },
-      // ชั้น 4 (ในสุด — 5 กลีบกุหลาบโอบใจกลางสีทองพีช-มุก)
-      {
-        count: 5,
-        startMs: 1020,
-        openDur: 380,
-        petalW: areaR * 0.47,
-        petalH: areaR * 0.49,
-        offsetAngle: Math.PI / 5,
-        rotSpeed: -0.29,
-        maxAlpha: 0.88,
-        tex: getTranslucentRosePetalTexture('#B45309', GOLD, '#FFFBEB', '#FFFFFF'),
+        rotSpeed: -0.22,
+        maxAlpha: 0.94,
+        tex: getTranslucentRosePetalTexture('#881337', '#F43F5E', '#FCE7F3', PEARL),
       },
     ];
 
@@ -2066,7 +2040,7 @@ export const PIXI_NADIA_HANDLERS = {
         petals.push({
           node: sp,
           baseAng: spec.offsetAngle + (i / spec.count) * Math.PI * 2,
-          stagger: i * 16,
+          stagger: i * 20,
         });
       }
       blossomRoot.addChild(tierGroup);
@@ -2076,8 +2050,8 @@ export const PIXI_NADIA_HANDLERS = {
     // ใจกลางกุหลาบตูมวนเกลียว
     const magicHeart = new Sprite(getMagicalRoseHeartTexture());
     magicHeart.anchor.set(0.5);
-    magicHeart.width = areaR * 0.54;
-    magicHeart.height = areaR * 0.54;
+    magicHeart.width = areaR * 0.5;
+    magicHeart.height = areaR * 0.5;
     magicHeart.alpha = 0;
     magicHeart.blendMode = 'normal';
     blossomRoot.addChild(magicHeart);
@@ -2171,7 +2145,7 @@ export const PIXI_NADIA_HANDLERS = {
         rm.node.alpha = Math.sin(p * Math.PI) * 0.96;
       }
 
-      // --- ช่วง 2: มหากุหลาบเวทมนตร์โปร่งแสง 4 ชั้นผลิบานวนเกลียว -> สลายออกตอน 1880–2380ms ---
+      // --- ช่วง 2: มหากุหลาบเวทมนตร์ 2 ชั้นผลิบานวนเกลียว -> สลายออกตอน 1880–2380ms ---
       const dissolveP =
         mt < dissolveStart ? 0 : Math.min(1, (mt - dissolveStart) / dissolveDur);
       const blossomAlpha = 1 - easeInOutCubic(dissolveP);
@@ -2203,9 +2177,9 @@ export const PIXI_NADIA_HANDLERS = {
         }
       }
 
-      if (mt >= 900 && blossomAlpha > 0.01) {
-        const hp = easeOutExpo(Math.min(1, (mt - 900) / 520));
-        const heartSize = areaR * (0.2 + hp * 0.42) * climaxPulse * (1 + dissolveP * 0.3);
+      if (mt >= 860 && blossomAlpha > 0.01) {
+        const hp = easeOutExpo(Math.min(1, (mt - 860) / 520));
+        const heartSize = areaR * (0.18 + hp * 0.36) * climaxPulse * (1 + dissolveP * 0.3);
         magicHeart.width = heartSize;
         magicHeart.height = heartSize;
         magicHeart.rotation = sec * 0.48;
