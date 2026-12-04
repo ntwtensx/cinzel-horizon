@@ -20,6 +20,53 @@ import { getVfxTimeline } from '../utils/vfxTimeline.js';
 
 const REACTION_PASS_EVENT = 'combat:reaction_pass';
 
+const HERO_SFX_STYLE_MAP = {
+  // นาเดีย
+  thorn_whip: 'nadia',
+  natures_wrath: 'nadia',
+  vine_ensnarement: 'nadia',
+  sylvan_shield: 'nadia',
+  blossom_of_benevolence: 'nadia',
+  wrath_of_the_ancient_tree: 'nadia',
+  // เอลิเซีย
+  starfall_bolts: 'elysia',
+  celestial_aegis_dome: 'elysia',
+  supernova_detonation: 'elysia',
+  starlight_mend: 'elysia',
+  astral_stasis: 'elysia',
+  astral_dragons_breath: 'elysia',
+  // เอลรันโด
+  luminous_bolt: 'elrando',
+  forked_lightning: 'elrando',
+  lightning_shackles: 'elrando',
+  wrath_of_lightning: 'elrando',
+  cataclysmic_horizon: 'elrando',
+  // เดเมียน
+  vicious_chord: 'demian',
+  symphony_of_healing: 'demian',
+  ballad_of_valor: 'demian',
+  melody_of_mesmerism: 'demian',
+  epic_tale_of_resilience: 'demian',
+  grand_finale: 'demian',
+  // เมเปิ้ล
+  razor_dash: 'maple',
+  vanish_strike: 'maple',
+  shadow_evasion: 'maple',
+  blink_step: 'maple',
+  phantom_eclipse: 'maple',
+};
+
+const VALID_HERO_SFX_PROFILES = new Set(['nadia', 'elysia', 'elrando', 'demian', 'maple']);
+
+function resolveHeroSfxProfile(style, casterCharacterId = '') {
+  if (style && HERO_SFX_STYLE_MAP[style]) {
+    return HERO_SFX_STYLE_MAP[style];
+  }
+  const cid = String(casterCharacterId || '').toLowerCase();
+  if (VALID_HERO_SFX_PROFILES.has(cid)) return cid;
+  return '';
+}
+
 // กันกรณีเซิร์ฟเวอร์ส่ง style/sfx สำรองสำหรับท่า custom ของมอนสเตอร์ 2 โหมด
 function normalizeVfxPayload(vfx) {
   if (!vfx) return vfx;
@@ -315,6 +362,9 @@ export function useSocketSync() {
       mapStore.addVfx(vfx);
 
       if (tl.hasSkillVfx) {
+        const casterTok = (mapStore.tokens || []).find((t) => t.id === vfx?.casterId) || null;
+        const heroProfile = resolveHeroSfxProfile(tl.style, casterTok?.characterId || vfx?.casterCharacterId);
+
         if (tl.hasRoll) {
           playSfx('dice');
           scheduleSceneTimer(() => {
@@ -331,7 +381,8 @@ export function useSocketSync() {
         }
 
         if (tl.isBurst) {
-          scheduleSceneTimer(() => playSfx('warp'), tl.cutInStartMs);
+          const cutInSfx = heroProfile ? `burst_cutin_${heroProfile}` : 'warp';
+          scheduleSceneTimer(() => playSfx(cutInSfx), tl.cutInStartMs);
         }
 
         if (tl.castDurationMs > 0) {
@@ -340,7 +391,9 @@ export function useSocketSync() {
               ? 'monster_growl'
               : tl.style === 'monster_blast'
                 ? 'monster_dark_charge'
-                : 'cast_charge';
+                : heroProfile
+                  ? `charge_${heroProfile}`
+                  : 'cast_charge';
           scheduleSceneTimer(() => playSfx(chargeSfx), tl.castStartMs);
         }
 

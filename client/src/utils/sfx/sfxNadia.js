@@ -2,195 +2,176 @@ import {
   playAirWhoosh,
   playLeafFlutter,
   playPunchBoom,
-  playSoftHarp,
   playSparkleScatter,
+  playTwigSnap,
   playVacuumSuck,
-  playWoodFlute,
+  playWaterDroplet,
+  playWoodMarimba,
 } from './sfxCore.js';
 
-// คีย์ F Major Pentatonic (F, G, A, C, D) — อบอุ่น นุ่มนวล ธรรมชาติ
-const F_PENTA_MID = [349.23, 392.0, 440.0, 523.25, 587.33, 698.46];
-const F_PENTA_HIGH = [698.46, 783.99, 880.0, 1046.5, 1174.66];
+const WOOD_NOTES = [293.66, 349.23, 392.0, 440.0, 523.25, 587.33];
+const DROPLET_NOTES = [420, 510, 620, 740, 880];
 
 export const SFX_NADIA_HANDLERS = {
-  // 1. แส้หนามพฤกษา: ลมพริ้วตวัดเถา + เสียงใบไม้เสียดสี -> เกี่ยวรัด (0.28s) -> กระชากแน่น (0.56s)
+  // 1. แส้หนามพฤกษา — [จังหวะกายภาพล้วน ไม่มีโน้ตดนตรี]: ฟาดแส้แห้งคม -> กิ่งไม้รัดดังกึ๊ก -> กระชากควับ!
   thorn_whip(engine) {
     playAirWhoosh(engine, {
-      start: 0.02,
-      duration: 0.25,
-      startFreq: 360,
-      peakFreq: 2100,
-      endFreq: 680,
-      q: 1.8,
-      gain: 0.24,
-      soft: true,
-      wet: 0.48,
+      start: 0.01,
+      duration: 0.22,
+      startFreq: 480,
+      peakFreq: 2600,
+      endFreq: 720,
+      q: 2.0,
+      gain: 0.25,
+      soft: false,
+      wet: 0.22,
+      panStart: -0.4,
+      panEnd: 0.4,
     });
-    playLeafFlutter(engine, { start: 0.05, span: 0.24, count: 4, gain: 0.095, wet: 0.5 });
+    // กิ่งหนามรัดตัว (0.28s)
+    playTwigSnap(engine, { start: 0.27, freq: 1950, gain: 0.24, wet: 0.2 });
+    playTwigSnap(engine, { start: 0.31, freq: 2450, gain: 0.18, wet: 0.2, pan: 0.25 });
 
-    // เกี่ยวรัดเป้าหมายที่ 0.28s
-    playSoftHarp(engine, { freq: 349.23, start: 0.28, duration: 0.42, gain: 0.095, wet: 0.62 });
-    playPunchBoom(engine, { start: 0.28, startFreq: 112, endFreq: 56, duration: 0.16, gain: 0.16, bodyGain: 0.08, wet: 0.35 });
-
-    // กระชากกลับ + กลีบดอกไม้ฟุ้งที่ 0.55s (ซิงค์ impactMs = 580ms)
+    // กระชากกลับรุนแรง (0.54–0.58s ตรง impactMs = 580ms)
     playAirWhoosh(engine, {
       start: 0.49,
-      duration: 0.19,
-      startFreq: 580,
-      peakFreq: 2800,
-      endFreq: 860,
-      q: 2.1,
-      gain: 0.24,
+      duration: 0.16,
+      startFreq: 720,
+      peakFreq: 3200,
+      endFreq: 960,
+      q: 2.2,
+      gain: 0.26,
       soft: false,
-      wet: 0.45,
-      panStart: 0.35,
-      panEnd: -0.35,
+      wet: 0.24,
+      panStart: 0.4,
+      panEnd: -0.4,
     });
-    playPunchBoom(engine, { start: 0.55, startFreq: 136, endFreq: 44, duration: 0.36, gain: 0.3, bodyGain: 0.16, wet: 0.48 });
-    playWoodFlute(engine, { freq: 698.46, endFreq: 880.0, start: 0.55, duration: 0.38, attack: 0.03, gain: 0.085, wet: 0.72 });
-    playLeafFlutter(engine, { start: 0.56, span: 0.48, count: 6, gain: 0.09, wet: 0.62 });
+    playPunchBoom(engine, { start: 0.55, startFreq: 132, endFreq: 46, duration: 0.28, gain: 0.28, bodyGain: 0.14, wet: 0.25 });
+    playTwigSnap(engine, { start: 0.56, freq: 2800, gain: 0.22, wet: 0.22 });
+    playLeafFlutter(engine, { start: 0.58, span: 0.36, count: 5, gain: 0.095, wet: 0.3 });
   },
 
-  // 2. พิโรธแห่งพงไพร: เปิดประตูวงรีบุปผาด้วยขลุ่ยไม้+พิณ (0-0.24s) -> ยิงลำแสงลมพฤกษานุ่มแน่น (0.24s) -> ตุ้มบุปผา + กลีบพริ้ว (0.48s)
+  // 2. พิโรธแห่งพงไพร — [เคาะไม้เปิดประตู 3 จังหวะ -> ลม+มวลน้ำพุ่งยาว -> ตุ้มบุปผา + หยดน้ำแตก]
   natures_wrath(engine) {
-    // เปิดประตูวงรีบุปผาหน้าผู้ร่าย
-    [349.23, 440.0, 523.25, 698.46].forEach((f, i) => {
-      playSoftHarp(engine, { freq: f, start: i * 0.044, duration: 0.62, gain: 0.095, wet: 0.78, pan: (i - 1.5) * 0.22 });
-    });
-    playWoodFlute(engine, { freq: 698.46, endFreq: 880.0, start: 0.04, duration: 0.26, attack: 0.045, gain: 0.09, wet: 0.76 });
+    // ไม้ไผ่เคาะ 3 จังหวะเปิดประตูวงรีตั้งฉาก (0 / 0.075 / 0.15s)
+    playWoodMarimba(engine, { freq: 349.23, start: 0, duration: 0.22, gain: 0.15, wet: 0.28, pan: -0.3 });
+    playWoodMarimba(engine, { freq: 440.0, start: 0.075, duration: 0.22, gain: 0.16, wet: 0.28, pan: 0.3 });
+    playWoodMarimba(engine, { freq: 523.25, start: 0.15, duration: 0.28, gain: 0.18, wet: 0.32, pan: 0 });
 
-    // ยิงลำแสงออกจากประตู (0.24s)
-    playPunchBoom(engine, { start: 0.24, startFreq: 118, endFreq: 50, duration: 0.3, gain: 0.22, bodyGain: 0.14, wet: 0.52 });
+    // ยิงลำแสงมวลลม-น้ำป่าพุ่งฝ่าอากาศ (0.24s)
+    playPunchBoom(engine, { start: 0.24, startFreq: 120, endFreq: 50, duration: 0.26, gain: 0.24, bodyGain: 0.16, wet: 0.35 });
     playAirWhoosh(engine, {
       start: 0.23,
-      duration: 0.4,
-      startFreq: 380,
-      peakFreq: 2100,
-      endFreq: 560,
-      q: 1.35,
-      gain: 0.27,
+      duration: 0.42,
+      startFreq: 340,
+      peakFreq: 1850,
+      endFreq: 480,
+      q: 1.2,
+      gain: 0.3,
       soft: true,
-      wet: 0.66,
-      panStart: -0.35,
-      panEnd: 0.35,
+      wet: 0.44,
+      panStart: -0.4,
+      panEnd: 0.4,
     });
-    playLeafFlutter(engine, { start: 0.25, span: 0.32, count: 5, gain: 0.085, wet: 0.6 });
+    playWaterDroplet(engine, { startFreq: 540, start: 0.26, duration: 0.1, gain: 0.12, pan: -0.2 });
+    playWaterDroplet(engine, { startFreq: 680, start: 0.34, duration: 0.1, gain: 0.12, pan: 0.2 });
 
-    // ปะทะเป้าหมายที่ 0.48s: ตุ้มนุ่มแน่น + เสียงขลุ่ยไม้คู่ประสาน + กลีบดอกไม้และผีเสื้อพริ้ว
-    playPunchBoom(engine, { start: 0.47, startFreq: 132, endFreq: 42, duration: 0.48, gain: 0.33, bodyGain: 0.18, wet: 0.55 });
-    playWoodFlute(engine, { freq: 880.0, start: 0.48, duration: 0.75, attack: 0.04, gain: 0.095, wet: 0.82, pan: -0.2 });
-    playWoodFlute(engine, { freq: 1046.5, start: 0.52, duration: 0.72, attack: 0.05, gain: 0.075, wet: 0.84, pan: 0.22 });
-    playLeafFlutter(engine, { start: 0.5, span: 0.78, count: 9, gain: 0.095, wet: 0.7 });
-    playSparkleScatter(engine, { start: 0.52, span: 0.78, count: 7, notes: F_PENTA_HIGH, gain: 0.048, style: 'harp', wet: 0.82 });
+    // กระแทกเป้าที่ 0.48s: ตุ้มแน่นนุ่ม + เสียงใบไม้กระจาย + หยดน้ำค้างแตกประปราย
+    playPunchBoom(engine, { start: 0.47, startFreq: 134, endFreq: 40, duration: 0.44, gain: 0.34, bodyGain: 0.2, wet: 0.38 });
+    playLeafFlutter(engine, { start: 0.49, span: 0.65, count: 8, gain: 0.11, wet: 0.4 });
+    playSparkleScatter(engine, { start: 0.5, span: 0.68, count: 7, notes: DROPLET_NOTES, gain: 0.11, style: 'droplet' });
   },
 
-  // 3. เถาวัลย์พันธนาการ: เถาเลื้อยและใบไม้เสียดสีรอบวง -> รัดล็อกเป้าหมาย (0.52s) + พิณไม้ละมุน
+  // 3. เถาวัลย์พันธนาการ — [Staccato กิ่งไม้ลั่นแตกกร๊อบแกร๊บรอบทิศ -> รากไม้ยึดพื้นทึบ]
   vine_ensnarement(engine) {
-    playLeafFlutter(engine, { start: 0.02, span: 0.48, count: 9, gain: 0.11, wet: 0.6 });
-    [0.04, 0.18, 0.32].forEach((t, i) => {
-      playSoftHarp(engine, { freq: F_PENTA_MID[i], start: t, duration: 0.52, gain: 0.085, wet: 0.72, pan: (i - 1) * 0.35 });
-    });
-
-    // จังหวะเถาวัลย์รัดล็อกเป้าหมายที่ 0.52s
-    playPunchBoom(engine, { start: 0.5, startFreq: 108, endFreq: 38, duration: 0.52, gain: 0.32, bodyGain: 0.18, wet: 0.52 });
-    playWoodFlute(engine, { freq: 523.25, endFreq: 440.0, start: 0.52, duration: 0.55, attack: 0.04, gain: 0.09, wet: 0.78 });
-    playSparkleScatter(engine, { start: 0.55, span: 0.7, count: 6, notes: F_PENTA_MID, gain: 0.05, style: 'harp', wet: 0.78 });
-  },
-
-  // 4. ปราการพฤกษา: ลมใบไม้หมุนถักทอโดม + ขลุ่ยไม้ประสานคอร์ด Fmaj อุ่นๆ (ล็อกที่ 0.42s)
-  sylvan_shield(engine) {
-    playAirWhoosh(engine, { start: 0.02, duration: 0.52, startFreq: 320, peakFreq: 1450, endFreq: 620, q: 1.4, gain: 0.15, soft: true, wet: 0.78 });
-    playLeafFlutter(engine, { start: 0.04, span: 0.55, count: 8, gain: 0.09, wet: 0.72 });
-
-    [349.23, 523.25, 698.46, 880.0].forEach((f, i) => {
-      playWoodFlute(engine, {
-        freq: f,
-        start: 0.08 + i * 0.075,
-        duration: 0.95,
-        attack: 0.08,
-        gain: 0.075,
-        breathGain: 0.035,
-        wet: 0.85,
-        pan: (i - 1.5) * 0.25,
-      });
-    });
-
-    playPunchBoom(engine, { start: 0.41, startFreq: 112, endFreq: 54, duration: 0.45, gain: 0.22, bodyGain: 0.1, wet: 0.62 });
-    playSoftHarp(engine, { freq: 698.46, start: 0.42, duration: 1.0, gain: 0.11, wet: 0.84 });
-  },
-
-  // 5. บุปผาการุณย์: สายลมฤดูใบไม้ผลิ + ทำนองขลุ่ยไม้เยียวยา (F5 -> G5 -> A5 -> C6) คู่พิณไนลอน
-  blossom_of_benevolence(engine) {
-    playAirWhoosh(engine, { start: 0, duration: 0.88, startFreq: 420, peakFreq: 1700, endFreq: 760, q: 1.25, gain: 0.14, soft: true, wet: 0.84 });
-    playLeafFlutter(engine, { start: 0.06, span: 1.05, count: 11, gain: 0.085, wet: 0.76 });
-
-    // ทำนองขลุ่ยไม้พริ้วละมุน
+    // เสียงกิ่งไม้เลื้อยงอกแตกเปรี๊ยะๆ เป็นจังหวะไม่สม่ำเสมอรอบวง (ซ้าย-ขวา)
     [
-      { t: 0.05, f: 698.46, d: 0.52 },
-      { t: 0.22, f: 783.99, d: 0.52 },
-      { t: 0.39, f: 880.0, d: 0.68 },
-      { t: 0.58, f: 1046.5, d: 0.95 },
-    ].forEach((n, i) => {
-      playWoodFlute(engine, { freq: n.f, start: n.t, duration: n.d, attack: 0.06, gain: 0.095, wet: 0.86, pan: (i - 1.5) * 0.2 });
+      { t: 0.03, f: 1600, p: -0.6 },
+      { t: 0.11, f: 2300, p: 0.55 },
+      { t: 0.17, f: 1850, p: -0.35 },
+      { t: 0.28, f: 2600, p: 0.45 },
+      { t: 0.35, f: 1700, p: -0.5 },
+      { t: 0.43, f: 2150, p: 0.2 },
+    ].forEach((s) => {
+      playTwigSnap(engine, { start: s.t, freq: s.f, gain: 0.2, wet: 0.24, pan: s.p });
     });
+    playLeafFlutter(engine, { start: 0.05, span: 0.48, count: 7, gain: 0.1, wet: 0.32 });
 
-    F_PENTA_MID.forEach((f, i) => {
-      playSoftHarp(engine, { freq: f, start: 0.04 + i * 0.082, duration: 1.25, gain: 0.09, wet: 0.86, pan: (i - 2.5) * 0.18 });
-    });
+    // รัดล็อกเป้าหมายลงพื้นแน่นทึบที่ 0.52s
+    playPunchBoom(engine, { start: 0.51, startFreq: 102, endFreq: 36, duration: 0.46, gain: 0.34, bodyGain: 0.2, wet: 0.35 });
+    playWoodMarimba(engine, { freq: 261.63, start: 0.52, duration: 0.36, gain: 0.16, wet: 0.3 });
+    playTwigSnap(engine, { start: 0.53, freq: 1500, gain: 0.24, wet: 0.22 });
   },
 
-  // 6. ★ BURST พิโรธแห่งมหาพฤกษา: เปิดวงเวท (0-0.24s) -> กลีบใหญ่ 3 ชั้น + กลีบ 36 กลีบพัดวน (0.22-1.18s) -> หุบดูดลม (1.22-1.46s) -> ตู้มมหาพฤกษา (1.48s) -> ทุ่งดอกไม้กระเพื่อมน้ำ
+  // 4. ปราการพฤกษา — [กระดิ่งไม้ไผ่เคาะจังหวะธรรมชาติ -> กางเกราะไม้อุ่นทึบ (0.42s)]
+  sylvan_shield(engine) {
+    // กระดิ่งไม้ไผ่กระทบกันแบบจังหวะไม่เท่ากัน (Organic Bamboo Chime)
+    [
+      { t: 0.02, f: 392.0, p: -0.45 },
+      { t: 0.09, f: 523.25, p: 0.4 },
+      { t: 0.19, f: 440.0, p: -0.2 },
+      { t: 0.25, f: 587.33, p: 0.35 },
+      { t: 0.34, f: 698.46, p: 0 },
+    ].forEach((b) => {
+      playWoodMarimba(engine, { freq: b.f, start: b.t, duration: 0.38, gain: 0.14, wet: 0.36, pan: b.p });
+    });
+    playLeafFlutter(engine, { start: 0.08, span: 0.45, count: 6, gain: 0.085, wet: 0.38 });
+
+    // กางโดมพิทักษ์ที่ 0.42s
+    playPunchBoom(engine, { start: 0.41, startFreq: 108, endFreq: 52, duration: 0.38, gain: 0.24, bodyGain: 0.12, wet: 0.38 });
+    playWoodMarimba(engine, { freq: 349.23, start: 0.42, duration: 0.52, gain: 0.17, wet: 0.42 });
+    playWaterDroplet(engine, { startFreq: 580, start: 0.46, duration: 0.12, gain: 0.13, pan: -0.3 });
+    playWaterDroplet(engine, { startFreq: 740, start: 0.56, duration: 0.12, gain: 0.12, pan: 0.3 });
+  },
+
+  // 5. บุปผาการุณย์ — [หยดน้ำค้างชุ่มฉ่ำ + มาริมบาไม้ ไร้เสียงลมฟุ้งและไร้แรงกระแทก]
+  blossom_of_benevolence(engine) {
+    [
+      { t: 0.02, d: 440, w: 349.23, p: -0.4 },
+      { t: 0.16, d: 550, w: 440.0, p: 0.35 },
+      { t: 0.3, d: 660, w: 523.25, p: -0.2 },
+      { t: 0.42, d: 780, w: 698.46, p: 0.25 },
+      { t: 0.58, d: 880, w: 587.33, p: 0 },
+    ].forEach((step) => {
+      playWaterDroplet(engine, { startFreq: step.d, start: step.t, duration: 0.12, gain: 0.14, wet: 0.42, pan: step.p });
+      playWoodMarimba(engine, { freq: step.w, start: step.t + 0.03, duration: 0.48, gain: 0.14, wet: 0.42, pan: -step.p * 0.6 });
+    });
+    playLeafFlutter(engine, { start: 0.15, span: 0.85, count: 7, gain: 0.07, wet: 0.4 });
+    playSparkleScatter(engine, { start: 0.62, span: 0.72, count: 7, notes: DROPLET_NOTES, gain: 0.1, style: 'droplet' });
+  },
+
+  // 6. ★ BURST พิโรธแห่งมหาพฤกษา — [รากสั่นสะเทือน -> กลีบผลิด้วยไม้+หยดน้ำ -> สูบเงียบ -> แผ่นดินไหวทุ่งดอกไม้และฝนหยดน้ำค้าง]
   wrath_of_the_ancient_tree(engine) {
-    // องก์ 1: ลมป่าพัดวน + ขลุ่ยไม้เสียงต่ำกังวาน
-    playAirWhoosh(engine, { start: 0, duration: 0.62, startFreq: 240, peakFreq: 1250, endFreq: 480, gain: 0.18, soft: true, wet: 0.78 });
-    playWoodFlute(engine, { freq: 349.23, start: 0.04, duration: 0.88, attack: 0.1, gain: 0.11, wet: 0.84 });
-    [174.61, 261.63, 349.23].forEach((f, i) => {
-      playSoftHarp(engine, { freq: f, start: i * 0.08, duration: 1.05, gain: 0.1, wet: 0.84 });
+    // องก์ 1 (0–0.22s): รากไม้ใหญ่สั่นใต้ดิน + กิ่งไม้แตกขยายวงเวท
+    playPunchBoom(engine, { start: 0, startFreq: 84, endFreq: 32, duration: 0.52, gain: 0.32, bodyGain: 0.2, wet: 0.42 });
+    playTwigSnap(engine, { start: 0.05, freq: 1400, gain: 0.22, pan: -0.5 });
+    playTwigSnap(engine, { start: 0.14, freq: 1850, gain: 0.22, pan: 0.5 });
+
+    // องก์ 2 (0.22–1.18s): กลีบดอกไม้ใหญ่ 3 ชั้นผลิบานทีละกลีบ (ไม้เคาะสลับหยดน้ำตามจังหวะกลีบ) + กลีบ 36 กลีบพัดวน
+    const petalTimes = [0.22, 0.31, 0.4, 0.49, 0.58, 0.68, 0.78, 0.89, 1.0, 1.1];
+    petalTimes.forEach((t, i) => {
+      const pan = Math.sin(i * 1.2) * 0.55;
+      if (i % 2 === 0) {
+        playWoodMarimba(engine, { freq: WOOD_NOTES[i % WOOD_NOTES.length], start: t, duration: 0.36, gain: 0.14, wet: 0.38, pan });
+      } else {
+        playWaterDroplet(engine, { startFreq: DROPLET_NOTES[i % DROPLET_NOTES.length], start: t, duration: 0.11, gain: 0.13, wet: 0.42, pan });
+      }
+    });
+    playLeafFlutter(engine, { start: 0.24, span: 0.94, count: 14, gain: 0.095, wet: 0.42 });
+
+    // องก์ 2.5 (1.22–1.46s): ดอกไม้หุบสูบอากาศเงียบ
+    playVacuumSuck(engine, { start: 1.24, duration: 0.22, startFreq: 1650, endFreq: 130, gain: 0.24, wet: 0.25 });
+
+    // องก์ 3 (1.48s): ระเบิดมหาพฤกษา (แผ่นดินไหวต่ำหนัก + ลมใบไม้พัดกระจาย)
+    playPunchBoom(engine, { start: 1.48, startFreq: 118, endFreq: 26, duration: 1.05, gain: 0.46, bodyGain: 0.28, wet: 0.52 });
+    playAirWhoosh(engine, { start: 1.48, duration: 0.65, startFreq: 280, peakFreq: 2100, endFreq: 380, q: 1.0, gain: 0.28, soft: true, wet: 0.55 });
+    [293.66, 349.23, 440.0, 587.33].forEach((f, i) => {
+      playWoodMarimba(engine, { freq: f, start: 1.49 + i * 0.03, duration: 0.65, gain: 0.15, wet: 0.48, pan: (i - 1.5) * 0.3 });
     });
 
-    // องก์ 2: กลีบดอกไม้ใหญ่ผลิทีละกลีบ + กลีบ 36 กลีบลอยหมุนวนรอบๆ
-    playLeafFlutter(engine, { start: 0.22, span: 0.96, count: 14, gain: 0.095, wet: 0.74 });
-    [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 783.99, 880.0, 1046.5].forEach((f, i) => {
-      playSoftHarp(engine, {
-        freq: f,
-        start: 0.24 + i * 0.095,
-        duration: 0.84,
-        gain: 0.085,
-        wet: 0.84,
-        pan: Math.sin(i * 1.1) * 0.45,
-      });
-    });
-
-    // องก์ 2.5 (1.22–1.46s): ดอกไม้หุบสูดลมรวมพลัง ("วูบ—")
-    playVacuumSuck(engine, { start: 1.24, duration: 0.22, startFreq: 1900, endFreq: 150, gain: 0.24, wet: 0.32 });
-
-    // องก์ 3 (1.48s): ระเบิดมหาพฤกษาอลังการ (ตุ้มป่าลึก + ลมบุปผา + คอร์ดขลุ่ยไม้ประสานเต็มอ็อกเทฟ)
-    playPunchBoom(engine, { start: 1.48, startFreq: 128, endFreq: 28, duration: 1.12, gain: 0.45, bodyGain: 0.24, wet: 0.68 });
-    playAirWhoosh(engine, { start: 1.48, duration: 0.75, startFreq: 320, peakFreq: 2600, endFreq: 460, q: 1.05, gain: 0.28, soft: true, wet: 0.82 });
-    [349.23, 523.25, 698.46, 880.0, 1046.5].forEach((f, i) => {
-      playWoodFlute(engine, {
-        freq: f,
-        start: 1.48 + i * 0.04,
-        duration: 1.35,
-        attack: 0.08,
-        gain: 0.085,
-        breathGain: 0.03,
-        wet: 0.88,
-        pan: (i - 2) * 0.26,
-      });
-    });
-
-    // องก์ 4 (1.60–2.90s): ทุ่งดอกไม้กระเพื่อมน้ำ — พิณไนลอนประปราย + ลมกลีบดอกไม้อุ่นๆ
-    playLeafFlutter(engine, { start: 1.62, span: 1.25, count: 14, gain: 0.08, wet: 0.78 });
-    playSparkleScatter(engine, {
-      start: 1.65,
-      span: 1.25,
-      count: 14,
-      notes: F_PENTA_HIGH,
-      gain: 0.046,
-      duration: 0.78,
-      style: 'harp',
-      wet: 0.86,
-    });
+    // องก์ 4 (1.62–2.90s): ทุ่งดอกไม้กระเพื่อมน้ำ — ฝนหยดน้ำค้างและเสียงไม้ไผ่พริ้วเบาๆ
+    playSparkleScatter(engine, { start: 1.62, span: 1.2, count: 14, notes: DROPLET_NOTES, gain: 0.11, style: 'droplet' });
+    playSparkleScatter(engine, { start: 1.72, span: 1.05, count: 8, notes: WOOD_NOTES, gain: 0.09, style: 'wood' });
+    playLeafFlutter(engine, { start: 1.68, span: 1.15, count: 10, gain: 0.075, wet: 0.45 });
   },
 };

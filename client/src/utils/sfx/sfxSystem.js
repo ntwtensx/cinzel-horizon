@@ -1,16 +1,113 @@
 import {
   playAirWhoosh,
+  playBladeSlice,
+  playBowedString,
+  playCelestialGong,
+  playClockTick,
   playCrystalChime,
+  playElectricCrack,
   playFilteredNoise,
   playFMVoice,
+  playGravityWarp,
+  playLaserZip,
+  playLeafFlutter,
   playPluckString,
   playPunchBoom,
   playSoftHarp,
   playSparkleScatter,
+  playSteelDraw,
+  playTeslaBuzz,
+  playTwigSnap,
+  playVacuumSuck,
   playVibratoPad,
+  playWaterDroplet,
+  playWoodMarimba,
 } from './sfxCore.js';
 
 export const SFX_SYSTEM_HANDLERS = {
+  // ==================== เสียงชาร์จประจำสายฮีโร่ทั้ง 5 คน (แทน cast_charge กลาง) ====================
+  charge_nadia(engine) {
+    // ป่าและพฤกษา: ใบไม้พัดวน + เคาะไม้ไผ่ 2 จังหวะ + หยดน้ำค้าง (ก้องน้อย อบอุ่น)
+    playLeafFlutter(engine, { start: 0, span: 0.36, count: 5, gain: 0.085, wet: 0.3 });
+    playWoodMarimba(engine, { freq: 349.23, start: 0.04, duration: 0.24, gain: 0.12, wet: 0.28, pan: -0.25 });
+    playWoodMarimba(engine, { freq: 440.0, start: 0.18, duration: 0.28, gain: 0.13, wet: 0.32, pan: 0.25 });
+    playWaterDroplet(engine, { startFreq: 520, start: 0.3, duration: 0.1, gain: 0.11, wet: 0.36 });
+  },
+
+  charge_elysia(engine) {
+    // ดาราจักรไซไฟ: แรงโน้มถ่วงบิดต่ำ + เฟืองดาราคลิก 2 จังหวะ (ก้องลึกเวิ้งว้าง)
+    playGravityWarp(engine, { start: 0, startFreq: 135, endFreq: 68, duration: 0.44, wobbleHz: 8, gain: 0.11, wet: 0.84 });
+    playClockTick(engine, { start: 0.08, high: true, gain: 0.14, wet: 0.32, pan: -0.3 });
+    playClockTick(engine, { start: 0.24, high: false, gain: 0.15, wet: 0.32, pan: 0.3 });
+  },
+
+  charge_elrando(engine) {
+    // สายฟ้าดิบ: ขดลวดเทสลาเร่งความถี่ + ประจุช็อตเปรี๊ยะ (ไร้โน้ตดนตรี 100%)
+    playTeslaBuzz(engine, { start: 0, duration: 0.4, startFreq: 98, endFreq: 172, chopHz: 46, gain: 0.11, wet: 0.32 });
+    playSparkleScatter(engine, { start: 0.06, span: 0.32, count: 5, gain: 0.095, style: 'crackle' });
+  },
+
+  charge_demian(engine) {
+    // ออร์เคสตร้าคลาสสิก: ไวโอลินสีไล่ขึ้นคีย์ D + ดีดสายฮาร์ปซิคอร์ด
+    playBowedString(engine, { freq: 293.66, endFreq: 440.0, start: 0, duration: 0.44, attack: 0.1, gain: 0.085, brightness: 2600, wet: 0.78 });
+    playPluckString(engine, { freq: 587.33, start: 0.22, duration: 0.36, gain: 0.08, brightness: 3400, wet: 0.72 });
+  },
+
+  charge_maple(engine) {
+    // คมมีดม่านรัตติกาล: ดูดเงาแห้งสั้น + เสียงชักมีดเหล็กเย็น "ฉิ้ง!" (สั้น คม ก้องน้อย)
+    playVacuumSuck(engine, { start: 0, duration: 0.18, startFreq: 1300, endFreq: 115, gain: 0.16, wet: 0.22 });
+    playSteelDraw(engine, { start: 0.16, duration: 0.22, baseFreq: 2450, gain: 0.12, wet: 0.24 });
+  },
+
+  // ==================== เสียงเปิดตัวคัตอิน Burst ประจำสายฮีโร่ทั้ง 5 คน ====================
+  burst_cutin_nadia(engine) {
+    // มหาพฤกษา: รากไม้สั่นพื้น + กิ่งไม้แตก + ขลุ่ยไม้และไม้ไผ่รับจังหวะ
+    playPunchBoom(engine, { start: 0, startFreq: 96, endFreq: 34, duration: 0.56, gain: 0.32, bodyGain: 0.2, wet: 0.44 });
+    playTwigSnap(engine, { start: 0.06, freq: 1650, gain: 0.22, pan: -0.4 });
+    playLeafFlutter(engine, { start: 0.08, span: 0.52, count: 8, gain: 0.1, wet: 0.4 });
+    [349.23, 440.0, 587.33].forEach((f, i) => {
+      playWoodMarimba(engine, { freq: f, start: 0.12 + i * 0.075, duration: 0.42, gain: 0.14, wet: 0.4, pan: (i - 1) * 0.3 });
+    });
+  },
+
+  burst_cutin_elysia(engine) {
+    // ดาราจักร: ฉีกแรงโน้มถ่วง + ฆ้องเหล็กอวกาศก้องลึก + เลเซอร์กวาดฟ้า
+    playGravityWarp(engine, { start: 0, startFreq: 170, endFreq: 48, duration: 0.62, wobbleHz: 10, gain: 0.18, wet: 0.88 });
+    playCelestialGong(engine, { freq: 220.0, start: 0.06, duration: 1.35, gain: 0.14, wet: 0.94 });
+    playLaserZip(engine, { start: 0.16, startFreq: 3600, endFreq: 420, duration: 0.28, gain: 0.12, wet: 0.78 });
+  },
+
+  burst_cutin_elrando(engine) {
+    // พายุอัสนี: ฟ้าผ่าเปิดฉาก + กระแสเทสลาแรงสูงคำราม
+    playElectricCrack(engine, { start: 0.02, duration: 0.45, gain: 0.32, pitch: 1.05, withThunder: true });
+    playTeslaBuzz(engine, { start: 0.14, duration: 0.52, startFreq: 112, endFreq: 185, chopHz: 54, gain: 0.12, wet: 0.44 });
+  },
+
+  burst_cutin_demian(engine) {
+    // วาทยกรรัตติกาล: ทิมปานีฟาดเปิดม่าน + เครื่องสายออร์เคสตร้า D Major โหมขึ้น
+    playPunchBoom(engine, { start: 0, startFreq: 146.83, endFreq: 55.0, duration: 0.48, gain: 0.32, bodyGain: 0.12, wet: 0.62 });
+    [146.83, 293.66, 440.0, 587.33].forEach((f, i) => {
+      playBowedString(engine, {
+        freq: f,
+        start: 0.04 + i * 0.045,
+        duration: 0.72,
+        attack: 0.09,
+        gain: 0.085,
+        brightness: 3000,
+        wet: 0.84,
+        pan: (i - 1.5) * 0.28,
+      });
+    });
+  },
+
+  burst_cutin_maple(engine) {
+    // คราสเงา: สูญญากาศเงามืด + ชักมีดคู่ไขว้ + เฉือนอากาศแห้งคม
+    playVacuumSuck(engine, { start: 0, duration: 0.24, startFreq: 1800, endFreq: 95, gain: 0.24, wet: 0.26 });
+    playSteelDraw(engine, { start: 0.2, duration: 0.24, baseFreq: 2350, gain: 0.14, wet: 0.24, pan: -0.45 });
+    playSteelDraw(engine, { start: 0.3, duration: 0.28, baseFreq: 2880, gain: 0.15, wet: 0.26, pan: 0.45 });
+    playBladeSlice(engine, { start: 0.34, duration: 0.22, freq: 2450, endFreq: 380, gain: 0.19, wet: 0.28 });
+  },
+
   // ==================== มอนสเตอร์ 2 โหมด ====================
   monster_growl(engine) {
     playPunchBoom(engine, { start: 0, startFreq: 82, endFreq: 40, duration: 0.4, gain: 0.26, bodyGain: 0.16, wet: 0.42 });
