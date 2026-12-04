@@ -14,7 +14,10 @@ import {
   Megaphone,
 } from 'lucide-react';
 import { resolveRollOption } from '@shared/statTheme.js';
+import { getDisplayTokenName } from '@shared/tokenForge.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
+import { useRoomStore } from '../../store/useRoomStore.js';
+import { useMapStore } from '../../store/useMapStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import CharacterAvatar from '../character/CharacterAvatar.jsx';
 import {
@@ -34,7 +37,6 @@ const RAINBOW_RAY_COLORS = [
   '#F472B6',
 ];
 
-// ประกายระเบิดแสง 8 ทิศ + วงแหวน Shockwave คู่ (อัปเกรดเป็นสายรุ้ง 8 สี + ดาวประกายเมื่อออก Nat 20)
 function LightBurstFX({ color, secondary, rainbow = false }) {
   return (
     <div
@@ -126,7 +128,6 @@ function LightBurstFX({ color, secondary, rainbow = false }) {
           />
         );
       })}
-      {/* ละอองดาวสีสายรุ้งพุ่งกระจายเฉพาะ Nat 20 */}
       {rainbow &&
         RAINBOW_RAY_COLORS.map((starHex, i) => {
           const rad = ((i * 45 + 22.5) * Math.PI) / 180;
@@ -158,7 +159,6 @@ function LightBurstFX({ color, secondary, rainbow = false }) {
   );
 }
 
-// ดึงโบนัสจริงและความชำนาญของตัวละครสำหรับทั้ง 6 ค่าสถานะ, D20 และ 18 ความสามารถพิเศษ
 function getTargetBonusForOption(target, opt) {
   if (opt.kind === 'skill') {
     const sb = target.skillBonuses?.[opt.key];
@@ -179,27 +179,50 @@ function getTargetBonusForOption(target, opt) {
 function PromptTargetCard({
   prompt,
   target,
+  displayName,
   isGM,
   myCharacterId,
   roomCode,
-  wasRolledOnMount,
+  roomError,
 }) {
-  const [chosenKey, setChosenKey] = useState(() => prompt.allowedStats?.[0] || 'D20');
+  const allowedList = prompt.allowedStats || ['D20'];
+  const allowedSignature = allowedList.join('|');
+
+  const [chosenKey, setChosenKey] = useState(() => allowedList[0] || 'D20');
   const [submitting, setSubmitting] = useState(false);
+  const submitTimerRef = useRef(null);
 
   const rollResult = target.rollResult || null;
   const rollId = rollResult?.rollId || '';
 
-  // เฟสของอนิเมชั่น: 'idle' | 'spin' (0-680ms) | 'bonus' (680-1180ms) | 'reveal' (1180ms+)
-  const [stage, setStage] = useState(() => (rollId && wasRolledOnMount ? 'reveal' : 'idle'));
+  // ตรวจตอน Mount ครั้งแรกแบบ Pure React (ปลอดภัยใน StrictMode — SUP#15)
+  const [initialRollId] = useState(() => rollId);
+  const [stage, setStage] = useState(() => (initialRollId ? 'reveal' : 'idle'));
   const [showBurst, setShowBurst] = useState(false);
   const [spinFace, setSpinFace] = useState(14);
-  const animatedRollIdRef = useRef(rollId && wasRolledOnMount ? rollId : '');
+  const animatedRollIdRef = useRef(initialRollId);
+
+  // คงค่าตัวเลือกสกิลไว้ไม่ให้เด้งรีเซ็ตเมื่อเพื่อนคนอื่นกดทอยเสร็จ (SUP#12)
+  useEffect(() => {
+    setChosenKey((prev) => (allowedList.includes(prev) ? prev : allowedList[0] || 'D20'));
+  }, [prompt.id, allowedSignature]);
+
+  // ปลดล็อกปุ่มทันทีหากเกิด Room Error (SUP#13)
+  useEffect(() => {
+    if (roomError && submitting) {
+      setSubmitting(false);
+      if (submitTimerRef.current) {
+        clearTimeout(submitTimerRef.current);
+        submitTimerRef.current = null;
+      }
+    }
+  }, [roomError, submitting]);
 
   useEffect(() => {
-    setChosenKey(prompt.allowedStats?.[0] || 'D20');
-    setSubmitting(false);
-  }, [prompt.id, prompt.allowedStats]);
+    return () => {
+      if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+    };
+  }, []);
 
   useEffect(() => {
     if (!rollId) {
@@ -209,9 +232,14 @@ function PromptTargetCard({
       return;
     }
 
+    if (submitTimerRef.current) {
+      clearTimeout(submitTimerRef.current);
+      submitTimerRef.current = null;
+    }
+    setSubmitting(false);
+
     if (animatedRollIdRef.current === rollId) return;
     animatedRollIdRef.current = rollId;
-    setSubmitting(false);
 
     const hasBonusStep = Number(rollResult?.mod || 0) !== 0;
     setStage('spin');
@@ -283,6 +311,13 @@ function PromptTargetCard({
   const handleRollClick = () => {
     if (!canRoll || !roomCode) return;
     setSubmitting(true);
+    if (submitTimerRef.current) clearTimeout(submitTimerRef.current);
+    // Safety Timeout 5 วินาทีปลดล็อกปุ่มหากแพ็กเก็ตหลุดกลางทาง (SUP#13)
+    submitTimerRef.current = setTimeout(() => {
+      setSubmitting(false);
+      submitTimerRef.current = null;
+    }, 5000);
+
     socketActions.submitRollPrompt({
       roomCode,
       promptId: prompt.id,
@@ -339,35 +374,35 @@ function PromptTargetCard({
       }}
     >
       {/* หัวการ์ด: รูปตัวละคร + ชื่อ + ป้ายสถานะ */}
-      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8 }}>
-        <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+      <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 8 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0, flex: 1 }}>
           <CharacterAvatar
             src={target.avatar}
             icon={target.icon}
-            alt={target.name}
+            alt={displayName}
             palette={target.palette}
             size={38}
           />
-          <div style={{ minWidth: 0 }}>
+          <div style={{ minWidth: 0, flex: 1 }}>
             <div
               style={{
                 fontSize: '0.88rem',
                 fontWeight: 700,
                 color: target.color || '#FFFBEB',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
+                lineHeight: 1.25,
+                whiteSpace: 'normal',
+                wordBreak: 'break-word',
               }}
             >
-              {target.name}
+              {displayName}
             </div>
             <div
               style={{
-                fontSize: '0.68rem',
+                fontSize: '0.69rem',
                 color: 'var(--text-muted)',
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
+                lineHeight: 1.35,
+                marginTop: 1,
+                whiteSpace: 'normal',
               }}
             >
               {isReveal
@@ -383,7 +418,6 @@ function PromptTargetCard({
           </div>
         </div>
 
-        {/* ตราประทับผลลัพธ์ (ขึ้นตอนจังหวะ 3 ระเบิดแสงแล้วเท่านั้น) */}
         {isReveal && (
           <motion.div
             initial={{ scale: 1.5, opacity: 0, rotate: -10 }}
@@ -452,9 +486,9 @@ function PromptTargetCard({
       {/* โซนกลางการ์ด: สถานะรอทอย vs อนิเมชั่นลูกเต๋า 3 จังหวะ */}
       {!target.rolled ? (
         <div style={{ display: 'grid', gap: 8 }}>
-          {(isOwner || isGM) && (prompt.allowedStats?.length || 0) > 1 && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-              {prompt.allowedStats.map((optKey) => {
+          {(isOwner || isGM) && allowedList.length > 1 && (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              {allowedList.map((optKey) => {
                 const opt = resolveRollOption(optKey);
                 const bonus = getTargetBonusForOption(target, opt);
                 const valStr = opt.kind === 'raw' ? '' : bonus.mod >= 0 ? ` +${bonus.mod}` : ` ${bonus.mod}`;
@@ -465,10 +499,11 @@ function PromptTargetCard({
                     type="button"
                     onClick={() => setChosenKey(optKey)}
                     style={{
-                      padding: '4px 8px',
+                      minHeight: 34,
+                      padding: '5px 9px',
                       borderRadius: 8,
                       cursor: 'pointer',
-                      fontSize: '0.72rem',
+                      fontSize: '0.73rem',
                       fontWeight: 800,
                       color: active ? '#FFFBEB' : opt.color,
                       background: active ? opt.bg : 'rgba(255,255,255,0.04)',
@@ -492,6 +527,7 @@ function PromptTargetCard({
               onClick={handleRollClick}
               style={{
                 width: '100%',
+                minHeight: 42,
                 padding: '10px 14px',
                 borderRadius: 11,
                 border: `1.5px solid ${chosenOpt.secondary}`,
@@ -523,6 +559,7 @@ function PromptTargetCard({
                 alignItems: 'center',
                 justifyContent: 'space-between',
                 gap: 8,
+                flexWrap: 'wrap',
                 padding: '9px 11px',
                 borderRadius: 10,
                 background: 'rgba(255, 255, 255, 0.04)',
@@ -530,7 +567,7 @@ function PromptTargetCard({
               }}
             >
               <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Clock size={14} color={chosenOpt.color} /> กำลังรอ {target.name} กดทอย...
+                <Clock size={14} color={chosenOpt.color} /> กำลังรอ {displayName} กดทอย...
               </span>
 
               {isGM && (
@@ -540,8 +577,9 @@ function PromptTargetCard({
                   onClick={handleRollClick}
                   className="btn-ghost"
                   style={{
-                    padding: '4px 9px',
-                    fontSize: '0.72rem',
+                    minHeight: 36,
+                    padding: '6px 11px',
+                    fontSize: '0.73rem',
                     fontWeight: 700,
                     color: chosenOpt.color,
                     borderColor: chosenOpt.border,
@@ -551,14 +589,13 @@ function PromptTargetCard({
                     gap: 4,
                   }}
                 >
-                  <Dices size={13} /> ทอยแทน
+                  <Dices size={13} /> {submitting ? 'กำลังทอย...' : 'ทอยแทน'}
                 </button>
               )}
             </div>
           )}
         </div>
       ) : (
-        /* เวทีอนิเมชั่นลูกเต๋า 3 จังหวะ (ทุกคนเห็นพร้อมกัน) */
         <div
           style={{
             position: 'relative',
@@ -572,7 +609,7 @@ function PromptTargetCard({
             border: isRainbowCrit ? '1px solid rgba(192, 132, 252, 0.55)' : `1px solid ${burstColor}44`,
           }}
         >
-          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 76, height: 76 }}>
+          <div style={{ position: 'relative', display: 'flex', alignItems: 'center', justifyContent: 'center', width: 76, height: 76, flexShrink: 0 }}>
             {showBurst && (
               <LightBurstFX
                 color={burstColor}
@@ -592,7 +629,6 @@ function PromptTargetCard({
               rainbow={isRainbowCrit}
             />
 
-            {/* จังหวะ 2: แท็ก +โบนัส เด้งสว่างแล้วพุ่งสไลด์เข้ามารวมกลางลูกเต๋า */}
             <AnimatePresence>
               {isBonus && (
                 <motion.div
@@ -713,7 +749,7 @@ function PromptTargetCard({
                   </div>
                 )}
 
-                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)', wordBreak: 'break-word' }}>
                   {rollResult.breakdown}
                 </div>
               </>
@@ -727,223 +763,238 @@ function PromptTargetCard({
 
 export default function RollPromptModal({ isGM, myCharacterId, roomCode }) {
   const rollPrompt = useCombatStore((s) => s.rollPrompt);
+  const roomError = useRoomStore((s) => s.error);
+  const mapTokens = useMapStore((s) => s.tokens);
 
-  const mountedPromptIdRef = useRef('');
-  const initialRolledIdsRef = useRef(new Set());
+  // ให้ GM กดปุ่ม Escape ปิดหน้าต่างคำขอทอยได้ (SUP#14)
+  useEffect(() => {
+    if (!isGM || !rollPrompt || !roomCode) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        socketActions.closeRollPrompt(roomCode);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isGM, rollPrompt, roomCode]);
 
-  if (rollPrompt && mountedPromptIdRef.current !== rollPrompt.id) {
-    mountedPromptIdRef.current = rollPrompt.id;
-    initialRolledIdsRef.current = new Set(
-      (rollPrompt.targets || [])
-        .map((t) => t.rollResult?.rollId)
-        .filter(Boolean)
-    );
-  } else if (!rollPrompt && mountedPromptIdRef.current) {
-    mountedPromptIdRef.current = '';
-    initialRolledIdsRef.current = new Set();
-  }
+  if (typeof document === 'undefined') return null;
 
-  if (typeof document === 'undefined' || !rollPrompt) return null;
-
-  const primaryOpt = resolveRollOption(rollPrompt.primaryKey || rollPrompt.primaryStat || 'D20');
-  const rolledCount = (rollPrompt.targets || []).filter((t) => t.rolled).length;
-  const totalCount = (rollPrompt.targets || []).length;
+  const primaryOpt = rollPrompt
+    ? resolveRollOption(rollPrompt.primaryKey || rollPrompt.primaryStat || 'D20')
+    : null;
+  const targets = rollPrompt?.targets || [];
+  const rolledCount = targets.filter((t) => t.rolled).length;
+  const totalCount = targets.length;
   const allDone = totalCount > 0 && rolledCount === totalCount;
 
   return createPortal(
     <AnimatePresence>
-      <div
-        style={{
-          position: 'fixed',
-          inset: 0,
-          zIndex: 68,
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'center',
-          padding: 14,
-          background: 'rgba(5, 7, 14, 0.72)',
-          backdropFilter: 'blur(6px)',
-        }}
-      >
-        <motion.div
-          key={rollPrompt.id}
-          initial={{ opacity: 0, y: 20, scale: 0.95 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 14, scale: 0.96 }}
-          transition={{ duration: 0.2 }}
-          className="glass-panel hud-interactive"
+      {rollPrompt && primaryOpt && (
+        <div
+          key={`roll-prompt-backdrop-${rollPrompt.id}`}
+          data-modal-layer="true"
           style={{
-            width: rollPrompt.targets.length === 1 ? 'min(420px, 100%)' : 'min(680px, 100%)',
-            maxHeight: '88dvh',
-            overflowY: 'auto',
-            padding: '16px 18px',
-            borderColor: primaryOpt.border,
-            boxShadow: `0 20px 54px rgba(0, 0, 0, 0.78), 0 0 38px ${primaryOpt.glow}`,
-            display: 'grid',
-            gap: 13,
+            position: 'fixed',
+            inset: 0,
+            zIndex: 70,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 'calc(12px + var(--safe-top)) 12px calc(14px + var(--safe-bottom))',
+            background: 'rgba(5, 7, 14, 0.72)',
+            backdropFilter: 'blur(6px)',
           }}
         >
-          {/* หัวป๊อปอัป: ชื่อการกระทำ + ค่าสถานะ/ทักษะ + ค่า AC */}
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
-            <div style={{ display: 'grid', gap: 5, minWidth: 0, flex: 1 }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span
-                  className="badge-pill"
-                  style={{
-                    fontSize: '0.67rem',
-                    fontWeight: 800,
-                    color: primaryOpt.color,
-                    borderColor: primaryOpt.border,
-                    background: primaryOpt.bg,
-                  }}
-                >
-                  <Megaphone size={11} /> GM เรียกทอยลูกเต๋า
-                </span>
-
-                {rollPrompt.mode !== 'normal' && (
+          <motion.div
+            key={rollPrompt.id}
+            initial={{ opacity: 0, y: 20, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 14, scale: 0.96 }}
+            transition={{ duration: 0.2 }}
+            className="glass-panel hud-interactive"
+            style={{
+              width: totalCount === 1 ? 'min(420px, 100%)' : 'min(680px, 100%)',
+              maxHeight: '88dvh',
+              overflowY: 'auto',
+              WebkitOverflowScrolling: 'touch',
+              padding: '15px 16px calc(18px + var(--safe-bottom))',
+              borderColor: primaryOpt.border,
+              boxShadow: `0 20px 54px rgba(0, 0, 0, 0.78), 0 0 38px ${primaryOpt.glow}`,
+              display: 'grid',
+              gap: 13,
+            }}
+          >
+            {/* หัวป๊อปอัป */}
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10 }}>
+              <div style={{ display: 'grid', gap: 5, minWidth: 0, flex: 1 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                   <span
                     className="badge-pill"
                     style={{
                       fontSize: '0.67rem',
                       fontWeight: 800,
-                      color: rollPrompt.mode === 'avs' ? '#4ADE80' : '#F87171',
-                      borderColor: rollPrompt.mode === 'avs' ? '#4ADE80' : '#F87171',
-                      background: rollPrompt.mode === 'avs' ? 'rgba(74, 222, 128, 0.16)' : 'rgba(248, 113, 113, 0.18)',
+                      color: primaryOpt.color,
+                      borderColor: primaryOpt.border,
+                      background: primaryOpt.bg,
                     }}
                   >
-                    {rollPrompt.mode === 'avs' ? 'AVS ได้เปรียบ' : 'DIS เสียเปรียบ'}
+                    <Megaphone size={11} /> GM เรียกทอยลูกเต๋า
                   </span>
-                )}
 
-                {rollPrompt.ac !== null && rollPrompt.ac !== undefined && (
-                  <span
-                    className="badge-pill font-display"
-                    style={{
-                      fontSize: '0.7rem',
-                      fontWeight: 800,
-                      color: '#FDE68A',
-                      borderColor: 'rgba(242, 198, 121, 0.58)',
-                      background: 'rgba(242, 198, 121, 0.16)',
-                    }}
-                  >
-                    {rollPrompt.hideAc && !isGM ? (
-                      <>
-                        <EyeOff size={11} /> AC ???
-                      </>
-                    ) : (
-                      <>
-                        <Shield size={11} /> AC {rollPrompt.ac}
-                        {rollPrompt.hideAc && isGM ? ' (ซ่อน)' : ''}
-                      </>
-                    )}
-                  </span>
-                )}
-              </div>
-
-              <div style={{ fontSize: '1.05rem', fontWeight: 800, color: '#FFFBEB', lineHeight: 1.3 }}>
-                {rollPrompt.actionTitle}
-              </div>
-
-              <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                {(rollPrompt.allowedStats || []).map((optKey) => {
-                  const opt = resolveRollOption(optKey);
-                  return (
+                  {rollPrompt.mode !== 'normal' && (
                     <span
-                      key={optKey}
                       className="badge-pill"
                       style={{
-                        padding: '2px 8px',
-                        fontSize: '0.68rem',
+                        fontSize: '0.67rem',
                         fontWeight: 800,
-                        color: opt.color,
-                        borderColor: opt.border,
-                        background: opt.bg,
+                        color: rollPrompt.mode === 'avs' ? '#4ADE80' : '#F87171',
+                        borderColor: rollPrompt.mode === 'avs' ? '#4ADE80' : '#F87171',
+                        background: rollPrompt.mode === 'avs' ? 'rgba(74, 222, 128, 0.16)' : 'rgba(248, 113, 113, 0.18)',
                       }}
                     >
-                      {opt.kind === 'skill'
-                        ? `${opt.label} · ${opt.labelTh} (${opt.statKey})`
-                        : `${opt.label} · ${opt.labelTh}`}
+                      {rollPrompt.mode === 'avs' ? 'AVS ได้เปรียบ' : 'DIS เสียเปรียบ'}
                     </span>
-                  );
-                })}
+                  )}
+
+                  {rollPrompt.ac !== null && rollPrompt.ac !== undefined && (
+                    <span
+                      className="badge-pill font-display"
+                      style={{
+                        fontSize: '0.7rem',
+                        fontWeight: 800,
+                        color: '#FDE68A',
+                        borderColor: 'rgba(242, 198, 121, 0.58)',
+                        background: 'rgba(242, 198, 121, 0.16)',
+                      }}
+                    >
+                      {rollPrompt.hideAc && !isGM ? (
+                        <>
+                          <EyeOff size={11} /> AC ???
+                        </>
+                      ) : (
+                        <>
+                          <Shield size={11} /> AC {rollPrompt.ac}
+                          {rollPrompt.hideAc && isGM ? ' (ซ่อน)' : ''}
+                        </>
+                      )}
+                    </span>
+                  )}
+                </div>
+
+                <div style={{ fontSize: '1.02rem', fontWeight: 800, color: '#FFFBEB', lineHeight: 1.35, whiteSpace: 'normal' }}>
+                  {rollPrompt.actionTitle}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                  {(rollPrompt.allowedStats || []).map((optKey) => {
+                    const opt = resolveRollOption(optKey);
+                    return (
+                      <span
+                        key={optKey}
+                        className="badge-pill"
+                        style={{
+                          padding: '2px 8px',
+                          fontSize: '0.68rem',
+                          fontWeight: 800,
+                          color: opt.color,
+                          borderColor: opt.border,
+                          background: opt.bg,
+                          whiteSpace: 'normal',
+                        }}
+                      >
+                        {opt.kind === 'skill'
+                          ? `${opt.label} · ${opt.labelTh} (${opt.statKey})`
+                          : `${opt.label} · ${opt.labelTh}`}
+                      </span>
+                    );
+                  })}
+                </div>
               </div>
+
+              {isGM && (
+                <button
+                  type="button"
+                  className="btn-ghost hud-icon-btn"
+                  onClick={() => socketActions.closeRollPrompt(roomCode)}
+                  title="ปิดหน้าต่างคำขอทอยสำหรับทุกคน (Esc)"
+                  style={{ padding: 6, flexShrink: 0 }}
+                >
+                  <X size={16} />
+                </button>
+              )}
             </div>
 
-            {isGM && (
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => socketActions.closeRollPrompt(roomCode)}
-                title="ปิดหน้าต่างคำขอทอยสำหรับทุกคน"
-                style={{ padding: 6, flexShrink: 0 }}
-              >
-                <X size={16} />
-              </button>
-            )}
-          </div>
+            {/* รายชื่อการ์ดผู้เล่นที่ถูกเรียกทอย */}
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns:
+                  totalCount === 1
+                    ? '1fr'
+                    : 'repeat(auto-fit, minmax(250px, 1fr))',
+                gap: 10,
+              }}
+            >
+              {targets.map((target) => {
+                const liveTok = mapTokens.find((t) => t.id === target.tokenId) || null;
+                const displayName = liveTok
+                  ? getDisplayTokenName(liveTok, isGM)
+                  : target.name;
 
-          {/* รายชื่อการ์ดผู้เล่นที่ถูกเรียกทอย */}
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns:
-                rollPrompt.targets.length === 1
-                  ? '1fr'
-                  : 'repeat(auto-fit, minmax(260px, 1fr))',
-              gap: 10,
-            }}
-          >
-            {rollPrompt.targets.map((target) => (
-              <PromptTargetCard
-                key={target.tokenId}
-                prompt={rollPrompt}
-                target={target}
-                isGM={isGM}
-                myCharacterId={myCharacterId}
-                roomCode={roomCode}
-                wasRolledOnMount={Boolean(
-                  target.rollResult?.rollId &&
-                    initialRolledIdsRef.current.has(target.rollResult.rollId)
-                )}
-              />
-            ))}
-          </div>
+                return (
+                  <PromptTargetCard
+                    key={`${rollPrompt.id}:${target.tokenId}`}
+                    prompt={rollPrompt}
+                    target={target}
+                    displayName={displayName}
+                    isGM={isGM}
+                    myCharacterId={myCharacterId}
+                    roomCode={roomCode}
+                    roomError={roomError}
+                  />
+                );
+              })}
+            </div>
 
-          {/* แถบท้ายหน้าต่าง */}
-          <div
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'space-between',
-              gap: 10,
-              flexWrap: 'wrap',
-              borderTop: '1px solid var(--border-subtle)',
-              paddingTop: 10,
-            }}
-          >
-            <span style={{ fontSize: '0.73rem', color: allDone ? '#4ADE80' : 'var(--text-muted)' }}>
-              {allDone
-                ? `✓ ทอยครบทุกคนแล้ว (${rolledCount}/${totalCount})`
-                : `ความคืบหน้า: ทอยแล้ว ${rolledCount}/${totalCount} คน (ทุกคนในห้องรับชมสดพร้อมกัน)`}
-            </span>
+            {/* แถบท้ายหน้าต่าง */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 10,
+                flexWrap: 'wrap',
+                borderTop: '1px solid var(--border-subtle)',
+                paddingTop: 10,
+              }}
+            >
+              <span style={{ fontSize: '0.73rem', color: allDone ? '#4ADE80' : 'var(--text-muted)' }}>
+                {allDone
+                  ? `✓ ทอยครบทุกคนแล้ว (${rolledCount}/${totalCount})`
+                  : `ความคืบหน้า: ทอยแล้ว ${rolledCount}/${totalCount} คน (ทุกคนในห้องรับชมสดพร้อมกัน)`}
+              </span>
 
-            {isGM && (
-              <button
-                type="button"
-                className={allDone ? 'btn-gold' : 'btn-ghost'}
-                onClick={() => socketActions.closeRollPrompt(roomCode)}
-                style={{
-                  padding: '6px 13px',
-                  fontSize: '0.76rem',
-                  fontWeight: 700,
-                }}
-              >
-                {allDone ? 'เสร็จสิ้น · ปิดหน้าต่างให้ทุกคน' : 'ปิดคำขอทอย'}
-              </button>
-            )}
-          </div>
-        </motion.div>
-      </div>
+              {isGM && (
+                <button
+                  type="button"
+                  className={allDone ? 'btn-gold' : 'btn-ghost'}
+                  onClick={() => socketActions.closeRollPrompt(roomCode)}
+                  style={{
+                    minHeight: 38,
+                    padding: '7px 14px',
+                    fontSize: '0.76rem',
+                    fontWeight: 700,
+                  }}
+                >
+                  {allDone ? 'เสร็จสิ้น · ปิดหน้าต่างให้ทุกคน' : 'ปิดคำขอทอย'}
+                </button>
+              )}
+            </div>
+          </motion.div>
+        </div>
+      )}
     </AnimatePresence>,
     document.body
   );
