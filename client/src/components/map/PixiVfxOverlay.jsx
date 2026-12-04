@@ -46,6 +46,8 @@ const PIXI_VFX_REGISTRY = {
 };
 
 const ELYSIA_STYLES = new Set(Object.keys(PIXI_ELYSIA_HANDLERS));
+const PLAIN_FOOT_RING_STYLES = new Set(['natures_wrath']);
+
 const ELYSIA_STAR_PALETTE = [
   '#3BAD82',
   '#EAB37B',
@@ -85,7 +87,29 @@ function resolveChargePalette(variant, style, baseColor, isCrit, isFumble) {
   };
 }
 
-// ตรวจว่า VFX นี้ควรมองเห็นได้ฝั่งผู้เล่นหรือไม่ (กันสกิล/DoT มอนสเตอร์ทะลุหมอกและกำแพง — FE#42)
+// วงแหวนธรรมดาเส้นเรียบใต้เท้า (ใช้ตอนสกิลเปิดวงเวทหลักเป็นวงรีตั้งฉากด้านหน้าแทน)
+function createSimpleGroundRingSigil(x, y, radius, { primaryHex, secondaryHex }) {
+  const container = new Container();
+  container.position.set(x, y);
+
+  const g = new Graphics();
+  g.blendMode = 'add';
+  const primInt = hexToInt(primaryHex || '#86EFAC');
+  const secInt = hexToInt(secondaryHex || '#FDE9C9');
+
+  g.circle(0, 0, radius).stroke({ width: 4.2, color: primInt, alpha: 0.22 });
+  g.circle(0, 0, radius).stroke({ width: 1.7, color: primInt, alpha: 0.9 });
+  g.circle(0, 0, radius * 0.84).stroke({ width: 1.0, color: secInt, alpha: 0.56 });
+  container.addChild(g);
+
+  return {
+    container,
+    update(ct, { outerSpeed = 0.6 } = {}) {
+      container.rotation = (ct / 1000) * outerSpeed;
+    },
+  };
+}
+
 function isVfxVisibleToViewer(vfx, curTokens, map, session) {
   if (!session || session.mode === 'gm' || !map) return true;
 
@@ -151,7 +175,6 @@ function isVfxVisibleToViewer(vfx, curTokens, map, session) {
   return false;
 }
 
-// เอฟเฟกต์วงเวทแตกฟ่อบน WebGL เมื่อออก Nat 1
 function runPixiFumbleFizzle(fx, { fxOrigin }) {
   fx.setDuration(1150);
   fx.addGlowBurst(fxOrigin.x, fxOrigin.y, '#EF4444', 28, 134, 0, 480, 0.78);
@@ -179,7 +202,6 @@ function runPixiFumbleFizzle(fx, { fxOrigin }) {
   });
 }
 
-// สร้างอินสแตนซ์ 1 สกิลครบทุกฝ่ายบน PixiJS WebGL (รองรับจุดศูนย์กลางบอส 2×2 — FE#41)
 function createPixiSkillInstance(vfx, curTokens, tileSize) {
   const tl = getVfxTimeline(vfx);
   if (!tl.hasSkillVfx) return null;
@@ -200,10 +222,10 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
   const casterTok = curTokens.find((t) => t.id === vfx.casterId) || null;
   const casterSpan = getTokenSpan(casterTok);
   const isElysia = ELYSIA_STYLES.has(style) || casterTok?.characterId === 'elysia';
+  const usePlainFootRing = PLAIN_FOOT_RING_STYLES.has(style);
   const sigilVariant = resolveSigilVariant(style, casterTok?.characterId || '');
   const isMeleePredator = sigilVariant === 'monster_melee';
 
-  // คำนวณจุดศูนย์กลางผู้ร่ายรองรับทั้งขนาด 1×1 และบอส 2×2
   const origin = vfx.origin
     ? getTokenCenterPx({ col: vfx.origin.col, row: vfx.origin.row, size: casterSpan }, tileSize)
     : casterTok
@@ -274,7 +296,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
   mainGroup.visible = launchDelay === 0;
   wrapper.addChild(castGroup, mainGroup);
 
-  // ==================== เฟส 3: วงแหวนเวทเฉพาะตัว / ม่านห้วงดาราเอลิเซีย / Predatory Telegraph ====================
+  // ==================== เฟส 3: วงแหวนชาร์จใต้เท้า ====================
   let castSkyBackdrop = null;
   let castSigil = null;
   let focusRingG = null;
@@ -299,12 +321,17 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
       castGroup.addChild(castSkyBackdrop);
     }
 
-    castSigil = createPixiCharacterSigil(sigilVariant, fxOrigin.x, fxOrigin.y, castRadius, {
-      primaryHex: pal.primary,
-      secondaryHex: pal.secondary,
-      tertiaryHex: pal.tertiary,
-      intense: isBurst || isCrit || isElysia,
-    });
+    castSigil = usePlainFootRing
+      ? createSimpleGroundRingSigil(fxOrigin.x, fxOrigin.y, castRadius * 0.82, {
+          primaryHex: pal.primary,
+          secondaryHex: pal.secondary,
+        })
+      : createPixiCharacterSigil(sigilVariant, fxOrigin.x, fxOrigin.y, castRadius, {
+          primaryHex: pal.primary,
+          secondaryHex: pal.secondary,
+          tertiaryHex: pal.tertiary,
+          intense: isBurst || isCrit || isElysia,
+        });
     castGroup.addChild(castSigil.container);
 
     if (!isMeleePredator) {
@@ -340,39 +367,43 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
         castGroup.addChild(releaseBlade);
       }
 
-      castColumn = new Sprite(getBeamPillarTexture(isElysia ? '#38BDF8' : pal.primary));
-      castColumn.anchor.set(0.5, 1);
-      castColumn.position.set(fxOrigin.x, fxOrigin.y + 18);
-      castColumn.width = (isBurst ? 72 : 42) * bossCastScale;
-      castColumn.height = (isBurst ? 195 : 124) * bossCastScale;
-      castColumn.alpha = 0;
-      castColumn.blendMode = 'add';
-      castGroup.addChild(castColumn);
+      if (!usePlainFootRing) {
+        castColumn = new Sprite(getBeamPillarTexture(isElysia ? '#38BDF8' : pal.primary));
+        castColumn.anchor.set(0.5, 1);
+        castColumn.position.set(fxOrigin.x, fxOrigin.y + 18);
+        castColumn.width = (isBurst ? 72 : 42) * bossCastScale;
+        castColumn.height = (isBurst ? 195 : 124) * bossCastScale;
+        castColumn.alpha = 0;
+        castColumn.blendMode = 'add';
+        castGroup.addChild(castColumn);
 
-      coreGlow = new Sprite(getGlowTexture(pal.primary));
-      coreGlow.anchor.set(0.5);
-      coreGlow.position.set(fxOrigin.x, fxOrigin.y);
-      const cgSize = (isBurst ? 156 : 100) * bossCastScale;
-      coreGlow.width = cgSize;
-      coreGlow.height = cgSize;
-      coreGlow.alpha = 0;
-      coreGlow.blendMode = 'add';
-      castGroup.addChild(coreGlow);
+        coreGlow = new Sprite(getGlowTexture(pal.primary));
+        coreGlow.anchor.set(0.5);
+        coreGlow.position.set(fxOrigin.x, fxOrigin.y);
+        const cgSize = (isBurst ? 156 : 100) * bossCastScale;
+        coreGlow.width = cgSize;
+        coreGlow.height = cgSize;
+        coreGlow.alpha = 0;
+        coreGlow.blendMode = 'add';
+        castGroup.addChild(coreGlow);
 
-      chargeOrbG = new Graphics();
-      chargeOrbG.position.set(fxOrigin.x, fxOrigin.y);
-      chargeOrbG.blendMode = 'add';
-      castGroup.addChild(chargeOrbG);
+        chargeOrbG = new Graphics();
+        chargeOrbG.position.set(fxOrigin.x, fxOrigin.y);
+        chargeOrbG.blendMode = 'add';
+        castGroup.addChild(chargeOrbG);
+      }
 
-      const moteCount = isElysia
-        ? isBurst
-          ? 28
-          : 20
-        : isBurst
-          ? 20
-          : isCrit
-            ? 15
-            : 12;
+      const moteCount = usePlainFootRing
+        ? 6
+        : isElysia
+          ? isBurst
+            ? 28
+            : 20
+          : isBurst
+            ? 20
+            : isCrit
+              ? 15
+              : 12;
       const rainbow = ['#FB7185', '#FACC15', '#34D399', '#38BDF8', '#C084FC'];
       for (let i = 0; i < moteCount; i++) {
         const mHex = isElysia && !isFumble
@@ -546,9 +577,9 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
               if (!isReleasing) {
                 const ringR = Math.max(4, castRadius * (1.72 - easeOutCubic(chargeP) * 1.24));
                 focusRingG.circle(0, 0, ringR).stroke({
-                  width: isBurst ? 3.8 : 2.6,
+                  width: usePlainFootRing ? 1.6 : isBurst ? 3.8 : 2.6,
                   color: hexToInt(pal.secondary),
-                  alpha: Math.sin(chargeP * Math.PI) * 0.92,
+                  alpha: Math.sin(chargeP * Math.PI) * (usePlainFootRing ? 0.65 : 0.92),
                 });
                 if (isElysia) {
                   focusRingG.circle(0, 0, ringR * 0.84).stroke({
@@ -566,7 +597,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
                 const sz = 28 + easeOutExpo(relP) * maxSz;
                 releaseWave.width = sz;
                 releaseWave.height = sz;
-                releaseWave.alpha = Math.pow(1 - relP, 1.35) * 0.96;
+                releaseWave.alpha = Math.pow(1 - relP, 1.35) * (usePlainFootRing ? 0.52 : 0.96);
               } else {
                 releaseWave.alpha = 0;
               }
@@ -672,7 +703,6 @@ export default function PixiVfxOverlay({ stageRef }) {
 
   const [appReady, setAppReady] = useState(false);
 
-  // ผูกเฉพาะ vfxList เพื่อไม่ให้คอมโพเนนต์นี้ Re-render ตามทุกการขยับโทเคน
   const vfxList = useMapStore((s) => s.vfxList);
 
   useEffect(() => {
@@ -688,7 +718,6 @@ export default function PixiVfxOverlay({ stageRef }) {
       height: Math.round(window.innerHeight),
     });
 
-    // กันคีย์บอร์ดมือถือสั่ง Resize WebGL Renderer ระหว่างพิมพ์ข้อความ (MOB#9)
     const handleResize = () => {
       if (!initialized || destroyed) return;
       const activeTag = document.activeElement?.tagName;
@@ -769,14 +798,12 @@ export default function PixiVfxOverlay({ stageRef }) {
           }
         }
 
-        // พัก WebGL Ticker ทันทีเมื่อไม่มี VFX ค้างอยู่ เพื่อประหยัดแบตและลดความร้อนมือถือ (MOB#10)
         if (activeMap.size === 0) {
           app.renderer.render(app.stage);
           app.ticker.stop();
         }
       });
 
-      // เริ่มต้นหยุด Ticker ไว้ก่อน รอปลุกเมื่อมี VFX แรกเข้ามาจริง
       app.renderer.render(app.stage);
       app.ticker.stop();
 
@@ -845,7 +872,6 @@ export default function PixiVfxOverlay({ stageRef }) {
       }
     }
 
-    // เคลียร์ seenIdsRef ที่พ้นจาก vfxList แล้วทั้งหมดเพื่อกัน Memory Leak (FE#43)
     for (const seenId of seenIdsRef.current) {
       if (!currentIds.has(seenId)) {
         seenIdsRef.current.delete(seenId);
