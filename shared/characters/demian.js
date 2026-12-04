@@ -57,7 +57,7 @@ export const demian = {
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d6+CHA', effectType: 'damage' },
       burstGain: 15,
       vfxColor: '#ECC35A',
-      desc: 'ดีดสายพิณส่งคลื่นเสียงบาดลึกใส่ศัตรูเป้าหมายเดี่ยวโดยไม่เสียพลังงาน และสะสมเกจ Burst +15%',
+      desc: 'ดีดสายพิณส่งคลื่นเสียงบาดลึกใส่ศัตรูเป้าหมายเดี่ยวระยะ 6 ft โดยไม่เสียพลังงาน และสะสมเกจ Burst +15%',
     },
     {
       id: 'symphony_of_healing',
@@ -69,7 +69,7 @@ export const demian = {
       targeting: { shape: 'self_aura', radiusFt: 2, affects: 'allies' },
       roll: { casterStat: null, contestedStat: null, effectDice: '1d8', effectType: 'heal' },
       vfxColor: '#6EE7B7',
-      desc: 'บรรเลงบทเพลงแห่งความสงบ ฟื้นฟู HP เพื่อนร่วมทีมในรัศมี 2 ft ตามผลทอย 1D8',
+      desc: 'บรรเลงบทเพลงแห่งความสงบ ฟื้นฟู HP เพื่อนร่วมทีมในรัศมี 2 ft (5×5) ตามผลทอย 1D8',
     },
     {
       id: 'ballad_of_valor',
@@ -83,7 +83,7 @@ export const demian = {
       duration: { type: 'turns', value: 1 },
       flags: { channeling: true, grantAvs: true },
       vfxColor: '#ECC35A',
-      desc: 'ร้องเพลงปลุกใจเพื่อนในรัศมี 2 ft ให้โจมตีเป็น AVS นาน 1 เทิร์น (ต้องบรรเลงต่อเนื่อง หากหยุดจะยกเลิก)',
+      desc: 'ร้องเพลงปลุกใจเพื่อนในรัศมี 2 ft (5×5) ให้โจมตีเป็น AVS นาน 1 เทิร์น (ต้องบรรเลงต่อเนื่อง หากหยุดหรือโดนขัดจังหวะจะยกเลิก)',
     },
     {
       id: 'melody_of_mesmerism',
@@ -97,7 +97,7 @@ export const demian = {
       statusApplied: { id: 'mesmerized', label: 'สับสน (ห้ามตี/ใช้สกิล)', durationTurns: 1, breakOnDamage: true },
       flags: { channeling: true },
       vfxColor: '#7C3B4F',
-      desc: 'ดวลเต๋า 1D20+CHA สู้ 1D20+CON ศัตรูที่แพ้จะติดสถานะสับสนห้ามโจมตี/ใช้สกิล 1 เทิร์น (โดนตีจะตื่นทันที และต้องบรรเลงต่อเนื่อง)',
+      desc: 'ดวลเต๋า 1D20+CHA สู้ 1D20+CON ศัตรูในรัศมี 2 ft (5×5) ที่แพ้จะสับสนห้ามโจมตี/ใช้สกิล 1 เทิร์น (โดนตีจะตื่นทันที และต้องบรรเลงต่อเนื่อง)',
     },
     {
       id: 'epic_tale_of_resilience',
@@ -109,9 +109,9 @@ export const demian = {
       targeting: { shape: 'self_aura', radiusFt: 2, affects: 'allies' },
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d8', effectType: 'shield' },
       duration: { type: 'turns', value: 1 },
-      flags: { trigger: 'ANYTIME' },
+      flags: { trigger: 'ANYTIME', usableInOwnTurn: true },
       vfxColor: '#ECC35A',
-      desc: 'เล่าตำนานวีรบุรุษแทรกตอนไหนก็ได้ มอบเกราะความทนทานลดดาเมจ 1D8 ให้เพื่อนในรัศมี 2 ft ในเทิร์นนั้น',
+      desc: 'เล่าตำนานวีรบุรุษแทรกตอนไหนก็ได้ มอบเกราะความทนทานลดดาเมจ 1D8 ให้เพื่อนในรัศมี 2 ft (5×5) นาน 1 เทิร์น',
     },
     {
       id: 'grand_finale',
@@ -122,9 +122,10 @@ export const demian = {
       cost: { type: 'burst', amount: 100 },
       targeting: { shape: 'self_aura', radiusFt: 3, affects: 'all' },
       roll: { casterStat: 'CHA', contestedStat: null, effectDice: '1d8+CHA', effectType: 'heal_and_push' },
+      duration: { type: 'turns', value: 1 },
       flags: { channeling: false, grantAvs: true, pushFt: 1 },
       vfxColor: '#ECC35A',
-      desc: 'เปิดปัจฉิมบทก้องกระดานในรัศมี 3 ft ฮีลเพื่อน 1D8+CHA พร้อมมอบ AVS และผลักศัตรูถอย 1 ft โดยไม่ต้องบรรเลงต่อเนื่อง',
+      desc: 'เปิดปัจฉิมบทก้องกระดานในรัศมี 3 ft (7×7) ฮีลเพื่อน 1D8+CHA พร้อมมอบ AVS นาน 1 เทิร์น และผลักศัตรูถอย 1 ft โดยไม่ต้องบรรเลงต่อเนื่อง',
     },
   ],
 };

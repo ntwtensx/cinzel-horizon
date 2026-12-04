@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
 import {
   BOARD_CONFIG,
-  getGridDistanceFt,
+  findShortestPathFt,
   getTokenOccupiedTiles,
   getTokenSpan,
 } from '../../shared/gameRules.js';
@@ -23,10 +23,17 @@ import {
   findNearestFreeFootprint,
   getMovementBlockReason,
 } from '../../shared/visionEngine.js';
+import { getCharacterBlueprint } from '../../shared/characters/index.js';
+import { computeCharacterStats } from '../../shared/skillsAndStats.js';
 import { MapScene } from '../models/MapScene.js';
 import { CombatSession } from '../models/CombatSession.js';
+import { CharacterState } from '../models/CharacterState.js';
 import { rollD20 } from '../engines/diceEngine.js';
-import { appendLogs, createLogEntry } from '../engines/combatEngine.js';
+import {
+  appendLogs,
+  cleanupRemovedTokenEffects,
+  createLogEntry,
+} from '../engines/combatEngine.js';
 import {
   getActiveSceneDoc,
   getSceneSummaries,
@@ -138,7 +145,7 @@ export function registerMapSocket(io, socket) {
     });
   });
 
-  // 2. เมื่อปล่อยเมาส์วาง Token: นอกการต่อสู้วางอิสระ (ทศนิยม 2 ตำแหน่ง) / ช่วงต่อสู้ล็อกเข้ากลางช่องกริด
+  // 2. เมื่อปล่อยเมาส์วาง Token: ใช้ BFS Pathfinding ในฉากต่อสู้เพื่อกันเดินทะลุกำแพงและกันเดินทับโทเคนอื่น
   socket.on(
     SOCKET_EVENTS.TOKEN_MOVE_COMMIT,
     async ({ roomCode, tokenId, col, row, gmBypass = false }) => {
@@ -211,15 +218,9 @@ export function registerMapSocket(io, socket) {
           : Math.max(0, Math.min(clampedMaxRow, Math.round(Number.isFinite(rawRow) ? rawRow : 0)));
 
         const movedEnough = Math.hypot(safeCol - existing.col, safeRow - existing.row) > 0.01;
-        const distFt = getGridDistanceFt(
-          Math.round(existing.col),
-          Math.round(existing.row),
-          Math.round(safeCol),
-          Math.round(safeRow)
-        );
 
-        // เช็กกำแพงทึบ + สิ่งกีดขวางเตี้ย + ประตูที่ปิดอยู่ (ครอบคลุมพื้นที่บอส 2×2 ด้วย)
-        if (!bypass && !isPrepMode && movedEnough) {
+        // นอกฉากต่อสู้ (หรือโหมดสำรวจ): เช็กกำแพง/สิ่งกีดขวางเตี้ย/ประตูปิดที่ช่องปลายทาง
+        if (!bypass && !isPrepMode && movedEnough && !inCombatPhase) {
           const baseC = Math.round(safeCol);
           const baseR = Math.round(safeRow);
           for (let dc = 0; dc < span; dc++) {
@@ -243,11 +244,14 @@ export function registerMapSocket(io, socket) {
             return snapBack('กรุณาทอยเต๋า Initiative ให้ครบก่อนเริ่มขยับตัวละคร');
           }
 
-          const moveLock = (existing.statuses || []).find((s) => s.lockMove);
-          if (moveLock) {
-            return snapBack(
-              `⛓️ ${existing.name} ติด "${moveLock.label}" ขยับไม่ได้!${socket.data.isGM ? ' (ทอยสลัดหลุด หรือเปิดปุ่ม Bypass)' : ' กดปุ่มสลัดให้หลุดก่อน'}`
-            );
+          // บังคับล็อกขาเฉพาะในฉากต่อสู้ เพื่อกันค้างในโหมดสำรวจ
+          if (inCombatPhase) {
+            const moveLock = (existing.statuses || []).find((s) => s.lockMove);
+            if (moveLock) {
+              return snapBack(
+                `⛓️ ${existing.name} ติด "${moveLock.label}" ขยับไม่ได้!${socket.data.isGM ? ' (ทอยสลัดหลุด หรือเปิดปุ่ม Bypass)' : ' กดปุ่มสลัดให้หลุดก่อน'}`
+              );
+            }
           }
 
           if (combat?.phase === 'active' && existing.role !== 'npc') {
@@ -260,17 +264,34 @@ export function registerMapSocket(io, socket) {
               );
             }
 
-            if (distFt > 0) {
+            const movedGrid =
+              Math.round(safeCol) !== Math.round(existing.col) ||
+              Math.round(safeRow) !== Math.round(existing.row);
+
+            if (movedGrid) {
+              // ตรวจเส้นทางสั้นสุดด้วย BFS (อ้อมกำแพง ประตูปิด ศัตรู และกันยืนทับโทเคนอื่น)
+              const pathRes = findShortestPathFt(
+                map,
+                map.tokens || [],
+                existing,
+                safeCol,
+                safeRow,
+                40
+              );
+              if (!pathRes.reachable) {
+                return snapBack(pathRes.reason || 'ไม่สามารถเดินไปยังช่องนั้นได้');
+              }
+
               const moveLeft = Number(
                 activeEntry.movementLeftFt ?? existing.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT
               );
-              if (distFt > moveLeft) {
+              if (pathRes.distanceFt > moveLeft) {
                 return snapBack(
-                  `👣 ${existing.name} ระยะเดินไม่พอ! เหลืออีก ${moveLeft} ft ในเทิร์นนี้ (พยายามเดิน ${distFt} ft)`
+                  `👣 ${existing.name} ระยะเดินไม่พอ! เส้นทางอ้อมสิ่งกีดขวางยาว ${pathRes.distanceFt} ft (เหลือ ${moveLeft} ft ในเทิร์นนี้)`
                 );
               }
 
-              activeEntry.movementLeftFt = Math.max(0, moveLeft - distFt);
+              activeEntry.movementLeftFt = Math.max(0, moveLeft - pathRes.distanceFt);
               combat.markModified('order');
               await combat.save();
               updatedCombatState = combat.toObject();
@@ -324,7 +345,7 @@ export function registerMapSocket(io, socket) {
     }
   );
 
-  // 3. เพิ่มโทเคนลงฉากที่กำลังดูอยู่
+  // 3. เพิ่มโทเคนลงฉากที่กำลังดูอยู่ (ซิงค์ค่าสเตตัสฮีโร่จาก CharacterState บนเซิร์ฟเวอร์โดยตรง)
   socket.on(SOCKET_EVENTS.TOKEN_ADD, async ({ roomCode, token }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !token?.name) return;
@@ -373,9 +394,37 @@ export function registerMapSocket(io, socket) {
         size
       );
 
-      const maxHp = Number(token.maxHp ?? token.hp ?? 20);
-      const maxEnergy = Number(token.maxEnergy ?? token.energy ?? 6);
-      const speedFt = Number(token.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT);
+      let maxHp = Number(token.maxHp ?? token.hp ?? 20);
+      let hp = Number(token.hp ?? maxHp);
+      let ac = Number(token.ac ?? 12);
+      let speedFt = Number(token.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT);
+      let dexMod = Number(token.dexMod ?? 1);
+      let maxEnergy = Number(token.maxEnergy ?? token.energy ?? 6);
+      let energy = Number(token.energy ?? maxEnergy);
+      let burstGauge = Number(token.burstGauge ?? 0);
+      let initiativeMod = dexMod;
+
+      // หากเป็นฮีโร่ที่มีตัวตนใน CharacterState ให้ยึดค่าสเตตัสจากฐานข้อมูลฝั่งเซิร์ฟเวอร์
+      if (token.characterId) {
+        const bp = getCharacterBlueprint(token.characterId);
+        const charState = bp
+          ? await CharacterState.findOne({ characterId: bp.id }).lean()
+          : null;
+        if (bp && charState?.claimed) {
+          const computed = computeCharacterStats(bp, charState.baseStats, charState.chosenSkills || []);
+          maxHp = computed.maxHp;
+          hp = Math.min(maxHp, Math.max(0, Number(charState.currentHp ?? maxHp)));
+          ac = computed.ac;
+          speedFt = computed.speedFt;
+          dexMod = computed.modifiers.DEX;
+          initiativeMod = computed.initiative;
+          maxEnergy = computed.maxEnergy;
+          energy = Math.min(maxEnergy, Math.max(0, Number(charState.currentEnergy ?? maxEnergy)));
+          burstGauge = Math.min(100, Math.max(0, Number(charState.burstGauge ?? 0)));
+        } else if (bp) {
+          initiativeMod = dexMod + Number(bp.combatBase?.initiativeBonus || 0);
+        }
+      }
 
       const newToken = {
         id: crypto.randomUUID(),
@@ -395,16 +444,24 @@ export function registerMapSocket(io, socket) {
         ),
         col: slot.col,
         row: slot.row,
-        hp: Number(token.hp ?? maxHp),
+        hp,
         maxHp,
-        ac: Number(token.ac ?? 12),
+        ac,
         speedFt,
-        dexMod: Number(token.dexMod ?? 1),
-        energy: Number(token.energy ?? maxEnergy),
+        dexMod,
+        statMods: token.statMods || null,
+        energy,
         maxEnergy,
-        burstGauge: Number(token.burstGauge ?? 0),
+        burstGauge,
         shield: 0,
         shieldCharges: 0,
+        shieldSourceTokenId: '',
+        shieldRemainingTurns: 0,
+        shieldUntilCasterNextTurn: false,
+        shieldSkipFirstEndTick: false,
+        shieldBreakOnHit: false,
+        channelShieldActive: false,
+        lastHeroHitRound: 0,
         lightRadiusFt: Math.max(0, Math.min(12, Number(token.lightRadiusFt ?? 0))),
         lightColor: String(token.lightColor || '#FB923C'),
         darkvisionFt: Math.max(0, Math.min(16, Number(token.darkvisionFt ?? 0))),
@@ -439,7 +496,7 @@ export function registerMapSocket(io, socket) {
             role: newToken.role,
             rolled: false,
             roll: 0,
-            dexMod: newToken.dexMod,
+            dexMod: initiativeMod,
             total: 0,
             actionUsed: false,
             reactionUsed: false,
@@ -450,7 +507,7 @@ export function registerMapSocket(io, socket) {
           await combat.save();
           io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
         } else if (combat && combat.phase === 'active') {
-          const r = rollD20({ mod: newToken.dexMod });
+          const r = rollD20({ mod: initiativeMod, statKey: 'DEX' });
           const newEntry = {
             tokenId: newToken.id,
             characterId: newToken.characterId,
@@ -460,7 +517,7 @@ export function registerMapSocket(io, socket) {
             role: newToken.role,
             rolled: true,
             roll: r.chosen,
-            dexMod: newToken.dexMod,
+            dexMod: initiativeMod,
             total: r.total,
             actionUsed: false,
             reactionUsed: false,
@@ -505,7 +562,7 @@ export function registerMapSocket(io, socket) {
     }
   });
 
-  // 4. ลบโทเคนออกจากฉากที่ GM กำลังดูอยู่
+  // 4. ลบโทเคนออกจากฉากที่ GM กำลังดูอยู่ (พร้อมล้างโซน โดม และสถานะที่ผูกกับเจ้าของโทเคน)
   socket.on(SOCKET_EVENTS.TOKEN_DELETE, async ({ roomCode, tokenId }) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !tokenId || !socket.data.isGM) return;
@@ -514,14 +571,20 @@ export function registerMapSocket(io, socket) {
       const targetScene = await getTargetSceneForSocket(socket, code);
       if (!targetScene) return;
 
-      await MapScene.updateOne(
-        { roomCode: code, sceneId: targetScene.sceneId },
-        { $pull: { tokens: { id: tokenId } } }
-      );
-      io.to(getSceneSocketRoom(code, targetScene.sceneId)).emit(
-        SOCKET_EVENTS.TOKEN_DELETE,
-        { tokenId }
-      );
+      targetScene.tokens = (targetScene.tokens || []).filter((t) => t.id !== tokenId);
+      if (!Array.isArray(targetScene.zones)) targetScene.zones = [];
+      cleanupRemovedTokenEffects(tokenId, targetScene.tokens, targetScene.zones);
+
+      targetScene.markModified('tokens');
+      targetScene.markModified('zones');
+      await targetScene.save();
+
+      const sceneChannel = getSceneSocketRoom(code, targetScene.sceneId);
+      io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_DELETE, { tokenId });
+      io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_UPDATE, {
+        tokens: targetScene.tokens,
+        zones: targetScene.zones,
+      });
 
       if (targetScene.isActive) {
         const combat = await CombatSession.findOne({ roomCode: code });

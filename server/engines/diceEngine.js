@@ -41,12 +41,11 @@ export function rollD20({ mod = 0, mode = 'normal', statKey = '' } = {}) {
   };
 }
 
-// ทอยสูตรเต๋าอิสระ เช่น "1d8", "2d12+INT", "1d20+5", "1d6+CHA-1"
+// ทอยสูตรเต๋าอิสระ เช่น "1d8", "2d12+INT", "1d20+DEX+2", "1d6+CHA-1" (รองรับ AVS/DIS และ Nat20/Nat1 แม้มีหลายพจน์)
 export function rollFormula(formulaInput, statModifiers = {}, mode = 'normal') {
   const raw = String(formulaInput || '1d20').replace(/\s+/g, '').slice(0, 64);
   const safeMode = mode === 'avs' || mode === 'dis' ? mode : 'normal';
 
-  // กรณีเป็นสูตร 1d20 เดี่ยว (+ หรือ - ตัวเลข/ค่าสถานะ 1 ตัว) ให้คืน rolls/chosen/mod/statKey ครบทุกโหมด
   const simpleD20Match = raw.match(/^1d20(?:([+-])(\d+|[A-Z]{3}))?$/i);
   if (simpleD20Match) {
     let mod = 0;
@@ -64,8 +63,9 @@ export function rollFormula(formulaInput, statModifiers = {}, mode = 'normal') {
     return rollD20({ mod, mode: safeMode, statKey });
   }
 
-  // แยกพจน์ด้วยเครื่องหมาย + / - พร้อมลิมิตจำนวนพจน์และจำนวนลูกเต๋ารวมกันค้าง
   const tokens = (raw.match(/[+-]?[^+-]+/g) || ['1d20']).slice(0, MAX_FORMULA_TERMS);
+  const diceTermCount = tokens.filter((t) => /^\d*d\d+$/i.test(t.replace(/^[+-]/, ''))).length;
+
   let total = 0;
   let totalMod = 0;
   let diceBudgetLeft = MAX_TOTAL_DICE;
@@ -73,6 +73,7 @@ export function rollFormula(formulaInput, statModifiers = {}, mode = 'normal') {
   let detectedStatKey = '';
   const allRolls = [];
   const parts = [];
+  let singleChosen = null;
   let isNat20 = false;
   let isNat1 = false;
 
@@ -90,18 +91,38 @@ export function rollFormula(formulaInput, statModifiers = {}, mode = 'normal') {
       const sides = Math.max(2, Math.min(100, Number(diceMatch[2]) || 6));
       if (allRolls.length === 0) firstSides = sides;
 
-      const rolls = Array.from({ length: count }, () => rollDie(sides));
-      allRolls.push(...rolls);
-      const subSum = rolls.reduce((a, b) => a + b, 0);
-      total += sign * subSum;
-
-      if (count === 1 && sides === 20 && tokens.length <= 2) {
-        isNat20 = rolls[0] === 20;
-        isNat1 = rolls[0] === 1;
-      }
-
+      const isSingleD20Term = diceTermCount === 1 && count === 1 && sides === 20;
       const prefix = parts.length === 0 ? (sign < 0 ? '-' : '') : sign < 0 ? ' - ' : ' + ';
-      parts.push(`${prefix}[${rolls.join(',')}]`);
+
+      if (isSingleD20Term) {
+        const r1 = rollDie(20);
+        const r2 = safeMode === 'avs' || safeMode === 'dis' ? rollDie(20) : null;
+        let chosen = r1;
+        if (safeMode === 'avs' && r2 !== null) chosen = Math.max(r1, r2);
+        if (safeMode === 'dis' && r2 !== null) chosen = Math.min(r1, r2);
+
+        if (r2 !== null) {
+          allRolls.push(r1, r2);
+          parts.push(`${prefix}[${r1}, ${r2}]→${chosen}`);
+        } else {
+          allRolls.push(r1);
+          parts.push(`${prefix}[${r1}]`);
+        }
+
+        singleChosen = chosen;
+        total += sign * chosen;
+        isNat20 = chosen === 20;
+        isNat1 = chosen === 1;
+      } else {
+        const rolls = Array.from({ length: count }, () => rollDie(sides));
+        allRolls.push(...rolls);
+        const subSum = rolls.reduce((a, b) => a + b, 0);
+        total += sign * subSum;
+        if (diceTermCount === 1 && count === 1) {
+          singleChosen = rolls[0];
+        }
+        parts.push(`${prefix}[${rolls.join(',')}]`);
+      }
     } else {
       const upper = clean.toUpperCase();
       if (VALID_STATS.has(upper) && !detectedStatKey) {
@@ -126,7 +147,7 @@ export function rollFormula(formulaInput, statModifiers = {}, mode = 'normal') {
     mode: safeMode,
     sides: firstSides,
     rolls: allRolls,
-    chosen: allRolls.length === 1 ? allRolls[0] : null,
+    chosen: singleChosen !== null ? singleChosen : allRolls.length === 1 ? allRolls[0] : null,
     mod: totalMod,
     statKey: detectedStatKey,
     total,

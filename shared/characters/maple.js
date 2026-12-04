@@ -75,9 +75,15 @@ export const maple = {
       cost: { type: 'energy', amount: 2 },
       targeting: { shape: 'single', rangeFt: 5, affects: 'enemies' },
       roll: { casterStat: 'DEX', contestedStat: null, effectDice: '1d20+DEX', effectType: 'damage' },
-      flags: { stealth: true, allyFollowUp: true, copyAllyRoll: true, perceptionCounterRisk: true },
+      flags: {
+        stealthOnHit: true,
+        allyFollowUp: true,
+        vanishFollowupDice: '1d6',
+        perceptionCounterRisk: true,
+        counterDice: '1d4',
+      },
       vfxColor: '#548CA6',
-      desc: 'หายตัวแล้วผูกโจมตีประสานตามเพื่อน (อ้างอิงเต๋าเพื่อน ฟันตามทันที 1D20+DEX) หรือบุกเดี่ยวทอย 1D20+DEX แต่หากศัตรูทอยรับรู้จับได้จะโดนสวนกลับ',
+      desc: 'ลอบฟันระยะ 5 ft ทำดาเมจ 1D20+DEX และเร้นกายเข้าเงาเมื่อโจมตีโดน (หากกำลังเร้นเงาหรือเพื่อนเพิ่งตีเป้านี้ในรอบเดียวกัน จะได้ AVS + โบนัสประสาน +1D6 แต่หากพลาดจะโดนศัตรูจับทางสวนกลับ 1D4)',
     },
     {
       id: 'shadow_evasion',
@@ -90,7 +96,7 @@ export const maple = {
       roll: { casterStat: 'DEX', contestedStat: 'ATTACK', effectDice: null, effectType: 'negate' },
       flags: { trigger: 'ON_MELEE_TARGETED', selfDisplaceFt: -1 },
       vfxColor: '#90C4DA',
-      desc: 'ใช้ได้ 3 ครั้งต่อไฟต์เมื่อโดนตีระยะประชิด ทอย 1D20+DEX ลบล้างค่าโจมตีศัตรูพร้อมกระโดดถอยหลัง 1 ft',
+      desc: 'ใช้ได้ 3 ครั้งต่อไฟต์เมื่อโดนตีระยะประชิด ทอย 1D20+DEX สู้ค่าโจมตีศัตรูเพื่อลบล้างดาเมจเป็น 0 พร้อมกระโดดถอยหลัง 1 ft',
     },
     {
       id: 'blink_step',
@@ -101,9 +107,9 @@ export const maple = {
       cost: { type: 'short_rest', amount: 1 },
       targeting: { shape: 'tile', rangeFt: 4, affects: 'self' },
       roll: { casterStat: null, contestedStat: null, effectDice: null, effectType: 'teleport' },
-      flags: { trigger: 'ANYTIME', usableInOwnTurn: true, movement: 'teleport' },
+      flags: { trigger: 'ANYTIME', usableInOwnTurn: true, movement: 'teleport', stealthAfterCast: true },
       vfxColor: '#CFF0FE',
-      desc: 'วาร์ปไปยังช่องที่ต้องการในระยะ 4 ft ทันที ใช้ตอนไหนก็ได้ (รีเซ็ตเมื่อพักผ่อนระยะสั้น)',
+      desc: 'วาร์ปไปยังช่องว่างในระยะ 4 ft ทันทีแล้วเข้าสู่สถานะเร้นเงา 1 รอบ ใช้ตอนไหนก็ได้ (รีเซ็ตเมื่อพักผ่อนระยะสั้น)',
     },
     {
       id: 'phantom_eclipse',
@@ -116,7 +122,7 @@ export const maple = {
       roll: { casterStat: 'DEX', contestedStat: null, effectDice: '2d8+DEX', effectType: 'damage' },
       flags: { stealthAfterCast: true },
       vfxColor: '#CFF0FE',
-      desc: 'แยกเงาพุ่งฟันศัตรูทุกตัวในรัศมี 2 ft สร้างความเสียหาย 2D8+DEX แล้วเร้นกายเข้าสู่สถานะหายตัวทันที',
+      desc: 'แยกเงาพุ่งฟันศัตรูทุกตัวในรัศมี 2 ft (5×5) สร้างความเสียหาย 2D8+DEX แล้วเร้นกายเข้าสู่สถานะหายตัวทันที',
     },
   ],
 };

@@ -77,7 +77,7 @@ export const elrando = {
       roll: { casterStat: 'INT', contestedStat: null, effectDice: '1d8+INT', effectType: 'damage' },
       flags: { synergyStatus: 'conductive', synergyAvs: true, synergyExtraTargets: 1 },
       vfxColor: '#FCE59A',
-      desc: 'ยิงสายฟ้าชิ่งได้สูงสุด 3 เป้าหมาย (ห่างกันไม่เกิน 2 ft) ทำดาเมจ 1D8+INT หากเป้าแรกติดนำไฟฟ้าจะได้ AVS และชิ่งเพิ่ม +1 เป้า',
+      desc: 'ปาหอกสายฟ้าชิ่งต่อเป็นทอดๆ สูงสุด 3 เป้าหมาย (ห่างกันไม่เกิน 2 ft) ทำดาเมจ 1D8+INT หากเป้าแรกติดนำไฟฟ้าจะได้ AVS และชิ่งเพิ่ม +1 เป้า',
     },
     {
       id: 'lightning_shackles',
@@ -102,9 +102,16 @@ export const elrando = {
       cost: { type: 'energy', amount: 2 },
       targeting: { shape: 'single', rangeFt: 6, affects: 'enemies' },
       roll: { casterStat: null, contestedStat: null, effectDice: '1d12+INT', effectType: 'damage' },
-      flags: { autoHit: true, usableInOwnTurn: true, trigger: 'ON_ENEMY_ACT', detonateStatus: 'conductive', detonateBonusDice: '1d6' },
+      flags: {
+        autoHit: true,
+        usableInOwnTurn: true,
+        trigger: 'ON_ENEMY_ACT',
+        detonateStatus: 'conductive',
+        detonateBonusDice: '1d6',
+        stunOnConductive: true,
+      },
       vfxColor: '#FFEDB9',
-      desc: 'ฟาดฟ้าผ่าลงหัวเป้าหมายทันทีแบบการันตีโดน (1D12+INT) ใช้สวนกลางเทิร์นศัตรูได้ หากติดนำไฟฟ้าอยู่จะระเบิดโบนัสเพิ่ม +1D6',
+      desc: 'ฟาดฟ้าผ่าลงหัวเป้าหมายในระยะ 6 ft ทันทีแบบการันตีโดน (1D12+INT) ใช้สวนกลางเทิร์นศัตรูได้ หากติดนำไฟฟ้าจะระเบิดเพิ่ม +1D6 และสตั๊น 1 เทิร์น',
     },
     {
       id: 'cataclysmic_horizon',
@@ -118,7 +125,7 @@ export const elrando = {
       duration: { type: 'ground_zone', value: 2 },
       flags: { halfOnSave: true, detonateStatus: 'conductive', detonateBonusDice: '1d8', stunOnConductive: true },
       vfxColor: '#FFD758',
-      desc: 'เรียกพายุฟ้าผ่าถล่มรัศมี 2 ft ทำดาเมจ 2D12+INT (ต้าน DEX ลดครึ่ง) เป้าหมายที่ติดนำไฟฟ้าโดนเพิ่ม +1D8 และมึนงง พร้อมทิ้งพายุค้าง 2 เทิร์น',
+      desc: 'เรียกพายุฟ้าผ่าถล่มรัศมี 2 ft (5×5) ทำดาเมจ 2D12+INT (ต้าน DEX ลดครึ่ง) เป้าหมายที่ติดนำไฟฟ้าโดนเพิ่ม +1D8 และสตั๊น พร้อมทิ้งพายุค้าง 2 เทิร์น',
     },
   ],
 };

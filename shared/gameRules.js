@@ -29,7 +29,6 @@ export function snapToGrid(pixelX, pixelY, tileSize = BOARD_CONFIG.TILE_SIZE) {
   };
 }
 
-// แปลงพิกัดจุดศูนย์กลางของโทเคน (รองรับทั้ง 1×1, บอส 2×2 และโหมดวางอิสระนอกการต่อสู้)
 export function getTokenCenterPx(token, tileSize = BOARD_CONFIG.TILE_SIZE) {
   const span = getTokenSpan(token);
   const col = Number(token?.col ?? 0);
@@ -40,7 +39,6 @@ export function getTokenCenterPx(token, tileSize = BOARD_CONFIG.TILE_SIZE) {
   };
 }
 
-// แปลงพิกัดพิกเซลกลับเป็น col/row (snap=true ใช้ตอนต่อสู้ / snap=false วางอิสระทศนิยม 2 ตำแหน่ง)
 export function pxToTokenGridPos(
   pixelX,
   pixelY,
@@ -72,7 +70,6 @@ export function pxToTokenGridPos(
   };
 }
 
-// คืนรายการช่องตารางจำนวนเต็มที่โทเคนนี้ครอบครองอยู่ (1 ช่อง หรือ 4 ช่องสำหรับบอส 2×2)
 export function getTokenOccupiedTiles(token) {
   const span = getTokenSpan(token);
   const baseCol = Math.round(Number(token?.col ?? 0));
@@ -107,7 +104,6 @@ export function getTokenDistanceFt(tokenA, tokenB) {
   return Number.isFinite(best) ? best : 0;
 }
 
-// คำนวณช่องตารางทั้งหมดของลำแสงแนวเส้นตรงกว้าง widthTiles ช่อง พุ่งจากจุดเริ่มต้นจนสุดขอบแมพ
 export function getLineBeamTiles(
   originCol,
   originRow,
@@ -133,7 +129,6 @@ export function getLineBeamTiles(
   const ux = dx / len;
   const uy = dy / len;
 
-  // หาจุดตัดขอบกระดานที่ปลายลำแสง
   let tMax = Infinity;
   if (ux > 1e-6) tMax = Math.min(tMax, (cols - 1 - oC) / ux);
   else if (ux < -1e-6) tMax = Math.min(tMax, (0 - oC) / ux);
@@ -144,7 +139,6 @@ export function getLineBeamTiles(
   const endCol = Math.max(0, Math.min(cols - 1, Math.round(oC + ux * tMax)));
   const endRow = Math.max(0, Math.min(rows - 1, Math.round(oR + uy * tMax)));
 
-  // ครึ่งความกว้าง: widthTiles=3 -> 1.25 ช่อง (ให้แนวตรงกว้างเป๊ะ 3 ช่อง และแนวทแยงกว้างสมดุล ~3 ช่อง)
   const halfWidth = Math.max(0.5, Number(widthTiles || 3) / 2 - 0.25);
   const tiles = [];
 
@@ -186,6 +180,19 @@ export function isInsideBoard(col, row, cols = BOARD_CONFIG.DEFAULT_COLS, rows =
   return Number.isInteger(col) && Number.isInteger(row) && col >= 0 && col < cols && row >= 0 && row < rows;
 }
 
+// ตรวจว่าช่องเดี่ยวนี้ถูกบล็อกด้วยกำแพงทึบ สิ่งกีดขวางเตี้ย หรือประตูที่ปิดอยู่หรือไม่
+export function isTileBlockedByTerrain(map, col, row) {
+  if (!map) return false;
+  const key = `${col},${row}`;
+  if (Array.isArray(map.blockedTiles) && map.blockedTiles.includes(key)) return true;
+  if (Array.isArray(map.lowObstacleTiles) && map.lowObstacleTiles.includes(key)) return true;
+  if (Array.isArray(map.doors)) {
+    const door = map.doors.find((d) => Math.round(d.col) === col && Math.round(d.row) === row);
+    if (door && !door.open) return true;
+  }
+  return false;
+}
+
 // ตรวจว่าช่องนี้มีโทเคนที่ยังมีชีวิตยืนขวางอยู่หรือไม่ (รองรับพื้นที่ 2×2)
 export function isTileOccupied(tokens = [], col, row, ignoreTokenId = '') {
   return tokens.some((t) => {
@@ -197,7 +204,153 @@ export function isTileOccupied(tokens = [], col, row, ignoreTokenId = '') {
   });
 }
 
-// ดึงเป้าหมายเข้าหาจุดศูนย์กลางทีละช่อง (ใช้กับ Thorn Whip)
+// ตรวจว่าวางโทเคนขนาด span (1×1 หรือ 2×2) ที่ (baseCol, baseRow) ได้ปลอดภัยโดยไม่ตกขอบ ไม่ชนสิ่งกีดขวาง และไม่ทับใคร
+export function canOccupyFootprint(
+  map,
+  tokens = [],
+  baseCol,
+  baseRow,
+  span = 1,
+  ignoreTokenId = '',
+  cols = map?.cols || BOARD_CONFIG.DEFAULT_COLS,
+  rows = map?.rows || BOARD_CONFIG.DEFAULT_ROWS
+) {
+  const safeSpan = Number(span) === 2 ? 2 : 1;
+  for (let dc = 0; dc < safeSpan; dc++) {
+    for (let dr = 0; dr < safeSpan; dr++) {
+      const c = baseCol + dc;
+      const r = baseRow + dr;
+      if (!isInsideBoard(c, r, cols, rows)) return false;
+      if (map && isTileBlockedByTerrain(map, c, r)) return false;
+      if (isTileOccupied(tokens, c, r, ignoreTokenId)) return false;
+    }
+  }
+  return true;
+}
+
+// ค้นหาเส้นทางเดินสั้นสุดบนกริดด้วย BFS (อ้อมกำแพง สิ่งกีดขวางเตี้ย ประตูปิด และศัตรู — รองรับ 1×1 และบอส 2×2)
+export function findShortestPathFt(map, tokens = [], moverToken, destCol, destRow, maxSteps = 40) {
+  const cols = Number(map?.cols || BOARD_CONFIG.DEFAULT_COLS);
+  const rows = Number(map?.rows || BOARD_CONFIG.DEFAULT_ROWS);
+  const span = getTokenSpan(moverToken);
+  const startCol = Math.round(Number(moverToken?.col ?? 0));
+  const startRow = Math.round(Number(moverToken?.row ?? 0));
+  const goalCol = Math.round(Number(destCol));
+  const goalRow = Math.round(Number(destRow));
+
+  if (startCol === goalCol && startRow === goalRow) {
+    return { reachable: true, distanceFt: 0, path: [{ col: startCol, row: startRow }] };
+  }
+
+  // เช็กว่าปลายทางวางได้จริง (ไม่ชนกำแพง ประตูปิด และไม่ทับโทเคนมีชีวิตใดๆ)
+  for (let dc = 0; dc < span; dc++) {
+    for (let dr = 0; dr < span; dr++) {
+      const c = goalCol + dc;
+      const r = goalRow + dr;
+      if (!isInsideBoard(c, r, cols, rows)) {
+        return { reachable: false, distanceFt: Infinity, reason: 'ปลายทางออกนอกขอบกระดาน' };
+      }
+      if (isTileBlockedByTerrain(map, c, r)) {
+        return { reachable: false, distanceFt: Infinity, reason: 'ปลายทางมีสิ่งกีดขวางหรือประตูปิดขวางอยู่' };
+      }
+      if (isTileOccupied(tokens, c, r, moverToken?.id || '')) {
+        return { reachable: false, distanceFt: Infinity, reason: 'ช่องปลายทางมีตัวละครอื่นยืนอยู่ ไม่สามารถยืนทับได้' };
+      }
+    }
+  }
+
+  // สร้าง Set ช่องที่เดินผ่านไม่ได้ (ภูมิประเทศ + ช่องของศัตรู — เดินผ่านเพื่อนร่วมทีมได้แต่หยุดทับไม่ได้)
+  const terrainBlocked = new Set();
+  for (const k of map?.blockedTiles || []) terrainBlocked.add(k);
+  for (const k of map?.lowObstacleTiles || []) terrainBlocked.add(k);
+  for (const d of map?.doors || []) {
+    if (!d.open) terrainBlocked.add(`${Math.round(d.col)},${Math.round(d.row)}`);
+  }
+
+  const hostileOccupied = new Set();
+  const moverRole = moverToken?.role || 'hero';
+  for (const t of tokens || []) {
+    if (t.id === moverToken?.id || (t.hp ?? 0) <= 0) continue;
+    if (t.role === 'npc' || t.role === moverRole) continue;
+    for (const cell of getTokenOccupiedTiles(t)) {
+      hostileOccupied.add(`${cell.col},${cell.row}`);
+    }
+  }
+
+  const canPassFootprint = (baseC, baseR) => {
+    for (let dc = 0; dc < span; dc++) {
+      for (let dr = 0; dr < span; dr++) {
+        const c = baseC + dc;
+        const r = baseR + dr;
+        if (!isInsideBoard(c, r, cols, rows)) return false;
+        const k = `${c},${r}`;
+        if (terrainBlocked.has(k) || hostileOccupied.has(k)) return false;
+      }
+    }
+    return true;
+  };
+
+  const dirs = [
+    [1, 0], [-1, 0], [0, 1], [0, -1],
+    [1, 1], [1, -1], [-1, 1], [-1, -1],
+  ];
+
+  const startKey = `${startCol},${startRow}`;
+  const visited = new Set([startKey]);
+  const parent = new Map();
+  const queue = [{ col: startCol, row: startRow, dist: 0 }];
+  let head = 0;
+
+  while (head < queue.length) {
+    const cur = queue[head++];
+    if (cur.dist >= maxSteps) continue;
+
+    for (const [dc, dr] of dirs) {
+      const nc = cur.col + dc;
+      const nr = cur.row + dr;
+      const nk = `${nc},${nr}`;
+      if (visited.has(nk)) continue;
+
+      // กันการเดินทะแยงตัดมุมผ่านช่องว่างระหว่างกำแพงสองฝั่ง
+      if (dc !== 0 && dr !== 0 && span === 1) {
+        const sideA = `${cur.col + dc},${cur.row}`;
+        const sideB = `${cur.col},${cur.row + dr}`;
+        if (terrainBlocked.has(sideA) && terrainBlocked.has(sideB)) continue;
+      }
+
+      if (!canPassFootprint(nc, nr)) continue;
+
+      visited.add(nk);
+      parent.set(nk, `${cur.col},${cur.row}`);
+
+      if (nc === goalCol && nr === goalRow) {
+        const path = [];
+        let walkKey = nk;
+        while (walkKey) {
+          const [wc, wr] = walkKey.split(',').map(Number);
+          path.push({ col: wc, row: wr });
+          walkKey = parent.get(walkKey);
+        }
+        path.reverse();
+        return {
+          reachable: true,
+          distanceFt: (cur.dist + 1) * BOARD_CONFIG.FEET_PER_TILE,
+          path,
+        };
+      }
+
+      queue.push({ col: nc, row: nr, dist: cur.dist + 1 });
+    }
+  }
+
+  return {
+    reachable: false,
+    distanceFt: Infinity,
+    reason: 'เส้นทางถูกกำแพง ประตูปิด หรือศัตรูขวางกั้น ไม่สามารถเดินผ่านไปได้',
+  };
+}
+
+// ดึงเป้าหมายเข้าหาจุดศูนย์กลางทีละช่อง (เช็กกำแพง ประตูปิด และขนาดบอส 2×2)
 export function stepTowardTile(
   fromCol,
   fromRow,
@@ -207,10 +360,12 @@ export function stepTowardTile(
   cols = BOARD_CONFIG.DEFAULT_COLS,
   rows = BOARD_CONFIG.DEFAULT_ROWS,
   tokens = [],
-  ignoreTokenId = ''
+  ignoreTokenId = '',
+  { map = null, moverSize = 1 } = {}
 ) {
   let curCol = Math.round(fromCol);
   let curRow = Math.round(fromRow);
+  const span = Number(moverSize) === 2 ? 2 : 1;
 
   for (let i = 0; i < steps; i++) {
     if (getGridDistanceFt(curCol, curRow, toCol, toRow) <= 1) break;
@@ -228,9 +383,8 @@ export function stepTowardTile(
 
     let stepped = false;
     for (const c of candidates) {
-      if (!isInsideBoard(c.col, c.row, cols, rows)) continue;
       if (c.col === toCol && c.row === toRow) continue;
-      if (!isTileOccupied(tokens, c.col, c.row, ignoreTokenId)) {
+      if (canOccupyFootprint(map, tokens, c.col, c.row, span, ignoreTokenId, cols, rows)) {
         curCol = c.col;
         curRow = c.row;
         stepped = true;
@@ -240,10 +394,10 @@ export function stepTowardTile(
     if (!stepped) break;
   }
 
-  return { col: curCol, row: curRow, moved: curCol !== fromCol || curRow !== fromRow };
+  return { col: curCol, row: curRow, moved: curCol !== Math.round(fromCol) || curRow !== Math.round(fromRow) };
 }
 
-// ผลักหรือกระโดดถอยออกจากจุดศูนย์กลางทีละช่อง (ใช้กับ Grand Finale / Shadow Evasion)
+// ผลักหรือกระโดดถอยออกจากจุดศูนย์กลางทีละช่อง (เช็กกำแพง ประตูปิด และขนาดบอส 2×2)
 export function stepAwayFromTile(
   originCol,
   originRow,
@@ -253,10 +407,12 @@ export function stepAwayFromTile(
   cols = BOARD_CONFIG.DEFAULT_COLS,
   rows = BOARD_CONFIG.DEFAULT_ROWS,
   tokens = [],
-  ignoreTokenId = ''
+  ignoreTokenId = '',
+  { map = null, moverSize = 1 } = {}
 ) {
   let curCol = Math.round(targetCol);
   let curRow = Math.round(targetRow);
+  const span = Number(moverSize) === 2 ? 2 : 1;
 
   for (let i = 0; i < steps; i++) {
     let dc = Math.sign(curCol - originCol);
@@ -287,8 +443,7 @@ export function stepAwayFromTile(
 
     let stepped = false;
     for (const c of candidates) {
-      if (!isInsideBoard(c.col, c.row, cols, rows)) continue;
-      if (!isTileOccupied(tokens, c.col, c.row, ignoreTokenId)) {
+      if (canOccupyFootprint(map, tokens, c.col, c.row, span, ignoreTokenId, cols, rows)) {
         curCol = c.col;
         curRow = c.row;
         stepped = true;
@@ -298,10 +453,10 @@ export function stepAwayFromTile(
     if (!stepped) break;
   }
 
-  return { col: curCol, row: curRow, moved: curCol !== targetCol || curRow !== targetRow };
+  return { col: curCol, row: curRow, moved: curCol !== Math.round(targetCol) || curRow !== Math.round(targetRow) };
 }
 
-// หาช่องว่างประชิดเป้าหมาย (ห่าง 1 ft) ที่ใกล้ผู้พุ่งมากที่สุด (ใช้กับ Razor Dash)
+// หาช่องว่างประชิดเป้าหมายที่ใกล้ผู้พุ่งมากที่สุด (รองรับบอส 2×2 และไม่พุ่งเข้าไปติดกำแพง/ประตูปิด)
 export function findDashAdjacentTile(
   casterCol,
   casterRow,
@@ -310,26 +465,46 @@ export function findDashAdjacentTile(
   cols = BOARD_CONFIG.DEFAULT_COLS,
   rows = BOARD_CONFIG.DEFAULT_ROWS,
   tokens = [],
-  casterId = ''
+  casterId = '',
+  { map = null, moverSize = 1, targetSize = 1 } = {}
 ) {
-  if (getGridDistanceFt(casterCol, casterRow, targetCol, targetRow) <= 1) {
+  const cSpan = Number(moverSize) === 2 ? 2 : 1;
+  const tSpan = Number(targetSize) === 2 ? 2 : 1;
+  const targetCells = [];
+  for (let dc = 0; dc < tSpan; dc++) {
+    for (let dr = 0; dr < tSpan; dr++) {
+      targetCells.push({ col: targetCol + dc, row: targetRow + dr });
+    }
+  }
+
+  // ถ้ายืนประชิดขอบใดขอบหนึ่งของเป้าหมายอยู่แล้ว ไม่ต้องขยับ
+  const alreadyAdjacent = targetCells.some(
+    (tc) => getGridDistanceFt(casterCol, casterRow, tc.col, tc.row) <= 1
+  );
+  if (alreadyAdjacent) {
     return { col: casterCol, row: casterRow, moved: false };
   }
 
   let best = null;
   let bestScore = Infinity;
+  const seen = new Set();
 
-  for (let dc = -1; dc <= 1; dc++) {
-    for (let dr = -1; dr <= 1; dr++) {
-      if (dc === 0 && dr === 0) continue;
-      const c = targetCol + dc;
-      const r = targetRow + dr;
-      if (!isInsideBoard(c, r, cols, rows)) continue;
-      if (isTileOccupied(tokens, c, r, casterId)) continue;
-      const score = Math.hypot(c - casterCol, r - casterRow);
-      if (score < bestScore) {
-        bestScore = score;
-        best = { col: c, row: r, moved: true };
+  for (const tc of targetCells) {
+    for (let dc = -1; dc <= 1; dc++) {
+      for (let dr = -1; dr <= 1; dr++) {
+        if (dc === 0 && dr === 0) continue;
+        const c = tc.col + dc;
+        const r = tc.row + dr;
+        const key = `${c},${r}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+
+        if (!canOccupyFootprint(map, tokens, c, r, cSpan, casterId, cols, rows)) continue;
+        const score = Math.hypot(c - casterCol, r - casterRow);
+        if (score < bestScore) {
+          bestScore = score;
+          best = { col: c, row: r, moved: true };
+        }
       }
     }
   }

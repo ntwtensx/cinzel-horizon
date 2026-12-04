@@ -9,8 +9,13 @@ import {
 import { getSceneSocketRoom } from '../../shared/mapPresets.js';
 import {
   BOARD_CONFIG,
+  getGridDistanceFt,
+  getLineBeamTiles,
   getTokenDistanceFt,
+  getTokenOccupiedTiles,
   getTokenSpan,
+  isInsideBoard,
+  isWithinRadiusFt,
 } from '../../shared/gameRules.js';
 import { findNearestFreeFootprint } from '../../shared/visionEngine.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '../../shared/characters/index.js';
@@ -24,6 +29,8 @@ import {
   appendLogs,
   applyDamageToToken,
   applyHealToToken,
+  clearAllCombatStatusesAndShields,
+  clearTokenShield,
   createLogEntry,
   createPendingInitiativeOrder,
   resolveAbilityCast,
@@ -35,9 +42,13 @@ import {
   getTargetSceneForSocket,
 } from '../utils/sceneHelper.js';
 
+const PENDING_ATTACK_DURATION_MS = 9500;
+const REACTION_PASS_EVENT = 'combat:reaction_pass';
+
 const finalizeTimers = new Map();
 const roomActionLocks = new Set();
 const activeRollPrompts = new Map();
+const pendingAttacks = new Map();
 
 async function getOrCreateCombat(roomCode) {
   let combat = await CombatSession.findOne({ roomCode });
@@ -68,12 +79,112 @@ function resolveBlueprintForToken(token) {
   return null;
 }
 
-function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, targetToken = null }) {
+function clearPendingAttack(io, roomCode, emitClear = true) {
+  const pending = pendingAttacks.get(roomCode);
+  if (!pending) return null;
+  if (pending.timer) clearTimeout(pending.timer);
+  pendingAttacks.delete(roomCode);
+  if (emitClear && io) {
+    io.to(roomCode).emit(SOCKET_EVENTS.COMBAT_REACTION_PROMPT, {
+      id: pending.id,
+      clear: true,
+    });
+  }
+  return pending;
+}
+
+function isMeleeAbility(ability) {
+  if (!ability) return false;
+  if (ability.id === 'monster_strike') return true;
+  if (ability.id === 'monster_blast') return false;
+  const shape = ability.targeting?.shape || 'single';
+  const rangeFt = Number(ability.targeting?.rangeFt ?? 1);
+  return shape === 'single' && rangeFt <= 2;
+}
+
+function previewMonsterAffectedHeroes(map, casterToken, ability, targetTokenId, targetTile) {
+  const livingHeroes = (map?.tokens || []).filter(
+    (t) => t.role === 'hero' && (t.hp ?? 0) > 0
+  );
+  const targeting = ability?.targeting || { shape: 'single' };
+  const cols = Number(map?.cols || BOARD_CONFIG.DEFAULT_COLS);
+  const rows = Number(map?.rows || BOARD_CONFIG.DEFAULT_ROWS);
+  const originCol = Math.round(casterToken.col);
+  const originRow = Math.round(casterToken.row);
+  const primary = livingHeroes.find((t) => t.id === targetTokenId) || null;
+
+  if (targeting.shape === 'self_aura') {
+    const r = targeting.radiusFt ?? 1;
+    return livingHeroes.filter((t) =>
+      getTokenOccupiedTiles(t).some((cell) =>
+        isWithinRadiusFt(originCol, originRow, cell.col, cell.row, r)
+      )
+    );
+  }
+  if (targeting.shape === 'circle') {
+    const cCol =
+      targetTile && isInsideBoard(Number(targetTile.col), Number(targetTile.row), cols, rows)
+        ? Number(targetTile.col)
+        : primary
+          ? Math.round(primary.col)
+          : originCol;
+    const cRow =
+      targetTile && isInsideBoard(Number(targetTile.col), Number(targetTile.row), cols, rows)
+        ? Number(targetTile.row)
+        : primary
+          ? Math.round(primary.row)
+          : originRow;
+    const r = targeting.radiusFt ?? 1;
+    return livingHeroes.filter((t) =>
+      getTokenOccupiedTiles(t).some((cell) =>
+        isWithinRadiusFt(cCol, cRow, cell.col, cell.row, r)
+      )
+    );
+  }
+  if (targeting.shape === 'line') {
+    const aimCol =
+      targetTile && isInsideBoard(Number(targetTile.col), Number(targetTile.row), cols, rows)
+        ? Number(targetTile.col)
+        : primary
+          ? Math.round(primary.col)
+          : originCol + 1;
+    const aimRow =
+      targetTile && isInsideBoard(Number(targetTile.col), Number(targetTile.row), cols, rows)
+        ? Number(targetTile.row)
+        : primary
+          ? Math.round(primary.row)
+          : originRow;
+    const beam = getLineBeamTiles(
+      originCol,
+      originRow,
+      aimCol,
+      aimRow,
+      targeting.widthFt || 3,
+      cols,
+      rows
+    );
+    const beamSet = new Set(beam.tiles.map((cell) => `${cell.col},${cell.row}`));
+    return livingHeroes.filter((t) =>
+      getTokenOccupiedTiles(t).some((cell) => beamSet.has(`${cell.col},${cell.row}`))
+    );
+  }
+  return primary ? [primary] : [];
+}
+
+function getEligibleReactionCandidates(
+  combat,
+  map,
+  { trigger, actorToken, affectedHeroes = [], isMelee = false }
+) {
   if (!combat || combat.phase !== 'active' || !actorToken || actorToken.role !== 'monster') {
-    return;
+    return [];
+  }
+  if (trigger === 'ON_ENEMY_TURN' && (actorToken.statuses || []).some((s) => s.lockAction)) {
+    return [];
   }
 
   const candidates = [];
+  const primaryHero = affectedHeroes[0] || null;
 
   for (const token of map?.tokens || []) {
     if (token.role !== 'hero' || (token.hp ?? 0) <= 0) continue;
@@ -97,24 +208,39 @@ function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, t
       }
 
       const trig = ab.flags?.trigger || 'ANYTIME';
-      if (trigger === 'ON_ENEMY_TURN' && (trig === 'ON_MELEE_TARGETED' || trig === 'ON_ALLY_TARGETED')) {
-        continue;
-      }
       if (
-        trigger === 'ON_ENEMY_ATTACK' &&
-        trig === 'ON_MELEE_TARGETED' &&
-        targetToken &&
-        targetToken.id !== token.id
+        trigger === 'ON_ENEMY_TURN' &&
+        (trig === 'ON_MELEE_TARGETED' || trig === 'ON_ALLY_TARGETED')
       ) {
         continue;
       }
 
+      if (trigger === 'ON_ENEMY_ATTACK' && trig === 'ON_MELEE_TARGETED') {
+        const heroIsTargeted = affectedHeroes.some((h) => h.id === token.id);
+        if (!isMelee || !heroIsTargeted) continue;
+      }
+
       const shape = ab.targeting?.shape || 'single';
-      const rangeFt = ab.targeting?.rangeFt ?? 0;
+      const rangeFt = Number(ab.targeting?.rangeFt ?? 0);
+      const radiusFt = Number(ab.targeting?.radiusFt ?? 1);
+      const affects = ab.targeting?.affects || 'enemies';
+
       if (shape === 'single' && rangeFt > 0) {
-        const refToken = ab.targeting?.affects === 'allies' ? (targetToken || token) : actorToken;
-        const dist = getTokenDistanceFt(token, refToken);
-        if (dist > rangeFt) continue;
+        if (affects === 'allies') {
+          const checkTargets = affectedHeroes.length > 0 ? affectedHeroes : [token];
+          const anyInRange = checkTargets.some((h) => getTokenDistanceFt(token, h) <= rangeFt);
+          if (!anyInRange) continue;
+        } else {
+          if (getTokenDistanceFt(token, actorToken) > rangeFt) continue;
+        }
+      } else if (shape === 'self_aura') {
+        if (affects === 'allies') {
+          const checkTargets = affectedHeroes.length > 0 ? affectedHeroes : [token];
+          const anyInRadius = checkTargets.some((h) => getTokenDistanceFt(token, h) <= radiusFt);
+          if (!anyInRadius) continue;
+        } else if (affects === 'enemies') {
+          if (getTokenDistanceFt(token, actorToken) > radiusFt) continue;
+        }
       }
 
       readyReactions.push({
@@ -122,7 +248,7 @@ function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, t
         nameTh: ab.nameTh,
         tier: ab.tier,
         shape,
-        affects: ab.targeting?.affects || 'enemies',
+        affects,
         vfxColor: ab.vfxColor || bp.color,
         cost,
         desc: ab.desc,
@@ -135,28 +261,70 @@ function emitReactionPrompts(io, roomCode, combat, map, { trigger, actorToken, t
         tokenId: token.id,
         name: token.name,
         abilities: readyReactions,
+        suggestedTargetId: primaryHero?.id || token.id,
       });
     }
   }
 
-  if (candidates.length === 0) return;
+  return candidates;
+}
+
+function emitReactionPrompts(
+  io,
+  roomCode,
+  combat,
+  map,
+  {
+    trigger,
+    actorToken,
+    targetToken = null,
+    affectedHeroes = [],
+    isMelee = false,
+    pendingId = '',
+    attackTotal = null,
+    durationMs = PENDING_ATTACK_DURATION_MS,
+  }
+) {
+  const heroes =
+    affectedHeroes.length > 0 ? affectedHeroes : targetToken ? [targetToken] : [];
+  const candidates = getEligibleReactionCandidates(combat, map, {
+    trigger,
+    actorToken,
+    affectedHeroes: heroes,
+    isMelee,
+  });
+
+  if (candidates.length === 0) return [];
+
+  const rollTag =
+    attackTotal !== null && attackTotal !== undefined ? ` (แต้มโจมตี ${attackTotal})` : '';
+  const targetLabel =
+    heroes.length > 1
+      ? ` ${heroes.length} เป้าหมาย`
+      : targetToken
+        ? ` ${targetToken.name}`
+        : '';
 
   io.to(roomCode).emit(SOCKET_EVENTS.COMBAT_REACTION_PROMPT, {
-    id: crypto.randomUUID(),
+    id: pendingId || crypto.randomUUID(),
+    pendingAttack: Boolean(pendingId),
     trigger,
     actorTokenId: actorToken.id,
     actorName: actorToken.name,
     actorIcon: actorToken.icon || '🐉',
     actorColor: actorToken.color || '#FB7185',
-    targetTokenId: targetToken?.id || '',
-    targetName: targetToken?.name || '',
+    targetTokenId: targetToken?.id || heroes[0]?.id || '',
+    targetName: targetToken?.name || heroes[0]?.name || '',
+    attackTotal,
     headline:
       trigger === 'ON_ENEMY_ATTACK'
-        ? `${actorToken.icon} ${actorToken.name} กำลังจู่โจม${targetToken ? ` ${targetToken.name}` : ''}!`
+        ? `${actorToken.icon} ${actorToken.name} กำลังจู่โจม${targetLabel}${rollTag}! แทรก Reaction ก่อนโดนจริง`
         : `${actorToken.icon} เข้าสู่เทิร์นของ ${actorToken.name} — จังหวะชิงลงมือ Reaction!`,
     candidates,
-    durationMs: 9500,
+    durationMs,
   });
+
+  return candidates;
 }
 
 async function buildCheckProfilesForTokens(tokens = []) {
@@ -168,14 +336,17 @@ async function buildCheckProfilesForTokens(tokens = []) {
 
   const profiles = {};
   for (const token of tokens) {
+    const isBoss = Number(token.size) === 2;
+    const sm = token.statMods && typeof token.statMods === 'object' ? token.statMods : {};
     const fallbackMods = {
-      STR: 1,
-      DEX: Number(token.dexMod || 0),
-      CON: 1,
-      INT: 0,
-      WIS: 0,
-      CHA: 0,
+      STR: Number(sm.STR ?? (isBoss ? 3 : 1)),
+      DEX: Number(sm.DEX ?? token.dexMod ?? 0),
+      CON: Number(sm.CON ?? (isBoss ? 3 : 1)),
+      INT: Number(sm.INT ?? (isBoss ? 1 : 0)),
+      WIS: Number(sm.WIS ?? (isBoss ? 1 : 0)),
+      CHA: Number(sm.CHA ?? 0),
     };
+
     const bp = resolveBlueprintForToken(token);
     const st = bp ? stateById.get(bp.id) : null;
 
@@ -184,6 +355,7 @@ async function buildCheckProfilesForTokens(tokens = []) {
       profiles[token.id] = {
         modifiers: computed.modifiers,
         skillBonuses: computed.skillBonuses,
+        computed,
       };
     } else {
       const fallbackSkills = {};
@@ -197,6 +369,7 @@ async function buildCheckProfilesForTokens(tokens = []) {
       profiles[token.id] = {
         modifiers: fallbackMods,
         skillBonuses: fallbackSkills,
+        computed: null,
       };
     }
   }
@@ -229,6 +402,134 @@ async function syncHeroStates(tokens = []) {
     );
   if (heroUpdates.length > 0) {
     await Promise.all(heroUpdates);
+  }
+}
+
+// ดำเนินการคำนวณการโจมตีของมอนสเตอร์ที่พักรออยู่ใน Pending Attack Window
+async function resolvePendingAttack(io, roomCode, pendingId) {
+  const pending = pendingAttacks.get(roomCode);
+  if (!pending || pending.id !== pendingId || pending.resolving) return;
+
+  if (roomActionLocks.has(roomCode)) {
+    pending.timer = setTimeout(() => {
+      resolvePendingAttack(io, roomCode, pendingId).catch((err) =>
+        console.error('retry resolvePendingAttack error:', err)
+      );
+    }, 90);
+    return;
+  }
+
+  pending.resolving = true;
+  if (pending.timer) clearTimeout(pending.timer);
+  pendingAttacks.delete(roomCode);
+  roomActionLocks.add(roomCode);
+
+  try {
+    io.to(roomCode).emit(SOCKET_EVENTS.COMBAT_REACTION_PROMPT, {
+      id: pending.id,
+      clear: true,
+    });
+
+    const [map, combat] = await Promise.all([
+      getActiveSceneDoc(roomCode),
+      getOrCreateCombat(roomCode),
+    ]);
+    if (!map || combat.phase !== 'active') return;
+
+    const casterToken = map.tokens.find((t) => t.id === pending.casterTokenId);
+    const casterEntry = combat.order.find((o) => o.tokenId === pending.casterTokenId);
+    const currentEntry = combat.order[combat.turnIndex];
+
+    // หากผู้โจมตีสิ้นชีพ โดนตัดเทิร์น หรือติดสถานะหยุดนิ่งระหว่างรอ Reaction -> ยกเลิกการโจมตี
+    if (
+      !casterToken ||
+      (casterToken.hp ?? 0) <= 0 ||
+      (casterToken.statuses || []).some((s) => s.lockAction)
+    ) {
+      if (casterEntry) casterEntry.actionUsed = true;
+      appendLogs(
+        combat,
+        createLogEntry({
+          type: 'system',
+          actorName: casterToken?.name || pending.actorName,
+          actorColor: '#EAB37B',
+          title: `✦ การโจมตีของ ${pending.actorName} ถูกขัดจังหวะ!`,
+          detail: 'เป้าหมายไม่สามารถลงมือต่อได้เนื่องจากสิ้นชีพหรือติดสถานะหยุดนิ่งระหว่างช่วง Reaction',
+        })
+      );
+      combat.markModified('order');
+      combat.markModified('logs');
+      await combat.save();
+      io.to(roomCode).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+      return;
+    }
+
+    const modifiersMap = await buildModifiersMapForTokens(map.tokens);
+    const statModifiers = modifiersMap[casterToken.id] || {};
+    if (!Array.isArray(map.zones)) map.zones = [];
+
+    const result = resolveAbilityCast({
+      casterToken,
+      allTokens: map.tokens,
+      targetTokenId: pending.targetTokenId,
+      targetTile: pending.targetTile,
+      ability: pending.ability,
+      statModifiers,
+      targetModifiersMap: modifiersMap,
+      rollMode: pending.rollMode,
+      ignoreRange: false,
+      cols: map.cols || BOARD_CONFIG.DEFAULT_COLS,
+      rows: map.rows || BOARD_CONFIG.DEFAULT_ROWS,
+      zones: map.zones,
+      activeTurnTokenId: currentEntry?.tokenId || '',
+      map,
+      currentRound: combat.round || 1,
+      preRolledAttack: pending.preRolledAttack,
+    });
+
+    if (casterEntry) {
+      casterEntry.actionUsed = true;
+    }
+
+    if (result.error) {
+      // กรณีเป้าหมายวาร์ปพ้นระยะ (Blink Step) หรือหลุดเงื่อนไขระหว่างรอ Reaction -> การโจมตีวืด!
+      appendLogs(
+        combat,
+        createLogEntry({
+          type: 'cast',
+          actorName: casterToken.name,
+          actorColor: casterToken.color,
+          title: `💨 ${casterToken.icon} ${casterToken.name} โจมตีวืด!`,
+          detail: `เป้าหมายหลบพ้นระยะระหว่างช่วง Reaction (${result.error})`,
+        })
+      );
+      combat.markModified('order');
+      combat.markModified('logs');
+      await combat.save();
+      io.to(roomCode).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+      return;
+    }
+
+    appendLogs(combat, result.log);
+    map.markModified('tokens');
+    map.markModified('zones');
+    combat.markModified('order');
+    combat.markModified('logs');
+    await Promise.all([map.save(), combat.save(), syncHeroStates(map.tokens)]);
+
+    const sceneChannel = getSceneSocketRoom(roomCode, map.sceneId);
+    if (result.vfx) {
+      io.to(sceneChannel).emit(SOCKET_EVENTS.COMBAT_VFX, result.vfx);
+    }
+    io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_UPDATE, {
+      tokens: map.tokens,
+      zones: map.zones,
+    });
+    io.to(roomCode).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+  } catch (error) {
+    console.error('resolvePendingAttack error:', error);
+  } finally {
+    roomActionLocks.delete(roomCode);
   }
 }
 
@@ -645,7 +946,28 @@ export function registerCombatSocket(io, socket) {
     io.to(code).emit(DICE_PROMPT_EVENTS.STATE, null);
   });
 
-  // 2. GM กด "เริ่มศึก" (บนฉากหลัก + Auto-Snap โทเคนที่วางอิสระกลับเข้ากลางช่องกริดอัตโนมัติ)
+  // 1F. ผู้เล่นกดข้าม Reaction หรือ GM เร่งจบ Pending Attack Window
+  socket.on(REACTION_PASS_EVENT, async ({ roomCode, promptId, tokenId, forceResolve = false } = {}) => {
+    const code = roomCode || socket.data.roomCode;
+    if (!code) return;
+    const pending = pendingAttacks.get(code);
+    if (!pending) return;
+    if (promptId && pending.id !== promptId) return;
+
+    if (socket.data.isGM && (forceResolve || !tokenId)) {
+      await resolvePendingAttack(io, code, pending.id);
+      return;
+    }
+
+    if (tokenId) {
+      pending.remainingCandidateIds.delete(tokenId);
+      if (pending.remainingCandidateIds.size === 0) {
+        await resolvePendingAttack(io, code, pending.id);
+      }
+    }
+  });
+
+  // 2. GM กด "เริ่มศึก" (ล้างสถานะตกค้าง + ซิงค์สเตตัสฮีโร่ล่าสุด + Snap เข้าช่องกริด)
   socket.on(SOCKET_EVENTS.COMBAT_START, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code) return;
@@ -656,12 +978,17 @@ export function registerCombatSocket(io, socket) {
     }
 
     try {
+      clearPendingAttack(io, code, true);
+
       const map = await getActiveSceneDoc(code);
       if (!map) return;
 
+      const profilesMap = await buildCheckProfilesForTokens(map.tokens);
       const cols = Number(map.cols || BOARD_CONFIG.DEFAULT_COLS);
       const rows = Number(map.rows || BOARD_CONFIG.DEFAULT_ROWS);
       const occupied = new Set();
+
+      clearAllCombatStatusesAndShields(map.tokens);
 
       for (const token of map.tokens) {
         const span = getTokenSpan(token);
@@ -678,6 +1005,15 @@ export function registerCombatSocket(io, socket) {
         }
 
         const bp = resolveBlueprintForToken(token);
+        const prof = profilesMap[token.id];
+        if (bp && prof?.computed) {
+          token.dexMod = prof.computed.modifiers.DEX;
+          token.speedFt = prof.computed.speedFt;
+          token.ac = prof.computed.ac;
+          token.maxHp = prof.computed.maxHp;
+          token.maxEnergy = prof.computed.maxEnergy;
+        }
+
         if (!bp) continue;
         const nextUses = { ...(token.usesRemaining || {}) };
         for (const ab of bp.abilities) {
@@ -791,7 +1127,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 5. จบฉากต่อสู้ (GM)
+  // 5. จบฉากต่อสู้ (GM) — ล้างสถานะ/โล่/โซนทั้งหมดเพื่อไม่ให้ค้างล็อกขาในโหมดสำรวจ
   socket.on(SOCKET_EVENTS.COMBAT_END, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || !socket.data.isGM) return;
@@ -802,6 +1138,7 @@ export function registerCombatSocket(io, socket) {
         clearTimeout(existingTimer);
         finalizeTimers.delete(code);
       }
+      clearPendingAttack(io, code, true);
 
       const [combat, map] = await Promise.all([
         getOrCreateCombat(code),
@@ -818,14 +1155,16 @@ export function registerCombatSocket(io, socket) {
         createLogEntry({
           type: 'system',
           title: '🕊️ จบฉากการต่อสู้แล้ว',
-          detail: 'กลับสู่โหมดสำรวจอิสระ (วางโทเคนได้อิสระตามฉาก) และล้างพื้นอาณาเขตแล้ว',
+          detail: 'กลับสู่โหมดสำรวจอิสระ พร้อมล้างสถานะ โล่ และพื้นอาณาเขตทั้งหมดแล้ว',
         })
       );
       combat.markModified('order');
       combat.markModified('logs');
 
       if (map) {
+        clearAllCombatStatusesAndShields(map.tokens);
         map.zones = [];
+        map.markModified('tokens');
         map.markModified('zones');
         await Promise.all([combat.save(), map.save()]);
         io.to(getSceneSocketRoom(code, map.sceneId)).emit(SOCKET_EVENTS.TOKEN_UPDATE, {
@@ -846,6 +1185,17 @@ export function registerCombatSocket(io, socket) {
   socket.on(SOCKET_EVENTS.COMBAT_NEXT_TURN, async ({ roomCode } = {}) => {
     const code = roomCode || socket.data.roomCode;
     if (!code || roomActionLocks.has(code)) return;
+
+    // หากมี Pending Attack ค้างอยู่แล้วกดจบเทิร์น ให้ยกเลิก/เคลียร์ก่อนเปลี่ยนเทิร์น
+    if (pendingAttacks.has(code)) {
+      if (!socket.data.isGM) {
+        socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+          message: 'กำลังรอจังหวะ Reaction จบลงก่อนจึงจะเปลี่ยนเทิร์นได้',
+        });
+        return;
+      }
+      clearPendingAttack(io, code, true);
+    }
 
     roomActionLocks.add(code);
     try {
@@ -895,7 +1245,7 @@ export function registerCombatSocket(io, socket) {
     }
   });
 
-  // 7. ร่ายท่าต่อสู้ 4 หมวด
+  // 7. ร่ายท่าต่อสู้ 4 หมวด (พร้อม Pending Attack Window สำหรับ Reaction แทรกก่อนหักเลือด)
   socket.on(
     SOCKET_EVENTS.COMBAT_CAST,
     async ({
@@ -961,6 +1311,14 @@ export function registerCombatSocket(io, socket) {
         const isCasterTurn = currentEntry?.tokenId === casterToken.id;
         const casterEntry = combat.order.find((o) => o.tokenId === casterToken.id);
         const isReactionAbility = ability.category === 'reaction';
+        const activePending = pendingAttacks.get(code) || null;
+
+        if (activePending && !isReactionAbility && !bypass) {
+          socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+            message: `⏳ กำลังอยู่ในช่วง Reaction รอโต้ตอบการโจมตีของ ${activePending.actorName}`,
+          });
+          return;
+        }
 
         if (!bypass) {
           const actionLock = (casterToken.statuses || []).find((s) => s.lockAction);
@@ -971,12 +1329,32 @@ export function registerCombatSocket(io, socket) {
             return;
           }
 
+          if (ability.flags?.movement === 'dash_to_target') {
+            const moveLock = (casterToken.statuses || []).find((s) => s.lockMove);
+            if (moveLock) {
+              socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+                message: `⛓️ ${casterToken.name} ติดสถานะ "${moveLock.label}" ไม่สามารถพุ่งประชิดได้`,
+              });
+              return;
+            }
+          }
+
           if (isReactionAbility) {
             if (casterEntry?.reactionUsed) {
               socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
                 message: 'ใช้โควต้า Reaction ในรอบนี้ไปแล้ว (รีเซ็ตเมื่อถึงเทิร์นหน้า)',
               });
               return;
+            }
+            if (isCasterTurn) {
+              const canUseOwnTurn =
+                Boolean(ability.flags?.usableInOwnTurn) || ability.flags?.trigger === 'ANYTIME';
+              if (!canUseOwnTurn) {
+                socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+                  message: `ท่า Reaction "${ability.nameTh}" ใช้ได้เฉพาะจังหวะสวนกลับนอกเทิร์นเท่านั้น`,
+                });
+                return;
+              }
             }
           } else {
             if (!isCasterTurn) {
@@ -1002,10 +1380,173 @@ export function registerCombatSocket(io, socket) {
         const statModifiers = modifiersMap[casterToken.id] || {};
         if (!Array.isArray(map.zones)) map.zones = [];
 
+        // ==================== PENDING ATTACK WINDOW (มอนสเตอร์สั่งโจมตี -> พักรอ Reaction ฮีโร่ก่อนหักเลือด) ====================
+        const isMonsterHostile =
+          casterToken.role === 'monster' &&
+          !bypass &&
+          !isReactionAbility &&
+          (ability.targeting?.affects === 'enemies' || ability.roll?.effectType === 'damage');
+
+        if (isMonsterHostile) {
+          const affectedHeroes = previewMonsterAffectedHeroes(
+            map,
+            casterToken,
+            ability,
+            targetTokenId,
+            targetTile
+          );
+          const primaryHero = affectedHeroes[0] || null;
+          const rangeFt = Number(ability.targeting?.rangeFt ?? 0);
+
+          // ตรวจระยะเบื้องต้นก่อนเปิดหน้าต่าง Reaction (ถ้าไกลเกินระยะให้แจ้ง GM ทันที)
+          const targetingShape = ability.targeting?.shape || 'single';
+          if (targetingShape === 'single') {
+            if (!primaryHero) {
+              socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'กรุณาคลิกเลือกฮีโร่ที่ยังมีชีวิตเป็นเป้าหมาย' });
+              return;
+            }
+            const distFt = getTokenDistanceFt(casterToken, primaryHero);
+            if (rangeFt > 0 && distFt > rangeFt) {
+              socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+                message: `เป้าหมายอยู่ไกลเกินระยะสกิล! (ห่าง ${distFt} ft / ระยะสูงสุด ${rangeFt} ft)`,
+              });
+              return;
+            }
+          }
+
+          // ทอยเต๋าโจมตีของมอนสเตอร์ล่วงหน้าเพื่อให้ผู้เล่นรู้แต้มโจมตี (หากออก Nat 1 ให้รัน Fumble ทันที)
+          let preRolledAttack = null;
+          const rollSpec = ability.roll || {};
+          if (rollSpec.casterStat && !ability.flags?.autoHit && !ability.flags?.autoSuccess) {
+            const mod = Number(statModifiers[rollSpec.casterStat] ?? 0);
+            const targetInStealth = Boolean(
+              primaryHero && (primaryHero.statuses || []).some((s) => s.id === 'stealth')
+            );
+            const casterHasValor = (casterToken.statuses || []).some((s) => s.id === 'valor_avs');
+            const hasAvs = rollMode === 'avs' || casterHasValor;
+            const hasDis = rollMode === 'dis' || targetInStealth;
+            const effMode = hasAvs && hasDis ? 'normal' : hasAvs ? 'avs' : hasDis ? 'dis' : 'normal';
+            preRolledAttack = rollD20({ mod, mode: effMode, statKey: rollSpec.casterStat });
+          }
+
+          if (!preRolledAttack?.isNat1 && affectedHeroes.length > 0) {
+            const meleeFlag = isMeleeAbility(ability);
+            const pendingId = crypto.randomUUID();
+            const candidates = emitReactionPrompts(io, code, combat, map, {
+              trigger: 'ON_ENEMY_ATTACK',
+              actorToken: casterToken,
+              targetToken: primaryHero,
+              affectedHeroes,
+              isMelee: meleeFlag,
+              pendingId,
+              attackTotal: preRolledAttack?.total ?? null,
+              durationMs: PENDING_ATTACK_DURATION_MS,
+            });
+
+            if (candidates.length > 0) {
+              const timer = setTimeout(() => {
+                resolvePendingAttack(io, code, pendingId).catch((err) =>
+                  console.error('pendingAttack timer error:', err)
+                );
+              }, PENDING_ATTACK_DURATION_MS);
+
+              pendingAttacks.set(code, {
+                id: pendingId,
+                roomCode: code,
+                casterTokenId: casterToken.id,
+                actorName: casterToken.name,
+                ability,
+                targetTokenId,
+                targetTile,
+                rollMode,
+                preRolledAttack,
+                isMelee: meleeFlag,
+                remainingCandidateIds: new Set(candidates.map((c) => c.tokenId)),
+                resolving: false,
+                timer,
+              });
+
+              appendLogs(
+                combat,
+                createLogEntry({
+                  type: 'turn',
+                  actorName: casterToken.name,
+                  actorColor: '#FB923C',
+                  title: `⏳ ${casterToken.icon} ${casterToken.name} เงื้อมือจู่โจม${primaryHero ? ` ${primaryHero.name}` : ''}!`,
+                  detail: `เปิดช่วง Reaction 9.5 วินาที${preRolledAttack ? ` · แต้มโจมตี ${preRolledAttack.breakdown}` : ''}`,
+                  total: preRolledAttack?.total ?? null,
+                })
+              );
+              combat.markModified('logs');
+              await combat.save();
+              io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+              return;
+            }
+          }
+
+          // ไม่มีฮีโร่ที่พร้อม Reaction (หรือมอนสเตอร์ออก Nat 1) -> รันผลโจมตีทันที
+          const instantResult = resolveAbilityCast({
+            casterToken,
+            allTokens: map.tokens,
+            targetTokenId,
+            targetTile,
+            ability,
+            statModifiers,
+            targetModifiersMap: modifiersMap,
+            rollMode,
+            ignoreRange: false,
+            cols: map.cols || BOARD_CONFIG.DEFAULT_COLS,
+            rows: map.rows || BOARD_CONFIG.DEFAULT_ROWS,
+            zones: map.zones,
+            activeTurnTokenId: currentEntry?.tokenId || '',
+            map,
+            currentRound: combat.round || 1,
+            preRolledAttack,
+          });
+
+          if (instantResult.error) {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: instantResult.error });
+            return;
+          }
+
+          if (casterEntry) casterEntry.actionUsed = true;
+          appendLogs(combat, instantResult.log);
+          map.markModified('tokens');
+          map.markModified('zones');
+          combat.markModified('order');
+          combat.markModified('logs');
+          await Promise.all([map.save(), combat.save(), syncHeroStates(map.tokens)]);
+
+          const sceneChannel = getSceneSocketRoom(code, map.sceneId);
+          if (instantResult.vfx) {
+            io.to(sceneChannel).emit(SOCKET_EVENTS.COMBAT_VFX, instantResult.vfx);
+          }
+          io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_UPDATE, {
+            tokens: map.tokens,
+            zones: map.zones,
+          });
+          io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+          return;
+        }
+
+        // ==================== การร่ายสกิลปกติ และ Reaction แทรกของฮีโร่ ====================
+        const isCounteringPending = Boolean(activePending && isReactionAbility);
+        const effectiveTargetTokenId =
+          targetTokenId ||
+          (isCounteringPending && ability.roll?.effectType === 'negate'
+            ? activePending.casterTokenId
+            : targetTokenId);
+        const incomingAttackTotal =
+          isCounteringPending &&
+          ability.roll?.effectType === 'negate' &&
+          activePending.targetTokenId === casterToken.id
+            ? activePending.preRolledAttack?.total ?? null
+            : null;
+
         const result = resolveAbilityCast({
           casterToken,
           allTokens: map.tokens,
-          targetTokenId,
+          targetTokenId: effectiveTargetTokenId,
           targetTile,
           ability,
           statModifiers,
@@ -1016,6 +1557,9 @@ export function registerCombatSocket(io, socket) {
           rows: map.rows || BOARD_CONFIG.DEFAULT_ROWS,
           zones: map.zones,
           activeTurnTokenId: currentEntry?.tokenId || '',
+          map,
+          currentRound: combat.round || 1,
+          incomingAttackTotal,
         });
 
         if (result.error) {
@@ -1032,11 +1576,55 @@ export function registerCombatSocket(io, socket) {
         }
 
         // กรณีท่าขัดจังหวะหยุดเทิร์น (เช่น ตราตรึงห้วงดารา): ตัด Action และระยะเดินของเป้าหมายทันที
-        if (ability.flags?.cancelTurn && targetTokenId) {
-          const victimEntry = combat.order.find((o) => o.tokenId === targetTokenId);
-          if (victimEntry && currentEntry?.tokenId === targetTokenId) {
+        if (ability.flags?.cancelTurn && effectiveTargetTokenId && !result.fumbled) {
+          const victimEntry = combat.order.find((o) => o.tokenId === effectiveTargetTokenId);
+          if (victimEntry && currentEntry?.tokenId === effectiveTargetTokenId) {
             victimEntry.actionUsed = true;
             victimEntry.movementLeftFt = 0;
+          }
+        }
+
+        // ตรวจสอบผลกระทบของ Reaction ต่อ Pending Attack ที่รออยู่
+        let cancelledPendingReason = '';
+        let scheduleFastResolve = false;
+        if (isCounteringPending) {
+          const attackerToken = map.tokens.find((t) => t.id === activePending.casterTokenId);
+
+          if (ability.flags?.cancelTurn && effectiveTargetTokenId === activePending.casterTokenId && !result.fumbled) {
+            cancelledPendingReason = `✦ ${casterToken.name} ใช้ตราตรึงห้วงดาราหยุดการโจมตีของ ${activePending.actorName} ได้ทันเวลา!`;
+          } else if (
+            ability.roll?.effectType === 'negate' &&
+            result.evadeSucceeded &&
+            activePending.targetTokenId === casterToken.id
+          ) {
+            cancelledPendingReason = `🌑 ${casterToken.name} ใช้เงาเลือนหลบหลีก ลบล้างการโจมตีของ ${activePending.actorName} เป็น 0!`;
+          } else if (
+            !attackerToken ||
+            (attackerToken.hp ?? 0) <= 0 ||
+            (attackerToken.statuses || []).some((s) => s.lockAction)
+          ) {
+            cancelledPendingReason = `⚡ ${casterToken.name} ขัดจังหวะ ${activePending.actorName} สำเร็จก่อนที่การโจมตีจะตกกระทบ!`;
+          } else {
+            activePending.remainingCandidateIds.delete(casterToken.id);
+            if (activePending.remainingCandidateIds.size === 0) {
+              scheduleFastResolve = true;
+            }
+          }
+
+          if (cancelledPendingReason) {
+            clearPendingAttack(io, code, true);
+            const attackerEntry = combat.order.find((o) => o.tokenId === activePending.casterTokenId);
+            if (attackerEntry) attackerEntry.actionUsed = true;
+            appendLogs(
+              combat,
+              createLogEntry({
+                type: 'cast',
+                actorName: casterToken.name,
+                actorColor: casterToken.color,
+                title: cancelledPendingReason,
+                detail: 'ยกเลิกการโจมตีที่ค้างอยู่และใช้โควต้า Action ของผู้โจมตีแล้ว',
+              })
+            );
           }
         }
 
@@ -1057,13 +1645,13 @@ export function registerCombatSocket(io, socket) {
         });
         io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
 
-        if (casterToken.role === 'monster') {
-          const targetToken = map.tokens.find((t) => t.id === targetTokenId) || null;
-          emitReactionPrompts(io, code, combat, map, {
-            trigger: 'ON_ENEMY_ATTACK',
-            actorToken: casterToken,
-            targetToken,
-          });
+        if (scheduleFastResolve && activePending && pendingAttacks.has(code)) {
+          if (activePending.timer) clearTimeout(activePending.timer);
+          activePending.timer = setTimeout(() => {
+            resolvePendingAttack(io, code, activePending.id).catch((err) =>
+              console.error('fast resolvePendingAttack error:', err)
+            );
+          }, 700);
         }
       } catch (error) {
         console.error('COMBAT_CAST error:', error);
@@ -1073,7 +1661,7 @@ export function registerCombatSocket(io, socket) {
     }
   );
 
-  // 8. ทอยสลัดสถานะให้หลุด
+  // 8. ทอยสลัดสถานะให้หลุด (ตรวจ lockAction ด้วยเพื่อกันคนติด Stun/Stasis สลัดขา)
   socket.on(
     SOCKET_EVENTS.COMBAT_ESCAPE_ROLL,
     async ({ roomCode, tokenId, statusId, gmBypass = false }) => {
@@ -1102,6 +1690,13 @@ export function registerCombatSocket(io, socket) {
         }
 
         if (!bypass && combat.phase === 'active') {
+          const actionLock = (token.statuses || []).find((s) => s.lockAction);
+          if (actionLock) {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+              message: `🚫 ${token.name} ติดสถานะ "${actionLock.label}" ไม่สามารถทอยสลัดหลุดได้`,
+            });
+            return;
+          }
           if (currentEntry?.tokenId !== token.id) {
             socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
               message: `ต้องรอถึงเทิร์นของ ${token.name} ก่อนจึงจะทอยสลัดหลุดได้`,
@@ -1229,7 +1824,7 @@ export function registerCombatSocket(io, socket) {
         resolveBlueprintForToken(token);
         const notes = [];
         if (hpDelta < 0) {
-          const res = applyDamageToToken(token, Math.abs(hpDelta));
+          const res = applyDamageToToken(token, Math.abs(hpDelta), { allTokens: map.tokens });
           notes.push(`HP -${res.finalDamage}`);
         } else if (hpDelta > 0) {
           const healed = applyHealToToken(token, hpDelta);
@@ -1251,18 +1846,21 @@ export function registerCombatSocket(io, socket) {
             map.isActive &&
             combat.phase === 'active' &&
             combat.order?.[combat.turnIndex]?.tokenId === token.id;
-          addStatusToToken(token, {
-            id: addStatusId,
-            durationTurns: 2,
-            skipFirstEndTick: isTokenOwnTurn,
-          });
+          addStatusToToken(
+            token,
+            {
+              id: addStatusId,
+              durationTurns: 2,
+              skipFirstEndTick: isTokenOwnTurn,
+            },
+            map.tokens
+          );
           notes.push(`ติดสถานะ ${addStatusId}`);
         }
 
         if (clearStatuses) {
           token.statuses = [];
-          token.shield = 0;
-          token.shieldCharges = 0;
+          clearTokenShield(token);
           notes.push('ล้างสถานะทั้งหมด');
         }
 
@@ -1311,8 +1909,7 @@ export function registerCombatSocket(io, socket) {
         const bp = resolveBlueprintForToken(token);
         token.energy = token.maxEnergy || bp?.resource?.max || 6;
         token.statuses = [];
-        token.shield = 0;
-        token.shieldCharges = 0;
+        clearTokenShield(token);
         if (restType === 'long') {
           token.hp = token.maxHp;
         }

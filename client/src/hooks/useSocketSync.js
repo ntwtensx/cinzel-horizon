@@ -18,6 +18,8 @@ import { useCombatStore } from '../store/useCombatStore.js';
 import { playSfx } from '../utils/sfxEngine.js';
 import { getVfxTimeline } from '../utils/vfxTimeline.js';
 
+const REACTION_PASS_EVENT = 'combat:reaction_pass';
+
 // กันกรณีเซิร์ฟเวอร์ส่ง style/sfx สำรองสำหรับท่า custom ของมอนสเตอร์ 2 โหมด
 function normalizeVfxPayload(vfx) {
   if (!vfx) return vfx;
@@ -49,10 +51,28 @@ export function useSocketSync() {
       socket.connect();
     }
 
+    // ตัวจัดการ Timer ของเสียงและ VFX เพื่อให้ยกเลิกได้หมดจดเมื่อสลับฉากหรือปิดหน้า
+    const sceneTimers = new Set();
+    const scheduleSceneTimer = (fn, delayMs) => {
+      const id = setTimeout(() => {
+        sceneTimers.delete(id);
+        fn();
+      }, delayMs);
+      sceneTimers.add(id);
+      return id;
+    };
+    const clearSceneTimers = () => {
+      for (const id of sceneTimers) {
+        clearTimeout(id);
+      }
+      sceneTimers.clear();
+    };
+
     const onConnect = () => useRoomStore.getState().setConnected(true);
     const onDisconnect = () => useRoomStore.getState().setConnected(false);
 
     const onRoomState = ({ room, map, scenes, activeSceneId, presets, players, combat }) => {
+      clearSceneTimers();
       useRoomStore.getState().setRoomData({ room, players });
       useMapStore.getState().setMap(map, scenes, activeSceneId, presets);
       if (combat) {
@@ -109,7 +129,7 @@ export function useSocketSync() {
 
     const onMapPing = (ping) => {
       useMapStore.getState().addPing(ping);
-      setTimeout(() => {
+      scheduleSceneTimer(() => {
         useMapStore.getState().removePing(ping.id);
       }, 1400);
     };
@@ -117,6 +137,7 @@ export function useSocketSync() {
     const onMapSceneUpdate = (nextMap) => {
       const prevSceneId = useMapStore.getState().map?.sceneId;
       if (nextMap?.sceneId && prevSceneId && nextMap.sceneId !== prevSceneId) {
+        clearSceneTimers();
         useRoomStore.getState().selectToken(null);
         useCombatStore.getState().clearTargeting();
       }
@@ -145,6 +166,7 @@ export function useSocketSync() {
 
     const onSceneTransition = (payload) => {
       if (!payload?.name) return;
+      clearSceneTimers();
       playSfx('turn');
       useMapStore.getState().setSceneTransition({
         ...payload,
@@ -185,9 +207,9 @@ export function useSocketSync() {
     const onInitRollEvent = (payload) => {
       playSfx('dice');
       if (payload?.isNat20) {
-        setTimeout(() => playSfx('nat20'), 700);
+        scheduleSceneTimer(() => playSfx('nat20'), 700);
       } else if (payload?.isNat1) {
-        setTimeout(() => playSfx('nat1'), 700);
+        scheduleSceneTimer(() => playSfx('nat1'), 700);
       }
       useCombatStore.getState().setInitRollEvent({
         ...payload,
@@ -202,11 +224,11 @@ export function useSocketSync() {
       playSfx('dice');
       const hasMod = Number(result?.mod || 0) !== 0 && result?.chosen !== null && result?.chosen !== undefined;
       if (hasMod) {
-        setTimeout(() => playSfx('roll_bonus'), 580);
+        scheduleSceneTimer(() => playSfx('roll_bonus'), 580);
       }
 
       const finalSfxDelay = hasMod ? 960 : 560;
-      setTimeout(() => {
+      scheduleSceneTimer(() => {
         if (result?.isNat20) {
           playSfx('nat20');
         } else if (result?.isNat1) {
@@ -237,11 +259,11 @@ export function useSocketSync() {
       playSfx('dice');
       const hasBonusStep = Number(rollResult.mod || 0) !== 0;
       if (hasBonusStep) {
-        setTimeout(() => playSfx('roll_bonus'), 680);
+        scheduleSceneTimer(() => playSfx('roll_bonus'), 680);
       }
 
       const revealDelay = hasBonusStep ? 1180 : 760;
-      setTimeout(() => {
+      scheduleSceneTimer(() => {
         if (rollResult.isNat20) {
           playSfx('nat20');
         } else if (rollResult.isNat1) {
@@ -268,11 +290,14 @@ export function useSocketSync() {
           hiddenZoneId: vfx.spawnedZoneId || '',
         });
 
-        setTimeout(() => {
-          useMapStore.getState().releaseVfxLaunch(vfx.id);
-        }, tl.launchMs);
+        // ปลดตำแหน่งการพุ่ง/วาร์ปของผู้ร่ายที่ launchMs แต่คงซ่อนพื้นอาณาเขต/โดมไว้จนถึง impactMs
+        if (vfx.preSnapshots?.casterMove && !vfx.spawnedZoneId) {
+          scheduleSceneTimer(() => {
+            useMapStore.getState().releaseVfxLaunch(vfx.id);
+          }, tl.launchMs);
+        }
 
-        setTimeout(() => {
+        scheduleSceneTimer(() => {
           const liveTokens = useMapStore.getState().tokens;
           const someoneDied = (vfx.preSnapshots?.targets || []).some((snap) => {
             if ((snap.hp ?? 0) <= 0) return false;
@@ -292,7 +317,7 @@ export function useSocketSync() {
       if (tl.hasSkillVfx) {
         if (tl.hasRoll) {
           playSfx('dice');
-          setTimeout(() => {
+          scheduleSceneTimer(() => {
             if (tl.outcome === 'crit') {
               playSfx('nat20');
             } else if (tl.outcome === 'fumble') {
@@ -306,7 +331,7 @@ export function useSocketSync() {
         }
 
         if (tl.isBurst) {
-          setTimeout(() => playSfx('warp'), tl.cutInStartMs);
+          scheduleSceneTimer(() => playSfx('warp'), tl.cutInStartMs);
         }
 
         if (tl.castDurationMs > 0) {
@@ -316,29 +341,37 @@ export function useSocketSync() {
               : tl.style === 'monster_blast'
                 ? 'monster_dark_charge'
                 : 'cast_charge';
-          setTimeout(() => playSfx(chargeSfx), tl.castStartMs);
+          scheduleSceneTimer(() => playSfx(chargeSfx), tl.castStartMs);
         }
 
         if (tl.outcome === 'fumble') {
-          setTimeout(() => playSfx('fumble_fizzle'), tl.launchMs);
+          scheduleSceneTimer(() => playSfx('fumble_fizzle'), tl.launchMs);
         } else {
           const launchSfx =
             tl.style === 'monster_blast' || tl.style === 'monster_strike'
               ? tl.style
               : vfx?.sfx;
           if (launchSfx && launchSfx !== 'dice') {
-            setTimeout(() => playSfx(launchSfx), tl.launchMs);
+            scheduleSceneTimer(() => playSfx(launchSfx), tl.launchMs);
           }
         }
       }
 
-      setTimeout(() => {
+      scheduleSceneTimer(() => {
         useMapStore.getState().removeVfx(vfx.id);
       }, tl.cleanupMs);
     };
 
     const onReactionPrompt = (prompt) => {
-      if (!prompt) return;
+      if (!prompt) {
+        useCombatStore.getState().clearReactionPrompt();
+        return;
+      }
+      // รองรับสัญญาณปิด Pending Attack Window จากเซิร์ฟเวอร์
+      if (prompt.clear) {
+        useCombatStore.getState().clearReactionPrompt(prompt.id);
+        return;
+      }
       useCombatStore.getState().setReactionPrompt(prompt);
 
       const session = useAuthStore.getState().session;
@@ -381,6 +414,9 @@ export function useSocketSync() {
     socket.on(SOCKET_EVENTS.COMBAT_REACTION_PROMPT, onReactionPrompt);
 
     return () => {
+      clearSceneTimers();
+      clearTimeout(errorTimer);
+      clearTimeout(transitionTimer);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off(SOCKET_EVENTS.ROOM_STATE, onRoomState);
@@ -553,6 +589,9 @@ export const socketActions = {
   },
   castAbility(payload) {
     socket.emit(SOCKET_EVENTS.COMBAT_CAST, payload);
+  },
+  passReaction(payload) {
+    socket.emit(REACTION_PASS_EVENT, payload);
   },
   escapeStatus(payload) {
     socket.emit(SOCKET_EVENTS.COMBAT_ESCAPE_ROLL, payload);

@@ -11,25 +11,55 @@ export const useCombatStore = create((set) => ({
   initRollEvent: null,
   targetingAbility: null, // { ability, casterTokenId, rollMode }
   hoverTile: null,        // { col, row }
-  reactionPrompt: null,   // { id, trigger, actorTokenId, headline, candidates, durationMs, receivedAt }
+  reactionPrompt: null,   // { id, pendingAttack, trigger, actorTokenId, attackTotal, headline, candidates, durationMs, receivedAt }
   rollPrompt: null,       // คำขอทอยลูกเต๋าจาก GM ที่กำลังเปิดให้ทั้งห้องชม
   promptRollEvents: {},   // { [tokenId]: { rollId, triggeredAt } } สำหรับอนิเมชั่น 3 จังหวะแยกรายคน
 
   setCombatState: (combat) => {
     if (!combat) return;
     const derivedPhase = combat.phase || (combat.active ? 'active' : 'idle');
-    set((state) => ({
-      phase: derivedPhase,
-      active: derivedPhase === 'active',
-      round: combat.round || 1,
-      turnIndex: combat.turnIndex || 0,
-      order: combat.order || [],
-      logs: combat.logs || [],
-      initRollEvent: derivedPhase === 'rolling' ? state.initRollEvent : null,
-      targetingAbility: derivedPhase === 'active' ? state.targetingAbility : null,
-      hoverTile: derivedPhase === 'active' ? state.hoverTile : null,
-      reactionPrompt: derivedPhase === 'active' ? state.reactionPrompt : null,
-    }));
+    set((state) => {
+      const prevOrder = state.order || [];
+      const nextOrder = combat.order || [];
+      const nextTurnIndex = combat.turnIndex || 0;
+      const nextRound = combat.round || 1;
+      const prevActiveTokenId = prevOrder[state.turnIndex]?.tokenId || '';
+      const nextActiveTokenId = nextOrder[nextTurnIndex]?.tokenId || '';
+
+      const turnChanged =
+        derivedPhase !== 'active' ||
+        state.phase !== 'active' ||
+        state.round !== nextRound ||
+        prevActiveTokenId !== nextActiveTokenId;
+
+      let keepTargeting = !turnChanged && Boolean(state.targetingAbility);
+      if (keepTargeting && state.targetingAbility?.casterTokenId) {
+        const casterEntry = nextOrder.find(
+          (o) => o.tokenId === state.targetingAbility.casterTokenId
+        );
+        const isReaction = state.targetingAbility.ability?.category === 'reaction';
+        if (
+          casterEntry &&
+          ((isReaction && casterEntry.reactionUsed) ||
+            (!isReaction && casterEntry.actionUsed))
+        ) {
+          keepTargeting = false;
+        }
+      }
+
+      return {
+        phase: derivedPhase,
+        active: derivedPhase === 'active',
+        round: nextRound,
+        turnIndex: nextTurnIndex,
+        order: nextOrder,
+        logs: combat.logs || [],
+        initRollEvent: derivedPhase === 'rolling' ? state.initRollEvent : null,
+        targetingAbility: keepTargeting ? state.targetingAbility : null,
+        hoverTile: keepTargeting ? state.hoverTile : null,
+        reactionPrompt: derivedPhase === 'active' ? state.reactionPrompt : null,
+      };
+    });
   },
 
   pushSpotlightRoll: (roll) =>
@@ -51,7 +81,13 @@ export const useCombatStore = create((set) => ({
       reactionPrompt: prompt ? { ...prompt, receivedAt: Date.now() } : null,
     }),
 
-  clearReactionPrompt: () => set({ reactionPrompt: null }),
+  clearReactionPrompt: (promptId = '') =>
+    set((state) => {
+      if (promptId && state.reactionPrompt?.id && state.reactionPrompt.id !== promptId) {
+        return state;
+      }
+      return { reactionPrompt: null };
+    }),
 
   setRollPrompt: (prompt) =>
     set((state) => {
