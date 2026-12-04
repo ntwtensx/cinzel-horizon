@@ -2,6 +2,20 @@ import crypto from 'node:crypto';
 import mongoose from 'mongoose';
 import { BOARD_CONFIG } from '../../shared/gameRules.js';
 
+const presetItemSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    templateId: { type: String, default: '' },
+    name: { type: String, required: true, trim: true },
+    qty: { type: Number, default: 1, min: 1 },
+    description: { type: String, default: '' },
+    rarity: { type: String, default: 'common' },
+    color: { type: String, default: '#CBD5E1' },
+    icon: { type: String, default: 'bag' },
+  },
+  { _id: false }
+);
+
 const tokenPresetSchema = new mongoose.Schema(
   {
     roomCode: {
@@ -36,6 +50,12 @@ const tokenPresetSchema = new mongoose.Schema(
     hideName: { type: Boolean, default: false },
     hiddenName: { type: String, default: '???' },
     dialogueScript: { type: String, default: '' },
+    // Inventory & Economy
+    gold: { type: Number, default: 0 },
+    inventory: { type: [presetItemSchema], default: [] },
+    isMerchant: { type: Boolean, default: false },
+    merchantTitle: { type: String, default: '', trim: true },
+    shopStock: { type: [presetItemSchema], default: [] },
   },
   { timestamps: true }
 );

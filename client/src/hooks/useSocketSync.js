@@ -10,11 +10,13 @@ import {
   DIALOGUE_EVENTS,
   TOKEN_FORGE_EVENTS,
 } from '@shared/tokenForge.js';
+import { INVENTORY_EVENTS } from '@shared/inventory.js';
 import { socket } from '../services/socket.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { useRoomStore } from '../store/useRoomStore.js';
 import { useMapStore } from '../store/useMapStore.js';
 import { useCombatStore } from '../store/useCombatStore.js';
+import { useInventoryStore } from '../store/useInventoryStore.js';
 import { playSfx } from '../utils/sfxEngine.js';
 import { getVfxTimeline } from '../utils/vfxTimeline.js';
 
@@ -90,6 +92,7 @@ function normalizeVfxPayload(vfx) {
 
 let errorTimer = null;
 let transitionTimer = null;
+let showcaseTimer = null;
 let lastActiveTurnKey = '';
 
 export function useSocketSync() {
@@ -131,6 +134,7 @@ export function useSocketSync() {
       if (room?.code) {
         socket.emit(DICE_PROMPT_EVENTS.SYNC, { roomCode: room.code });
         socket.emit(DIALOGUE_EVENTS.SYNC, { roomCode: room.code });
+        socket.emit(INVENTORY_EVENTS.TEMPLATE_SYNC, { roomCode: room.code });
       }
     };
 
@@ -187,6 +191,7 @@ export function useSocketSync() {
         clearSceneTimers();
         useRoomStore.getState().selectToken(null);
         useCombatStore.getState().clearTargeting();
+        useInventoryStore.getState().closeLoot();
       }
       useMapStore.getState().updateMapScene(nextMap);
     };
@@ -223,6 +228,55 @@ export function useSocketSync() {
       transitionTimer = setTimeout(() => {
         useMapStore.getState().clearSceneTransition();
       }, 1700);
+    };
+
+    // ==================== Inventory & Economy Listeners ====================
+    const onItemTemplates = (list) => {
+      useInventoryStore.getState().setTemplates(list);
+    };
+
+    const onItemShowcase = (payload) => {
+      if (!payload?.item) return;
+      playSfx('item_grab');
+      useInventoryStore.getState().setShowcaseItem(payload);
+      clearTimeout(showcaseTimer);
+      showcaseTimer = setTimeout(() => {
+        useInventoryStore.getState().clearShowcaseItem();
+      }, 6500);
+    };
+
+    const onLootFeed = (entry) => {
+      if (!entry?.text) return;
+      if (entry.sfx) {
+        playSfx(entry.sfx);
+      }
+      const id = entry.id || `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
+      useInventoryStore.getState().pushLootFeed({ ...entry, id });
+      setTimeout(() => {
+        useInventoryStore.getState().removeLootFeed(id);
+      }, 4500);
+    };
+
+    const onTradeState = (trade) => {
+      if (!trade) {
+        useInventoryStore.getState().setActiveTrade(null);
+        return;
+      }
+      if (trade.status === 'completed' || trade.status === 'cancelled') {
+        useInventoryStore.getState().dismissTradeAlert(trade.id);
+        const cur = useInventoryStore.getState().activeTrade;
+        if (cur?.id === trade.id) {
+          useInventoryStore.getState().setActiveTrade(null);
+        }
+        return;
+      }
+      useInventoryStore.getState().setActiveTrade(trade);
+    };
+
+    const onTradeAlertGm = (alert) => {
+      if (!alert?.tradeId) return;
+      playSfx('trade_alert');
+      useInventoryStore.getState().pushTradeAlert(alert);
     };
 
     const onCombatState = (combat) => {
@@ -337,7 +391,6 @@ export function useSocketSync() {
           hiddenZoneId: vfx.spawnedZoneId || '',
         });
 
-        // ปลดตำแหน่งการพุ่ง/วาร์ปของผู้ร่ายที่ launchMs แต่คงซ่อนพื้นอาณาเขต/โดมไว้จนถึง impactMs
         if (vfx.preSnapshots?.casterMove && !vfx.spawnedZoneId) {
           scheduleSceneTimer(() => {
             useMapStore.getState().releaseVfxLaunch(vfx.id);
@@ -420,7 +473,6 @@ export function useSocketSync() {
         useCombatStore.getState().clearReactionPrompt();
         return;
       }
-      // รองรับสัญญาณปิด Pending Attack Window จากเซิร์ฟเวอร์
       if (prompt.clear) {
         useCombatStore.getState().clearReactionPrompt(prompt.id);
         return;
@@ -458,6 +510,11 @@ export function useSocketSync() {
     socket.on(SCENE_EVENTS.TRANSITION, onSceneTransition);
     socket.on(TOKEN_FORGE_EVENTS.PRESET_LIST, onPresetList);
     socket.on(DIALOGUE_EVENTS.STATE, onDialogueState);
+    socket.on(INVENTORY_EVENTS.TEMPLATE_LIST, onItemTemplates);
+    socket.on(INVENTORY_EVENTS.ITEM_SHOWCASE_BROADCAST, onItemShowcase);
+    socket.on(INVENTORY_EVENTS.LOOT_FEED, onLootFeed);
+    socket.on(INVENTORY_EVENTS.TRADE_STATE, onTradeState);
+    socket.on(INVENTORY_EVENTS.TRADE_ALERT_GM, onTradeAlertGm);
     socket.on(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
     socket.on(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
     socket.on(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
@@ -470,6 +527,7 @@ export function useSocketSync() {
       clearSceneTimers();
       clearTimeout(errorTimer);
       clearTimeout(transitionTimer);
+      clearTimeout(showcaseTimer);
       socket.off('connect', onConnect);
       socket.off('disconnect', onDisconnect);
       socket.off(SOCKET_EVENTS.ROOM_STATE, onRoomState);
@@ -489,6 +547,11 @@ export function useSocketSync() {
       socket.off(SCENE_EVENTS.TRANSITION, onSceneTransition);
       socket.off(TOKEN_FORGE_EVENTS.PRESET_LIST, onPresetList);
       socket.off(DIALOGUE_EVENTS.STATE, onDialogueState);
+      socket.off(INVENTORY_EVENTS.TEMPLATE_LIST, onItemTemplates);
+      socket.off(INVENTORY_EVENTS.ITEM_SHOWCASE_BROADCAST, onItemShowcase);
+      socket.off(INVENTORY_EVENTS.LOOT_FEED, onLootFeed);
+      socket.off(INVENTORY_EVENTS.TRADE_STATE, onTradeState);
+      socket.off(INVENTORY_EVENTS.TRADE_ALERT_GM, onTradeAlertGm);
       socket.off(SOCKET_EVENTS.COMBAT_STATE, onCombatState);
       socket.off(SOCKET_EVENTS.COMBAT_INIT_ROLL, onInitRollEvent);
       socket.off(SOCKET_EVENTS.DICE_RESULT, onDiceResult);
@@ -654,5 +717,63 @@ export const socketActions = {
   },
   restParty(roomCode, restType) {
     socket.emit(SOCKET_EVENTS.COMBAT_REST, { roomCode, restType });
+  },
+  // ==================== Inventory & Economy Actions ====================
+  syncItemTemplates(roomCode) {
+    socket.emit(INVENTORY_EVENTS.TEMPLATE_SYNC, { roomCode });
+  },
+  upsertItemTemplate(roomCode, template) {
+    socket.emit(INVENTORY_EVENTS.TEMPLATE_UPSERT, { roomCode, template });
+  },
+  deleteItemTemplate(roomCode, templateId) {
+    socket.emit(INVENTORY_EVENTS.TEMPLATE_DELETE, { roomCode, templateId });
+  },
+  gmUpsertBagItem(roomCode, tokenId, item) {
+    socket.emit(INVENTORY_EVENTS.BAG_GM_UPSERT_ITEM, { roomCode, tokenId, item });
+  },
+  gmRemoveBagItem(roomCode, tokenId, itemId) {
+    socket.emit(INVENTORY_EVENTS.BAG_GM_REMOVE_ITEM, { roomCode, tokenId, itemId });
+  },
+  gmSetTokenGold(roomCode, tokenId, gold) {
+    socket.emit(INVENTORY_EVENTS.BAG_GM_SET_GOLD, { roomCode, tokenId, gold });
+  },
+  consumeBagItem(roomCode, tokenId, itemId, qty = 1) {
+    socket.emit(INVENTORY_EVENTS.BAG_CONSUME_ITEM, { roomCode, tokenId, itemId, qty });
+  },
+  giveToAlly(payload) {
+    socket.emit(INVENTORY_EVENTS.BAG_GIVE_TO_ALLY, payload);
+  },
+  showcaseItem(roomCode, tokenId, itemId) {
+    socket.emit(INVENTORY_EVENTS.ITEM_SHOWCASE, { roomCode, tokenId, itemId });
+  },
+  takeLootItem(payload) {
+    socket.emit(INVENTORY_EVENTS.LOOT_TAKE_ITEM, payload);
+  },
+  takeLootGold(payload) {
+    socket.emit(INVENTORY_EVENTS.LOOT_TAKE_GOLD, payload);
+  },
+  splitLootGold(payload) {
+    socket.emit(INVENTORY_EVENTS.LOOT_SPLIT_GOLD, payload);
+  },
+  rollNeedLoot(payload) {
+    socket.emit(INVENTORY_EVENTS.LOOT_ROLL_NEED, payload);
+  },
+  requestTrade(payload) {
+    socket.emit(INVENTORY_EVENTS.TRADE_REQUEST, payload);
+  },
+  gmOpenTrade(roomCode, tradeId) {
+    socket.emit(INVENTORY_EVENTS.TRADE_GM_OPEN, { roomCode, tradeId });
+  },
+  updateTradeOffer(payload) {
+    socket.emit(INVENTORY_EVENTS.TRADE_UPDATE_OFFER, payload);
+  },
+  toggleTradeLock(roomCode, tradeId, side) {
+    socket.emit(INVENTORY_EVENTS.TRADE_TOGGLE_LOCK, { roomCode, tradeId, side });
+  },
+  executeTrade(roomCode, tradeId) {
+    socket.emit(INVENTORY_EVENTS.TRADE_EXECUTE, { roomCode, tradeId });
+  },
+  cancelTrade(roomCode, tradeId) {
+    socket.emit(INVENTORY_EVENTS.TRADE_CANCEL, { roomCode, tradeId });
   },
 };

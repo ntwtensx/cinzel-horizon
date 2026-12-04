@@ -3,6 +3,7 @@ import { registerMapSocket } from './mapSocket.js';
 import { registerSceneSocket } from './sceneSocket.js';
 import { registerTokenForgeSocket } from './tokenForgeSocket.js';
 import { registerCombatSocket } from './combatSocket.js';
+import { registerInventorySocket } from './inventorySocket.js';
 
 export function setupSockets(io) {
   const context = {
@@ -15,5 +16,6 @@ export function setupSockets(io) {
     registerSceneSocket(io, socket);
     registerTokenForgeSocket(io, socket);
     registerCombatSocket(io, socket);
+    registerInventorySocket(io, socket);
   });
 }

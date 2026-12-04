@@ -13,6 +13,8 @@ import {
   Layers,
   Wand2,
   ScrollText,
+  Package,
+  Gem,
 } from 'lucide-react';
 
 export default function GmToolsPopover({
@@ -30,8 +32,11 @@ export default function GmToolsPopover({
   onToggleMapBrush,
   onOpenTokenForge,
   onOpenNarratorDialogue,
+  onOpenMasterBag,
+  onOpenItemForge,
   sceneCount = 1,
   presetCount = 0,
+  itemTemplateCount = 0,
   isPrepMode = false,
   isMapBrushActive = false,
   hasActiveRollPrompt = false,
@@ -177,6 +182,57 @@ export default function GmToolsPopover({
                 {presetCount} แบบ
               </span>
             </button>
+
+            {/* ชุดเครื่องมือกระเป๋า & คลังแม่แบบไอเทม (Inventory & Economy) */}
+            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  onClose();
+                  onOpenMasterBag?.();
+                }}
+                style={{
+                  padding: '7px 6px',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  color: '#FEF08A',
+                  borderColor: 'rgba(250, 204, 21, 0.5)',
+                  background: 'rgba(250, 204, 21, 0.14)',
+                }}
+              >
+                <Package size={14} color="#FACC15" />
+                <span>กระเป๋าปาร์ตี้</span>
+              </button>
+
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  onClose();
+                  onOpenItemForge?.();
+                }}
+                style={{
+                  padding: '7px 6px',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  color: '#A7F3D0',
+                  borderColor: 'rgba(52, 211, 153, 0.48)',
+                  background: 'rgba(52, 211, 153, 0.14)',
+                }}
+              >
+                <Gem size={14} color="#34D399" />
+                <span>คลังไอเทม ({itemTemplateCount})</span>
+              </button>
+            </div>
 
             {/* ชุดเครื่องมือแผนที่: พื้นหลัง/แสง + พู่กันกำแพง/ประตู */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>

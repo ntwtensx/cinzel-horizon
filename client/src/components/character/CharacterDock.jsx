@@ -18,11 +18,13 @@ import {
   HelpCircle,
   Eye,
   Cloud,
+  Package,
 } from 'lucide-react';
 import { ABILITY_META, SKILLS_18, STAT_KEYS } from '@shared/skillsAndStats.js';
 import { LIGHT_PRESETS } from '@shared/mapPresets.js';
 import { getCharacterBlueprint } from '@shared/characters/index.js';
 import { formatMod } from '@shared/gameRules.js';
+import { formatCincoin } from '@shared/inventory.js';
 import {
   COMBAT_GLOSSARY,
   formatAbilityCost,
@@ -34,9 +36,11 @@ import {
 } from '../../utils/abilityMeta.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
 import { useMapStore, applyVfxOverrides } from '../../store/useMapStore.js';
+import { useInventoryStore } from '../../store/useInventoryStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import CharacterAvatar from './CharacterAvatar.jsx';
 import ThoughtBubblePopover from '../token/ThoughtBubblePopover.jsx';
+import { CincoinBadge, CincoinIcon } from '../inventory/ItemCard.jsx';
 
 const STAT_ROLE_DESC = {
   STR: 'เพิ่มพลังโจมตีกายภาพระยะประชิด และใช้ทอยสลัดสถานะถูกเถาวัลย์รัด/ตรึงขา',
@@ -108,6 +112,7 @@ export default function CharacterDock({ character }) {
   const room = useRoomStore((s) => s.room);
   const rawTokens = useMapStore((s) => s.tokens);
   const vfxOverrides = useMapStore((s) => s.vfxOverrides);
+  const openBag = useInventoryStore((s) => s.openBag);
 
   const tokens = useMemo(
     () => applyVfxOverrides(rawTokens, vfxOverrides),
@@ -125,7 +130,6 @@ export default function CharacterDock({ character }) {
   );
   const alreadyOnBoard = Boolean(liveToken);
 
-  // ยึดค่าสดจากโทเคนบนแมพหาก GM มีการปรับแต่งผ่าน Token Forge (FE#40)
   const maxHp = Math.max(1, Number(liveToken?.maxHp ?? computed.maxHp ?? 1));
   const curHp = liveToken ? liveToken.hp : state.currentHp ?? maxHp;
   const hpPct = Math.max(0, Math.min(100, Math.round((curHp / maxHp) * 100)));
@@ -140,6 +144,9 @@ export default function CharacterDock({ character }) {
   const curEnergy = Math.max(0, Math.min(maxEnergy, Number(liveToken ? liveToken.energy : state.currentEnergy ?? maxEnergy)));
   const energyColor = blueprint.resource?.color || '#38BDF8';
   const curBurst = Math.max(0, Math.min(100, Number(liveToken ? liveToken.burstGauge ?? 0 : state.burstGauge ?? 0)));
+
+  const liveGold = Number(liveToken?.gold ?? 0);
+  const liveItemCount = Array.isArray(liveToken?.inventory) ? liveToken.inventory.length : 0;
 
   const curLightRadius = Number(liveToken?.lightRadiusFt || 0);
   const curLightColor = liveToken?.lightColor || '#FB923C';
@@ -283,6 +290,21 @@ export default function CharacterDock({ character }) {
                   {curEnergy}/{maxEnergy}
                 </span>
               </span>
+              {alreadyOnBoard && (
+                <span
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    color: '#FEF08A',
+                    fontWeight: 700,
+                  }}
+                  title="ยอด Cincoin คงเหลือ"
+                >
+                  <CincoinIcon size={13} />
+                  <span>{formatCincoin(liveGold)}</span>
+                </span>
+              )}
             </div>
           </div>
         </div>
@@ -299,6 +321,21 @@ export default function CharacterDock({ character }) {
             </button>
           ) : (
             <>
+              <button
+                type="button"
+                className="btn-ghost hud-icon-btn"
+                onClick={() => openBag(liveToken.id)}
+                title={`เปิดกระเป๋า (${liveItemCount} รายการ · ${formatCincoin(liveGold)} Cincoin)`}
+                style={{
+                  borderColor: 'rgba(250, 204, 21, 0.45)',
+                  background: 'rgba(250, 204, 21, 0.12)',
+                  color: '#FEF08A',
+                }}
+              >
+                <Package size={15} color="#FACC15" />
+                <span>กระเป๋า</span>
+              </button>
+
               <button
                 type="button"
                 className="btn-ghost hud-icon-btn"
@@ -454,6 +491,42 @@ export default function CharacterDock({ character }) {
                     </span>
                   </div>
                 </div>
+
+                {/* แถบกระเป๋า & ซินคอยน์ภายในชีตตัวละคร */}
+                {alreadyOnBoard && (
+                  <div
+                    style={{
+                      borderTop: '1px solid rgba(255,255,255,0.08)',
+                      paddingTop: 7,
+                      display: 'flex',
+                      justifyContent: 'space-between',
+                      alignItems: 'center',
+                      gap: 8,
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <CincoinBadge amount={liveGold} />
+                    <button
+                      type="button"
+                      className="btn-gold"
+                      onClick={() => {
+                        setSheetOpen(false);
+                        openBag(liveToken.id);
+                      }}
+                      style={{
+                        minHeight: 32,
+                        padding: '5px 12px',
+                        fontSize: '0.74rem',
+                        fontWeight: 800,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <Package size={14} /> เปิดกระเป๋า ({liveItemCount} รายการ)
+                    </button>
+                  </div>
+                )}
 
                 {alreadyOnBoard && (
                   <div

@@ -23,6 +23,20 @@ const activeStatusSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const inventoryItemSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    templateId: { type: String, default: '' },
+    name: { type: String, required: true, trim: true },
+    qty: { type: Number, default: 1, min: 1 },
+    description: { type: String, default: '' },
+    rarity: { type: String, default: 'common' },
+    color: { type: String, default: '#CBD5E1' },
+    icon: { type: String, default: 'bag' },
+  },
+  { _id: false }
+);
+
 const tokenSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
@@ -73,6 +87,12 @@ const tokenSchema = new mongoose.Schema(
     statuses: { type: [activeStatusSchema], default: [] },
     usesRemaining: { type: mongoose.Schema.Types.Mixed, default: {} },
     ownerName: { type: String, default: '' },
+    // Inventory & Economy
+    gold: { type: Number, default: 0 },
+    inventory: { type: [inventoryItemSchema], default: [] },
+    isMerchant: { type: Boolean, default: false },
+    merchantTitle: { type: String, default: '', trim: true },
+    shopStock: { type: [inventoryItemSchema], default: [] },
   },
   { _id: false }
 );

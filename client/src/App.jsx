@@ -16,6 +16,7 @@ import {
   Edit3,
   MessageSquare,
   Cloud,
+  Package,
 } from 'lucide-react';
 import {
   BOARD_CONFIG,
@@ -34,11 +35,13 @@ import {
 } from '@shared/tokenForge.js';
 import { computeSceneVisibility } from '@shared/visionEngine.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
+import { formatCincoin } from '@shared/inventory.js';
 import { socket } from './services/socket.js';
 import { useAuthStore } from './store/useAuthStore.js';
 import { useRoomStore } from './store/useRoomStore.js';
 import { useMapStore, applyVfxOverrides } from './store/useMapStore.js';
 import { useCombatStore } from './store/useCombatStore.js';
+import { useInventoryStore } from './store/useInventoryStore.js';
 import { useSocketSync, socketActions } from './hooks/useSocketSync.js';
 import { unlockAudio } from './utils/sfxEngine.js';
 import BattleCanvas from './components/map/BattleCanvas.jsx';
@@ -66,6 +69,9 @@ import RoomMenuDrawer from './components/hud/RoomMenuDrawer.jsx';
 import SettingsPopover from './components/hud/SettingsPopover.jsx';
 import GmToolsPopover from './components/hud/GmToolsPopover.jsx';
 import GmMapToolbar from './components/hud/GmMapToolbar.jsx';
+import InventoryModal from './components/inventory/InventoryModal.jsx';
+import ItemForgeModal from './components/inventory/ItemForgeModal.jsx';
+import EconomyOverlays from './components/inventory/EconomyOverlays.jsx';
 
 const GM_QUICK_SPAWNS = [
   { label: 'มอนสเตอร์', role: 'monster', icon: '🐉', color: '#FB7185', hp: 24, ac: 13, speedFt: 6, dexMod: 2 },
@@ -186,6 +192,11 @@ export default function App() {
   const reactionPrompt = useCombatStore((s) => s.reactionPrompt);
   const rollPrompt = useCombatStore((s) => s.rollPrompt);
 
+  const itemTemplates = useInventoryStore((s) => s.templates);
+  const openBag = useInventoryStore((s) => s.openBag);
+  const setGmMasterBagOpen = useInventoryStore((s) => s.setGmMasterBagOpen);
+  const setForgeOpen = useInventoryStore((s) => s.setForgeOpen);
+
   const tokens = useMemo(
     () => applyVfxOverrides(rawTokens, vfxOverrides),
     [rawTokens, vfxOverrides]
@@ -193,7 +204,6 @@ export default function App() {
 
   const isGMSession = session?.mode === 'gm';
 
-  // คำนวณแนวสายตาผู้เล่นครั้งเดียว ใช้ร่วมกันทั้งแบนเนอร์ความมืดและการซ่อนการ์ดศัตรูใต้หมอก (FE#34, FE#35)
   const playerVisibility = useMemo(() => {
     if (!session || isGMSession || !map || map.visionMode !== 'dynamic') return null;
 
@@ -214,7 +224,6 @@ export default function App() {
     !isGMSession && map?.ambientLight === 'dark' && playerVisibility?.isInDarkness
   );
 
-  // ตรวจว่าโทเคนที่เลือกอยู่ยังอยู่ในสายตาผู้เล่นหรือไม่ (กันข้อมูลรั่วเมื่อศัตรูเดินหนีเข้าหมอก — FE#35)
   const isSelectedTokenHidden = useMemo(() => {
     if (isGMSession || !selectedTokenId) return false;
     const tok = tokens.find((t) => t.id === selectedTokenId);
@@ -322,6 +331,11 @@ export default function App() {
   const canEditSelectedThought = Boolean(
     selectedToken && (isGM || (myToken && selectedToken.id === myToken.id))
   );
+  const canOpenSelectedBag = Boolean(
+    selectedToken &&
+      selectedToken.role === 'hero' &&
+      (isGM || (myToken && selectedToken.id === myToken.id))
+  );
   const thoughtTargetToken = thoughtTokenId
     ? tokens.find((t) => t.id === thoughtTokenId) || null
     : null;
@@ -359,7 +373,6 @@ export default function App() {
   const activeMonsterAbility =
     monsterAttackMode === 'ranged' ? MONSTER_BLAST : MONSTER_STRIKE;
 
-  // ล็อกปุ่มโจมตีมอนสเตอร์ระหว่างที่ Pending Attack Window กำลังรอ Reaction ผู้เล่น (FE#33)
   const canGmAttackSelected =
     Boolean(selectedToken) &&
     !isPrepMode &&
@@ -475,7 +488,6 @@ export default function App() {
     });
   };
 
-  // ตัดและเชื่อม Socket ใหม่เมื่อ Logout เพื่อล้างชื่อผู้เล่นเก่าออกจากห้องทันที (FE#38)
   const handleLogout = () => {
     setActiveTopMenu(null);
     setRollRequestOpen(false);
@@ -489,6 +501,7 @@ export default function App() {
     useRoomStore.getState().leaveRoom();
     useMapStore.getState().resetMap();
     useCombatStore.getState().resetCombat();
+    useInventoryStore.getState().resetInventoryUi();
     if (socket.connected) {
       socket.disconnect();
       setTimeout(() => {
@@ -514,6 +527,12 @@ export default function App() {
       <SceneTransitionOverlay />
 
       <DialogueOverlay isGM={isGM} roomCode={room.code} />
+
+      <EconomyOverlays />
+
+      <InventoryModal />
+
+      {isGM && <ItemForgeModal />}
 
       <ThoughtBubblePopover
         isOpen={Boolean(thoughtTargetToken)}
@@ -669,8 +688,14 @@ export default function App() {
                   onOpenNarratorDialogue={() =>
                     setDialogueComposer({ open: true, token: null, isNarrator: true })
                   }
+                  onOpenMasterBag={() => {
+                    openBag(null);
+                    setGmMasterBagOpen(true);
+                  }}
+                  onOpenItemForge={() => setForgeOpen(true)}
                   sceneCount={scenes.length || 1}
                   presetCount={presets.length || 0}
+                  itemTemplateCount={itemTemplates.length || 0}
                   isPrepMode={isPrepMode}
                   isMapBrushActive={mapToolMode !== 'none'}
                   hasActiveRollPrompt={Boolean(rollPrompt)}
@@ -734,7 +759,7 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง (ลดความสูงซ้อนทับบนมือถือ — MOB#1) */}
+        {/* ส่วนล่าง */}
         <div className="hud-bottom-stack">
           {!isGM && isPlayerInDarkness && myToken && !isPlayerReactionOpen && (
             <div
@@ -789,7 +814,6 @@ export default function App() {
             />
           )}
 
-          {/* เรนเดอร์ทั้งฝั่งผู้เล่นและ GM เพื่อให้ GM เห็น Pending Attack Window + ปุ่มปล่อยโจมตีทันที (FE#33) */}
           <ReactionPromptModal
             isGM={isGM}
             myCharacterId={myBlueprint?.id || ''}
@@ -1035,12 +1059,30 @@ export default function App() {
                           ` · 🛡️${selectedToken.shield}${selectedSingleHitShield ? '×1' : ''}`}
                         {selectedToken.role === 'hero' &&
                           ` · ⚡${selectedToken.energy ?? 0}/${selectedToken.maxEnergy ?? 6} · ★${selectedToken.burstGauge ?? 0}%`}
+                        {selectedToken.role === 'hero' &&
+                          ` · 🪙${formatCincoin(selectedToken.gold ?? 0)}`}
                         {isGM && ` · AC ${selectedToken.ac}`} · {selectedToken.speedFt} ft
                       </div>
                     </div>
                   </div>
 
                   <div style={{ display: 'flex', gap: 5, flexShrink: 0 }}>
+                    {canOpenSelectedBag && (
+                      <button
+                        type="button"
+                        className="btn-ghost hud-icon-btn"
+                        onClick={() => openBag(selectedToken.id)}
+                        title={`เปิดกระเป๋าของ ${selectedToken.name}`}
+                        style={{
+                          color: '#FEF08A',
+                          borderColor: 'rgba(250, 204, 21, 0.48)',
+                          background: 'rgba(250, 204, 21, 0.14)',
+                        }}
+                      >
+                        <Package size={14} color="#FACC15" />
+                      </button>
+                    )}
+
                     {canEditSelectedThought && (
                       <button
                         type="button"
@@ -1296,7 +1338,6 @@ export default function App() {
                       !isPrepMode &&
                       !selectedDead &&
                       selectedEscapeStatuses.map((st) => {
-                        // เช็ก lockAction ให้ตรงกับ combatSocket.js (FE#36)
                         const escapeDisabled =
                           !gmBypass &&
                           combatPhase === 'active' &&
@@ -1591,7 +1632,6 @@ export default function App() {
                           <Flame size={12} /> ยิงพลัง (5ft)
                         </button>
 
-                        {/* สลับโหมดทอย ปกติ / AVS / DIS ของมอนสเตอร์ (FE#36) */}
                         <button
                           type="button"
                           className="btn-ghost"

@@ -1,0 +1,369 @@
+/* ==================== Cinzel Horizon: Inventory & Economy Theme ==================== */
+.inv-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: rgba(5, 8, 18, 0.76);
+  backdrop-filter: blur(8px);
+  animation: invFadeIn 180ms ease-out;
+}
+
+.inv-modal {
+  position: relative;
+  width: min(760px, 100%);
+  max-height: min(86vh, 780px);
+  display: flex;
+  flex-direction: column;
+  border-radius: 18px;
+  border: 1px solid rgba(244, 221, 167, 0.28);
+  background: linear-gradient(160deg, rgba(16, 21, 38, 0.97), rgba(9, 13, 25, 0.98));
+  box-shadow:
+    0 24px 70px rgba(0, 0, 0, 0.72),
+    inset 0 1px 0 rgba(255, 245, 214, 0.14);
+  color: #f1f5f9;
+  font-family: 'Noto Sans Thai', system-ui, sans-serif;
+  overflow: hidden;
+}
+
+.inv-modal--wide {
+  width: min(920px, 100%);
+}
+
+.inv-modal--narrow {
+  width: min(540px, 100%);
+}
+
+.inv-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid rgba(244, 221, 167, 0.16);
+  background: linear-gradient(90deg, rgba(244, 221, 167, 0.08), rgba(56, 189, 248, 0.04));
+}
+
+.inv-title {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  color: #f9ebc8;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.inv-subtitle {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #94a3b8;
+}
+
+.inv-body {
+  padding: 16px 18px;
+  overflow-y: auto;
+  flex: 1;
+}
+
+.inv-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 18px;
+  border-top: 1px solid rgba(244, 221, 167, 0.14);
+  background: rgba(7, 10, 20, 0.72);
+}
+
+/* ==================== Cincoin Badge ==================== */
+.inv-coin-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid rgba(250, 204, 21, 0.42);
+  background: linear-gradient(135deg, rgba(250, 204, 21, 0.16), rgba(180, 83, 9, 0.18));
+  color: #fef08a;
+  font-weight: 700;
+  font-size: 13px;
+  box-shadow: inset 0 1px 0 rgba(255, 251, 235, 0.25);
+  white-space: nowrap;
+}
+
+.inv-coin-badge--lg {
+  padding: 7px 14px;
+  font-size: 15px;
+}
+
+.inv-coin-unit {
+  font-size: 11px;
+  font-weight: 600;
+  color: #f4dda7;
+  opacity: 0.9;
+}
+
+/* ==================== Item Card ==================== */
+.inv-card-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 10px;
+}
+
+.inv-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 11px 12px;
+  border-radius: 13px;
+  border: 1px solid var(--item-border, rgba(203, 213, 225, 0.26));
+  background: linear-gradient(155deg, rgba(22, 29, 50, 0.92), rgba(13, 18, 32, 0.96));
+  transition: transform 140ms ease, border-color 140ms ease, box-shadow 140ms ease;
+  overflow: hidden;
+}
+
+.inv-card::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--item-color, #cbd5e1);
+  opacity: 0.92;
+}
+
+.inv-card--clickable {
+  cursor: pointer;
+}
+
+.inv-card--clickable:hover {
+  transform: translateY(-2px);
+  border-color: var(--item-color, #f4dda7);
+  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42);
+}
+
+.inv-card--selected {
+  border-color: var(--item-color, #facc15);
+  box-shadow: 0 0 0 1px var(--item-color, #facc15), 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.inv-card--glow::after {
+  content: '';
+  position: absolute;
+  inset: -40% -80%;
+  background: linear-gradient(
+    110deg,
+    transparent 36%,
+    var(--item-shimmer, rgba(250, 204, 21, 0.16)) 50%,
+    transparent 64%
+  );
+  animation: invShimmer 4.2s linear infinite;
+  pointer-events: none;
+}
+
+.inv-card-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  position: relative;
+  z-index: 1;
+}
+
+.inv-card-icon-box {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--item-border, rgba(203, 213, 225, 0.3));
+  background: var(--item-bg, rgba(148, 163, 184, 0.14));
+  color: var(--item-color, #cbd5e1);
+}
+
+.inv-card-meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.inv-card-name-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.inv-card-name {
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--item-color, #f8fafc);
+  line-height: 1.3;
+  word-break: break-word;
+}
+
+.inv-card-qty {
+  flex-shrink: 0;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.85);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  color: #f8fafc;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.inv-card-rarity {
+  display: inline-flex;
+  align-items: center;
+  margin-top: 3px;
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--item-color, #94a3b8);
+  opacity: 0.88;
+}
+
+.inv-card-desc {
+  position: relative;
+  z-index: 1;
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 8px;
+  background: rgba(6, 10, 20, 0.56);
+  border: 1px solid rgba(148, 163, 184, 0.12);
+  font-size: 12px;
+  line-height: 1.48;
+  color: #cbd5e1;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.inv-card-actions {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 2px;
+}
+
+/* ==================== Buttons & Form Inputs ==================== */
+.inv-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.28);
+  background: rgba(30, 41, 59, 0.72);
+  color: #e2e8f0;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.inv-btn:hover:not(:disabled) {
+  background: rgba(51, 65, 85, 0.86);
+  border-color: rgba(244, 221, 167, 0.45);
+}
+
+.inv-btn:active:not(:disabled) {
+  transform: scale(0.97);
+}
+
+.inv-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.inv-btn--sm {
+  padding: 4px 9px;
+  font-size: 11.5px;
+  border-radius: 8px;
+}
+
+.inv-btn--gold {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.28), rgba(180, 83, 9, 0.34));
+  border-color: rgba(250, 204, 21, 0.55);
+  color: #fef08a;
+}
+
+.inv-btn--gold:hover:not(:disabled) {
+  background: linear-gradient(135deg, rgba(234, 179, 8, 0.42), rgba(180, 83, 9, 0.48));
+}
+
+.inv-btn--emerald {
+  background: rgba(16, 185, 129, 0.2);
+  border-color: rgba(52, 211, 153, 0.48);
+  color: #a7f3d0;
+}
+
+.inv-btn--emerald:hover:not(:disabled) {
+  background: rgba(16, 185, 129, 0.32);
+}
+
+.inv-btn--danger {
+  background: rgba(225, 29, 72, 0.16);
+  border-color: rgba(251, 113, 133, 0.4);
+  color: #fda4af;
+}
+
+.inv-btn--danger:hover:not(:disabled) {
+  background: rgba(225, 29, 72, 0.28);
+}
+
+.inv-input,
+.inv-textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 11px;
+  border-radius: 10px;
+  border: 1px solid rgba(148, 163, 184, 0.26);
+  background: rgba(8, 12, 24, 0.85);
+  color: #f8fafc;
+  font-size: 13px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 140ms ease;
+}
+
+.inv-input:focus,
+.inv-textarea:focus {
+  border-color: rgba(244, 221, 167, 0.65);
+}
+
+.inv-label {
+  display: block;
+  margin-bottom: 5px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #cbd5e1;
+}
+
+.inv-empty {
+  padding: 28px 16px;
+  text-align: center;
+  border-radius: 12px;
+  border: 1px dashed rgba(148, 163, 184, 0.24);
+  background: rgba(10, 15, 28, 0.45);
+  color: #94a3b8;
+  font-size: 13px;
+}
+
+@keyframes invFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes invShimmer {
+  0% { transform: translateX(-60%) rotate(8deg); }
+  100% { transform: translateX(160%) rotate(8deg); }
+}
