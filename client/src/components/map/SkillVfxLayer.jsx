@@ -4,6 +4,7 @@ import Konva from 'konva';
 import { gridToCenterPx } from '@shared/gameRules.js';
 import {
   buildJaggedPoints,
+  createButterflyNode,
   createOrganicFlowerNode,
   getGlowSprite,
   rand,
@@ -19,6 +20,24 @@ const COSMIC_DOME_PALETTE = [
   '#FDE047',
   '#A7F3D0',
   '#FFFBEB',
+];
+
+const TREE_ZONE_FLOWER_PALETTE = [
+  { outer: '#F9A8D4', inner: '#FDF2F8', core: '#FEF08A' }, // ซากุระชมพูนม
+  { outer: '#C4B5FD', inner: '#F5F3FF', core: '#FDE68A' }, // ลาเวนเดอร์พาสเทล
+  { outer: '#86EFAC', inner: '#ECFDF5', core: '#FEF08A' }, // มิ้นต์อ่อน
+  { outer: '#FDE68A', inner: '#FFFDF7', core: '#FFFFFF' }, // ครีมทองนวล
+  { outer: '#BAE6FD', inner: '#F0F9FF', core: '#FEF08A' }, // เบบี้บลูพาสเทล
+  { outer: '#F5D0FE', inner: '#FDF4FF', core: '#FFFBEB' }, // ออร์คิดพาสเทล
+];
+
+const TREE_BUTTERFLY_COLORS = [
+  '#F9A8D4',
+  '#C4B5FD',
+  '#86EFAC',
+  '#FDE68A',
+  '#BAE6FD',
+  '#F5D0FE',
 ];
 
 const PRISM_GRADIENT_STOPS = [
@@ -38,6 +57,71 @@ const PRISM_GRADIENT_REVERSE_STOPS = [
 ];
 
 let cachedCosmicDomeSky = null;
+const TREE_MINI_FLOWER_CACHE = new Map();
+
+// แคช Sprite ดอกไม้ซากุระพาสเทลจิ๋ว (วาดครั้งเดียว ใช้เป็น Konva.Image เดี่ยว ลื่น 60fps บนมือถือ)
+function getTreeMiniFlowerSprite(outerHex, innerHex, coreHex = '#FEF08A') {
+  if (typeof document === 'undefined') return null;
+  const key = `${outerHex}:${innerHex}:${coreHex}`;
+  if (TREE_MINI_FLOWER_CACHE.has(key)) return TREE_MINI_FLOWER_CACHE.get(key);
+
+  const size = 64;
+  const cx = size / 2;
+  const cy = size / 2;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) return null;
+
+  // แสงฟุ้งนุ่มใต้ดอกไม้
+  const halo = ctx.createRadialGradient(cx, cy, 2, cx, cy, 29);
+  halo.addColorStop(0, rgba(outerHex, 0.42));
+  halo.addColorStop(0.65, rgba(outerHex, 0.14));
+  halo.addColorStop(1, rgba(outerHex, 0));
+  ctx.fillStyle = halo;
+  ctx.beginPath();
+  ctx.arc(cx, cy, 29, 0, Math.PI * 2);
+  ctx.fill();
+
+  // กลีบซากุระ 5 กลีบโปร่งแสงขอบสว่าง
+  ctx.save();
+  ctx.translate(cx, cy);
+  for (let i = 0; i < 5; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI * 2) / 5);
+    const grad = ctx.createLinearGradient(2, 0, 24, 0);
+    grad.addColorStop(0, rgba(outerHex, 0.62));
+    grad.addColorStop(0.55, rgba(innerHex, 0.56));
+    grad.addColorStop(1, 'rgba(255, 255, 255, 0.52)');
+
+    ctx.beginPath();
+    ctx.moveTo(2, 0);
+    ctx.bezierCurveTo(6, -9, 18, -11, 23, -5);
+    ctx.bezierCurveTo(25, -3, 24, -1, 20, 0);
+    ctx.bezierCurveTo(24, 1, 25, 3, 23, 5);
+    ctx.bezierCurveTo(18, 11, 6, 9, 2, 0);
+    ctx.closePath();
+    ctx.fillStyle = grad;
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255, 253, 247, 0.9)';
+    ctx.lineWidth = 1.0;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  ctx.fillStyle = coreHex;
+  ctx.strokeStyle = '#FFFFFF';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.arc(0, 0, 3.6, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+
+  TREE_MINI_FLOWER_CACHE.set(key, canvas);
+  return canvas;
+}
 
 // ผืนท้องฟ้ากลางคืนแบบโปร่งบางขึ้น ไม่ทึบบังกระดาน + เนบิวลาหลากสี + ดวงดาว 84 ดวง
 function getCosmicDomeSkySprite() {
@@ -55,7 +139,6 @@ function getCosmicDomeSkySprite() {
   const ctx = canvas.getContext('2d');
   if (!ctx) return null;
 
-  // 1. พื้นท้องฟ้าห้วงอวกาศบางลงให้เห็นพื้นแผนที่และกริดทะลุผ่านได้ชัดเจน
   const base = ctx.createRadialGradient(cx, cy, r * 0.08, cx, cy, r);
   base.addColorStop(0, 'rgba(3, 6, 18, 0.54)');
   base.addColorStop(0.52, 'rgba(7, 13, 34, 0.44)');
@@ -66,7 +149,6 @@ function getCosmicDomeSkySprite() {
   ctx.arc(cx, cy, r, 0, Math.PI * 2);
   ctx.fill();
 
-  // 2. ก้อนเนบิวลาหลากสีนุ่มโปร่ง
   const clouds = [
     [cx - 40, cy - 30, 72, '#A855F7', 0.34],
     [cx + 40, cy - 22, 70, '#3BAD82', 0.38],
@@ -88,7 +170,6 @@ function getCosmicDomeSkySprite() {
     ctx.fill();
   }
 
-  // 3. ดวงดาวหลากสี 84 ดวง
   for (let i = 0; i < 84; i++) {
     const a = i * 2.39996;
     const dist = Math.sqrt((i + 1) / 84) * (r * 0.88);
@@ -372,7 +453,7 @@ function createStormZoneAstrolabe(cx, cy, radius, primaryHex = '#FFD758') {
 }
 
 // ==================== 2. วงแหวนอาณาเขตมหาพฤกษาสำหรับนาเดีย ====================
-function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
+function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C4B5FD') {
   const container = new Konva.Group({ x: cx, y: cy, listening: false });
 
   const haloSprite = getGlowSprite(primaryHex);
@@ -385,7 +466,7 @@ function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
         height: haloSize,
         offsetX: haloSize / 2,
         offsetY: haloSize / 2,
-        opacity: 0.3,
+        opacity: 0.28,
         globalCompositeOperation: 'lighter',
         perfectDrawEnabled: false,
       })
@@ -411,8 +492,8 @@ function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
       closed: true,
       tension: 0.42,
       stroke: primaryHex,
-      strokeWidth: 2.5,
-      opacity: 0.9,
+      strokeWidth: 2.3,
+      opacity: 0.88,
       globalCompositeOperation: 'lighter',
       perfectDrawEnabled: false,
     }),
@@ -420,18 +501,18 @@ function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
       points: buildVineLoop(Math.PI, 0.048, 0.92),
       closed: true,
       tension: 0.42,
-      stroke: '#E879F9',
-      strokeWidth: 1.55,
-      opacity: 0.76,
+      stroke: '#F9A8D4',
+      strokeWidth: 1.45,
+      opacity: 0.74,
       globalCompositeOperation: 'lighter',
       perfectDrawEnabled: false,
     }),
     new Konva.Circle({
       radius: radius * 0.83,
-      stroke: '#F4DDA7',
-      strokeWidth: 1.25,
+      stroke: '#FDE9C9',
+      strokeWidth: 1.2,
       dash: [7, 5],
-      opacity: 0.68,
+      opacity: 0.66,
       globalCompositeOperation: 'lighter',
       perfectDrawEnabled: false,
     })
@@ -442,21 +523,21 @@ function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
     const a = (i / 12) * Math.PI * 2;
     const rBase = radius * 0.94;
     const side = i % 2 === 0 ? 1 : -1;
-    const tx = Math.cos(a + 0.07) * (rBase + side * radius * 0.13);
-    const ty = Math.sin(a + 0.07) * (rBase + side * radius * 0.13);
-    const b1x = Math.cos(a - 0.055) * rBase;
-    const b1y = Math.sin(a - 0.055) * rBase;
-    const b2x = Math.cos(a + 0.045) * rBase;
-    const b2y = Math.sin(a + 0.045) * rBase;
+    const tx = Math.cos(a + 0.07) * (rBase + side * radius * 0.12);
+    const ty = Math.sin(a + 0.07) * (rBase + side * radius * 0.12);
+    const b1x = Math.cos(a - 0.05) * rBase;
+    const b1y = Math.sin(a - 0.05) * rBase;
+    const b2x = Math.cos(a + 0.04) * rBase;
+    const b2y = Math.sin(a + 0.04) * rBase;
 
     outer.add(
       new Konva.Line({
         points: [b1x, b1y, tx, ty, b2x, b2y],
         closed: true,
-        fill: side > 0 ? '#E879F9' : '#F4DDA7',
-        stroke: '#FFFBEB',
-        strokeWidth: 0.65,
-        opacity: 0.88,
+        fill: side > 0 ? '#F9A8D4' : '#86EFAC',
+        stroke: '#FFFDF7',
+        strokeWidth: 0.6,
+        opacity: 0.84,
         globalCompositeOperation: 'lighter',
         perfectDrawEnabled: false,
       })
@@ -468,10 +549,10 @@ function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
         y: Math.sin(a) * (radius * 1.05),
         numPoints: 4,
         innerRadius: Math.max(1.8, radius * 0.028),
-        outerRadius: Math.max(6.2, radius * 0.105),
-        fill: '#F4DDA7',
+        outerRadius: Math.max(6.0, radius * 0.105),
+        fill: '#FDE9C9',
         stroke: primaryHex,
-        strokeWidth: 0.7,
+        strokeWidth: 0.65,
         opacity: 0.92,
         globalCompositeOperation: 'lighter',
         perfectDrawEnabled: false,
@@ -497,10 +578,10 @@ function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
         ctx.closePath();
         ctx.fillStrokeShape(shape);
       },
-      fill: rgba(isEven ? '#A855F7' : '#E879F9', 0.2),
-      stroke: isEven ? '#F4DDA7' : '#E879F9',
-      strokeWidth: 1.65,
-      opacity: 0.9,
+      fill: rgba(isEven ? '#C4B5FD' : '#F9A8D4', 0.18),
+      stroke: isEven ? '#FDE9C9' : '#F9A8D4',
+      strokeWidth: 1.55,
+      opacity: 0.88,
       globalCompositeOperation: 'lighter',
       perfectDrawEnabled: false,
     });
@@ -511,9 +592,9 @@ function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
   inner.add(
     new Konva.Circle({
       radius: radius * 0.44,
-      stroke: '#F4DDA7',
-      strokeWidth: 1.35,
-      opacity: 0.72,
+      stroke: '#FDE9C9',
+      strokeWidth: 1.3,
+      opacity: 0.7,
       globalCompositeOperation: 'lighter',
       perfectDrawEnabled: false,
     })
@@ -524,10 +605,10 @@ function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
   core.add(
     new Konva.Circle({
       radius: radius * 0.23,
-      fill: 'rgba(30, 12, 48, 0.78)',
-      stroke: '#F4DDA7',
-      strokeWidth: 1.9,
-      opacity: 0.92,
+      fill: 'rgba(30, 18, 48, 0.66)',
+      stroke: '#FDE9C9',
+      strokeWidth: 1.8,
+      opacity: 0.9,
       perfectDrawEnabled: false,
     })
   );
@@ -536,9 +617,9 @@ function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
     numPoints: 6,
     innerRadius: radius * 0.08,
     outerRadius: radius * 0.2,
-    fill: '#FFFBEB',
-    stroke: '#E879F9',
-    strokeWidth: 1,
+    fill: '#FFFDF7',
+    stroke: '#F9A8D4',
+    strokeWidth: 0.95,
     opacity: 0.94,
     globalCompositeOperation: 'lighter',
     perfectDrawEnabled: false,
@@ -574,7 +655,6 @@ function createAncientTreeZoneSigil(cx, cy, radius, primaryHex = '#C084FC') {
 function createAegisDomeSigil(cx, cy, radius, skyDiameter) {
   const container = new Konva.Group({ x: cx, y: cy, listening: false });
 
-  // ผืนท้องฟ้ากลางคืนโปร่งบางลง ไม่ทึบกลืนแผนที่ด้านล่าง
   const skySprite = getCosmicDomeSkySprite();
   let skyNode = null;
   if (skySprite) {
@@ -590,7 +670,6 @@ function createAegisDomeSigil(cx, cy, radius, skyDiameter) {
     container.add(skyNode);
   }
 
-  // ชั้นนอก: วงแหวนทึบเส้นเล็กไล่สีปริซึม 2 ชั้น + ดาวเรืองแสง 8 ทิศ
   const outer = new Konva.Group({ listening: false });
   outer.add(
     new Konva.Circle({
@@ -639,7 +718,6 @@ function createAegisDomeSigil(cx, cy, radius, skyDiameter) {
   }
   container.add(outer);
 
-  // ชั้นกลาง: ดารา 12 แฉกเส้นเพรียวไล่สี + วงแหวนทึบบางไล่สีด้านใน
   const inner = new Konva.Group({ listening: false });
   const polyR = radius * 0.74;
   [
@@ -678,7 +756,6 @@ function createAegisDomeSigil(cx, cy, radius, skyDiameter) {
   );
   container.add(inner);
 
-  // แกนกลางบางโปร่งขึ้น + ดาว 8 แฉกสว่างคม
   const core = new Konva.Group({ listening: false });
   const coreR = radius * 0.21;
   core.add(
@@ -729,7 +806,7 @@ function createAegisDomeSigil(cx, cy, radius, skyDiameter) {
   };
 }
 
-function createCornerVineSpiral(x, y, rotDeg, colorHex = '#C084FC') {
+function createCornerVineSpiral(x, y, rotDeg, colorHex = '#C4B5FD') {
   const pts = [];
   const steps = 18;
   for (let i = 0; i <= steps; i++) {
@@ -782,7 +859,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
     const color = isAegisDome
       ? '#3BAD82'
       : isTree
-        ? '#C084FC'
+        ? '#C4B5FD'
         : zone.color || '#FFD758';
 
     const bgRect = isAegisDome
@@ -805,11 +882,11 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           y: boxY,
           width: boxW,
           height: boxH,
-          cornerRadius: 14,
-          fill: rgba(color, 0.14),
+          cornerRadius: isTree ? 18 : 14,
+          fill: isTree ? 'rgba(26, 16, 46, 0.34)' : rgba(color, 0.14),
           stroke: color,
-          strokeWidth: 2.2,
-          dash: [10, 6],
+          strokeWidth: isTree ? 2.0 : 2.2,
+          dash: isTree ? undefined : [10, 6],
           perfectDrawEnabled: false,
           shadowForStrokeEnabled: false,
         });
@@ -834,10 +911,10 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           y: boxY + 4,
           width: boxW - 8,
           height: boxH - 8,
-          cornerRadius: 11,
-          stroke: isTree ? '#F4DDA7' : '#FFF7AE',
+          cornerRadius: isTree ? 14 : 11,
+          stroke: isTree ? '#F9A8D4' : '#FFF7AE',
           strokeWidth: 1,
-          opacity: 0.34,
+          opacity: isTree ? 0.48 : 0.34,
           perfectDrawEnabled: false,
           shadowForStrokeEnabled: false,
         });
@@ -853,10 +930,12 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
         : createStormZoneAstrolabe(center.x, center.y, sigilRadius, color);
 
     magic.container.scale({ x: 1, y: 1 });
-    magic.container.opacity(isAegisDome ? 0.95 : 0.86);
+    magic.container.opacity(isAegisDome ? 0.95 : 0.88);
     root.add(magic.container);
 
     const ambientFlowers = [];
+    const zoneMiniFlowers = [];
+    const zoneButterflies = [];
     const ambientBolts = [];
     const ambientMotes = [];
     const domeTwinkles = [];
@@ -968,7 +1047,8 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
         });
       }
     } else if (isTree) {
-      const purpleFlowerPalette = ['#A855F7', '#C084FC', '#E879F9', '#F4DDA7'];
+      // ดอกไม้ประจำ 4 มุม + ก้นหอยเถาวัลย์
+      const cornerFlowerColors = ['#C4B5FD', '#F9A8D4', '#86EFAC', '#FDE9C9'];
       const corners = [
         { x: boxX + 26, y: boxY + 28, rot: 0 },
         { x: boxX + boxW - 26, y: boxY + 28, rot: 90 },
@@ -976,27 +1056,97 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
         { x: boxX + 26, y: boxY + boxH - 26, rot: 270 },
       ];
       corners.forEach((pt, idx) => {
-        root.add(createCornerVineSpiral(pt.x, pt.y, pt.rot, idx % 2 === 0 ? '#C084FC' : '#F4DDA7'));
+        root.add(createCornerVineSpiral(pt.x, pt.y, pt.rot, idx % 2 === 0 ? '#C4B5FD' : '#FDE9C9'));
         const fl = createOrganicFlowerNode(
           pt.x,
           pt.y,
-          purpleFlowerPalette[idx % purpleFlowerPalette.length],
-          '#F4DDA7',
-          0.92,
+          cornerFlowerColors[idx % cornerFlowerColors.length],
+          '#FFFDF7',
+          0.88,
           6
         );
-        fl.scale({ x: 0.88, y: 0.88 });
+        fl.scale({ x: 0.86, y: 0.86 });
         root.add(fl);
         ambientFlowers.push({ node: fl, phase: idx * 1.1 });
       });
 
-      const moteColors = ['#F4DDA7', '#E879F9', '#C084FC'];
-      for (let i = 0; i < 12; i++) {
+      // ดอกไม้ซากุระพาสเทลจิ๋ว 18 ดอกกระจายเรืองแสงและลอยระยิบระยับทั่ววงเวท (อารมณ์เดียวกับประกายดาวของเอลิเซีย)
+      for (let i = 0; i < 18; i++) {
+        const pal = TREE_ZONE_FLOWER_PALETTE[i % TREE_ZONE_FLOWER_PALETTE.length];
+        const flSprite = getTreeMiniFlowerSprite(pal.outer, pal.inner, pal.core);
+        if (!flSprite) continue;
+
+        const isRim = i < 10;
+        let fx;
+        let fy;
+        if (isRim) {
+          const a = (i / 10) * Math.PI * 2 + rand(-0.18, 0.18);
+          const dist = sigilRadius * rand(0.92, 1.12);
+          fx = Math.min(boxX + boxW - 14, Math.max(boxX + 14, center.x + Math.cos(a) * dist));
+          fy = Math.min(boxY + boxH - 14, Math.max(boxY + 14, center.y + Math.sin(a) * dist));
+        } else {
+          fx = rand(boxX + 18, boxX + boxW - 18);
+          fy = rand(boxY + 20, boxY + boxH - 18);
+        }
+
+        const sz = rand(18, 28);
+        const node = new Konva.Image({
+          image: flSprite,
+          x: fx,
+          y: fy,
+          width: sz,
+          height: sz,
+          offsetX: sz / 2,
+          offsetY: sz / 2,
+          opacity: 0.85,
+          perfectDrawEnabled: false,
+        });
+        root.add(node);
+        zoneMiniFlowers.push({
+          node,
+          x0: fx,
+          y0: fy,
+          minY: boxY + 14,
+          maxY: boxY + boxH - 14,
+          riseSpd: isRim ? 0 : rand(6, 13),
+          rotSpd: (i % 2 === 0 ? 1 : -1) * rand(14, 32),
+          phase: rand(0, Math.PI * 2),
+          isRim,
+        });
+      }
+
+      // ผีเสื้อพาสเทล 6 ตัวกระพือปีกบินวนอ่อนช้อยทั่ววงเวทขอบเขต
+      for (let i = 0; i < 6; i++) {
+        const baseScale = rand(0.76, 1.04);
+        const bf = createButterflyNode(
+          TREE_BUTTERFLY_COLORS[i % TREE_BUTTERFLY_COLORS.length],
+          '#FFFDF7',
+          baseScale
+        );
+        bf.opacity(0.92);
+        root.add(bf);
+        zoneButterflies.push({
+          node: bf,
+          baseScale,
+          ang0: (i / 6) * Math.PI * 2,
+          orbitRx: sigilRadius * rand(0.68, 1.08),
+          orbitRy: sigilRadius * rand(0.62, 1.02),
+          speed: (i % 2 === 0 ? 1 : -1) * rand(0.42, 0.72),
+          wobbleFreq: rand(1.6, 2.6),
+          wobbleAmp: rand(10, 22),
+          flapRate: rand(0.016, 0.024),
+          phase: rand(0, Math.PI * 2),
+        });
+      }
+
+      // ละอองเกสรแสงพาสเทล 14 จุดลอยขึ้นเบาๆ
+      const moteColors = ['#FDE9C9', '#F9A8D4', '#C4B5FD', '#86EFAC'];
+      for (let i = 0; i < 14; i++) {
         const moteSprite = getGlowSprite(moteColors[i % moteColors.length]);
         if (!moteSprite) continue;
         const mx = rand(boxX + 16, boxX + boxW - 16);
         const my = rand(boxY + 18, boxY + boxH - 16);
-        const sz = rand(11, 20);
+        const sz = rand(10, 18);
         const m = new Konva.Image({
           image: moteSprite,
           x: mx,
@@ -1005,7 +1155,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           height: sz,
           offsetX: sz / 2,
           offsetY: sz / 2,
-          opacity: 0.52,
+          opacity: 0.56,
           globalCompositeOperation: 'lighter',
           perfectDrawEnabled: false,
         });
@@ -1068,7 +1218,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
       magic.inner.rotation(sec * (isAegisDome ? -16 : isTree ? -18 : -30));
       if (magic.updateExtras) magic.updateExtras(t);
 
-      if (!isAegisDome) {
+      if (!isAegisDome && !isTree) {
         bgRect.dashOffset(-sec * 18);
       }
 
@@ -1104,10 +1254,49 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
         }
       } else if (isTree) {
         for (const fl of ambientFlowers) {
-          const pulse = 0.86 + Math.sin(t * 0.0028 + fl.phase) * 0.14;
+          const pulse = 0.84 + Math.sin(t * 0.0028 + fl.phase) * 0.14;
           fl.node.scale({ x: pulse, y: pulse });
           fl.node.rotation(sec * 14 + fl.phase * 40);
         }
+
+        // ดอกไม้เล็กๆ 18 ดอกกะพริบพองและลอยละมุนเหมือนประกายดาว
+        for (const mf of zoneMiniFlowers) {
+          if (!mf.isRim) {
+            let nextY = mf.node.y() - mf.riseSpd * dtSec;
+            if (nextY < mf.minY) nextY = mf.maxY;
+            mf.node.x(mf.x0 + Math.sin(sec * 1.4 + mf.phase) * 9);
+            mf.node.y(nextY);
+          } else {
+            mf.node.x(mf.x0 + Math.cos(sec * 1.1 + mf.phase) * 3.5);
+            mf.node.y(mf.y0 + Math.sin(sec * 1.3 + mf.phase) * 3.5);
+          }
+          const twinkle = (Math.sin(t * 0.0046 + mf.phase) + 1) * 0.5;
+          const sc = 0.72 + twinkle * 0.44;
+          mf.node.scale({ x: sc, y: sc });
+          mf.node.rotation(sec * mf.rotSpd + mf.phase * 50);
+          mf.node.opacity(0.46 + twinkle * 0.48);
+        }
+
+        // ผีเสื้อ 6 ตัวบินวนกระพือปีกอ่อนช้อยทั่วขอบเขตวงเวท
+        for (const b of zoneButterflies) {
+          const a = b.ang0 + sec * b.speed;
+          const rMod = Math.sin(sec * b.wobbleFreq + b.phase) * b.wobbleAmp;
+          const bx = center.x + Math.cos(a) * (b.orbitRx + rMod);
+          const by = center.y + Math.sin(a) * (b.orbitRy + rMod);
+
+          const aNext = a + 0.04 * Math.sign(b.speed);
+          const rModNext = Math.sin((sec + 0.04) * b.wobbleFreq + b.phase) * b.wobbleAmp;
+          const nbx = center.x + Math.cos(aNext) * (b.orbitRx + rModNext);
+          const nby = center.y + Math.sin(aNext) * (b.orbitRy + rModNext);
+
+          const headingDeg = (Math.atan2(nby - by, nbx - bx) * 180) / Math.PI + 90;
+          const flap = (0.34 + Math.abs(Math.sin(t * b.flapRate + b.phase)) * 0.74) * b.baseScale;
+          b.node.position({ x: bx, y: by });
+          b.node.rotation(headingDeg);
+          b.node.scale({ x: flap, y: b.baseScale });
+          b.node.opacity(0.74 + Math.sin(t * 0.003 + b.phase) * 0.22);
+        }
+
         for (const mt of ambientMotes) {
           let nextY = mt.node.y() - mt.riseSpd * dtSec;
           if (nextY < mt.minY) nextY = mt.maxY;
@@ -1115,7 +1304,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           mt.node.y(nextY);
           const heightRatio = (nextY - mt.minY) / Math.max(1, mt.maxY - mt.minY);
           const edgeFade = Math.sin(heightRatio * Math.PI);
-          mt.node.opacity(Math.max(0.12, edgeFade * 0.68));
+          mt.node.opacity(Math.max(0.14, edgeFade * 0.72));
         }
       } else {
         if (t - lastZap > 340) {
