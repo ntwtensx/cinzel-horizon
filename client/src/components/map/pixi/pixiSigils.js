@@ -47,6 +47,19 @@ export function resolveSigilVariant(style = '', characterId = '') {
   if (style === 'monster_strike') return 'monster_melee';
   if (style === 'monster_blast') return 'monster_ranged';
   if (
+    characterId === 'elysia' ||
+    [
+      'starfall_bolts',
+      'celestial_aegis_dome',
+      'supernova_detonation',
+      'starlight_mend',
+      'astral_stasis',
+      'astral_dragons_breath',
+    ].includes(style)
+  ) {
+    return 'elysia';
+  }
+  if (
     characterId === 'nadia' ||
     [
       'thorn_whip',
@@ -254,7 +267,190 @@ export function createStormAstrolabe(
   };
 }
 
-// ==================== 2. เดเมียน: Harmonic Rose Seal (คลื่น Equalizer เด้งสด + บรรทัด 5 เส้น + โน้ตโคจร) ====================
+// ==================== 2. เอลิเซีย: Astral Cosmos Sigil (วงแหวนดารา 12 แฉกหลากสี + ดาว 4 แฉกสีเหลือง + วงโคจรดาวไร้สายฟ้าช็อต) ====================
+export function createAstralCosmosSigil(
+  x,
+  y,
+  radius,
+  {
+    primaryHex = '#3BAD82',
+    secondaryHex = '#FDE047',
+    tertiaryHex = '#A855F7',
+    intense = false,
+  } = {}
+) {
+  const container = new Container();
+  container.position.set(x, y);
+  container.scale.set(0.15);
+  container.alpha = 0;
+
+  const primary = hexToInt(primaryHex);
+  const secondary = hexToInt(secondaryHex);
+  const tertiary = hexToInt(tertiaryHex);
+  const cyan = hexToInt('#38BDF8');
+  const rose = hexToInt('#F472B6');
+  const cosmosPalette = ['#3BAD82', '#FDE047', '#38BDF8', '#A855F7', '#F472B6', '#FFFBEB'];
+
+  // ฐานอวกาศโปร่งบาง + แสงฟุ้งดารา
+  const cosmicDisc = new Graphics();
+  cosmicDisc.circle(0, 0, radius * 1.04).fill({ color: 0x05091a, alpha: intense ? 0.52 : 0.38 });
+  container.addChild(cosmicDisc);
+
+  const bgGlow = new Sprite(getGlowTexture(primaryHex));
+  bgGlow.anchor.set(0.5);
+  bgGlow.width = radius * 2.35;
+  bgGlow.height = radius * 2.35;
+  bgGlow.alpha = intense ? 0.44 : 0.3;
+  bgGlow.blendMode = 'add';
+  container.addChild(bgGlow);
+
+  // ชั้นนอก: วงแหวนดาราเพรียวคม 2 ชั้น + ขีดองศา 12 ทิศ + ดาวหลากสี 6 ดวงบนขอบวง
+  const outer = new Container();
+  const outerG = new Graphics();
+  outerG.blendMode = 'add';
+  outerG.circle(0, 0, radius).stroke({ width: intense ? 2.6 : 2.0, color: primary, alpha: 0.94 });
+  outerG.circle(0, 0, radius * 0.9).stroke({ width: 1.3, color: secondary, alpha: 0.8 });
+  outerG.circle(0, 0, radius * 0.82).stroke({ width: 1.0, color: tertiary, alpha: 0.62 });
+
+  for (let i = 0; i < 12; i++) {
+    const a = (i / 12) * Math.PI * 2;
+    const isMajor = i % 2 === 0;
+    const r1 = radius * (isMajor ? 0.82 : 0.88);
+    const r2 = radius * (isMajor ? 1.04 : 0.96);
+    outerG.moveTo(Math.cos(a) * r1, Math.sin(a) * r1);
+    outerG.lineTo(Math.cos(a) * r2, Math.sin(a) * r2);
+    outerG.stroke({
+      width: isMajor ? 2.0 : 1.1,
+      color: isMajor ? 0xfffbeb : secondary,
+      alpha: isMajor ? 0.9 : 0.6,
+      cap: 'round',
+    });
+  }
+  outer.addChild(outerG);
+
+  const rimStars = [];
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const st = new Sprite(getStarTexture(cosmosPalette[i % cosmosPalette.length]));
+    st.anchor.set(0.5);
+    st.position.set(Math.cos(a) * (radius * 0.95), Math.sin(a) * (radius * 0.95));
+    const sz = Math.max(13, radius * 0.32);
+    st.width = sz;
+    st.height = sz;
+    st.blendMode = 'add';
+    outer.addChild(st);
+    rimStars.push({ node: st, baseSz: sz, phase: i * 1.05 });
+  }
+  container.addChild(outer);
+
+  // ชั้นกลาง: ดารา 12 แฉก (สี่เหลี่ยม 3 ชั้นซ้อนมุม 30° สีมรกต · ทอง · ฟ้า) + วงโคจรชมพู
+  const middle = new Container();
+  const midG = new Graphics();
+  midG.blendMode = 'add';
+  const polyColors = [primary, secondary, cyan];
+  const polyR = radius * 0.78;
+  for (let p = 0; p < 3; p++) {
+    const rot = (p * Math.PI) / 6;
+    for (let i = 0; i < 4; i++) {
+      const a = rot + (i * Math.PI) / 2;
+      const px = Math.cos(a) * polyR;
+      const py = Math.sin(a) * polyR;
+      if (i === 0) midG.moveTo(px, py);
+      else midG.lineTo(px, py);
+    }
+    midG.closePath().stroke({
+      width: intense ? 1.9 : 1.5,
+      color: polyColors[p],
+      alpha: 0.86,
+      join: 'round',
+    });
+  }
+  midG.circle(0, 0, radius * 0.5).stroke({ width: 1.35, color: rose, alpha: 0.72 });
+  middle.addChild(midG);
+  container.addChild(middle);
+
+  // แกนกลาง: ดาว 4 แฉกสีเหลืองทอง-ขาวเจิดจ้าในกรอบวงเวท
+  const core = new Container();
+  const coreG = new Graphics();
+  coreG.circle(0, 0, radius * 0.25).fill({ color: 0x070d24, alpha: 0.72 });
+  coreG.circle(0, 0, radius * 0.25).stroke({ width: 1.8, color: secondary, alpha: 0.92 });
+  core.addChild(coreG);
+
+  const coreStarOuter = new Sprite(getStarTexture('#FDE047'));
+  coreStarOuter.anchor.set(0.5);
+  coreStarOuter.width = radius * 0.74;
+  coreStarOuter.height = radius * 0.74;
+  coreStarOuter.blendMode = 'add';
+
+  const coreStarInner = new Sprite(getStarTexture('#FFFFFF'));
+  coreStarInner.anchor.set(0.5);
+  coreStarInner.width = radius * 0.44;
+  coreStarInner.height = radius * 0.44;
+  coreStarInner.rotation = Math.PI / 4;
+  coreStarInner.blendMode = 'add';
+
+  core.addChild(coreStarOuter, coreStarInner);
+  container.addChild(core);
+
+  // ประกายดาวหลากสี 6 ดวงโคจรเป็นวงรีรอบวงแหวนดารา
+  const orbitStars = Array.from({ length: 6 }).map((_, i) => {
+    const sp = new Sprite(getStarTexture(cosmosPalette[(i + 1) % cosmosPalette.length]));
+    sp.anchor.set(0.5);
+    const sz = Math.max(10, radius * 0.24);
+    sp.width = sz;
+    sp.height = sz;
+    sp.blendMode = 'add';
+    container.addChild(sp);
+    return {
+      node: sp,
+      baseSz: sz,
+      ang0: (i / 6) * Math.PI * 2,
+      tilt: i % 2 === 0 ? 0.62 : 1.0,
+      tiltRot: (i * Math.PI) / 3,
+      orbitR: radius * (i % 2 === 0 ? 1.12 : 0.66),
+      speed: i % 2 === 0 ? 1.35 : -1.75,
+      phase: i * 1.1,
+    };
+  });
+
+  return {
+    container,
+    update(tMs, { outerSpeed = 0.72, midSpeed = -1.15, chargeRatio = 1 } = {}) {
+      const sec = tMs / 1000;
+      outer.rotation = sec * outerSpeed;
+      middle.rotation = sec * midSpeed;
+
+      const corePulse = 0.84 + Math.min(1, chargeRatio) * 0.24 + Math.sin(tMs * 0.015) * 0.08;
+      core.scale.set(corePulse);
+      coreStarOuter.rotation = sec * 1.65;
+      coreStarInner.rotation = Math.PI / 4 - sec * 2.2;
+      bgGlow.alpha = (intense ? 0.44 : 0.3) * (0.65 + chargeRatio * 0.52);
+
+      for (const rs of rimStars) {
+        const tw = 0.78 + Math.sin(tMs * 0.012 + rs.phase) * 0.28;
+        rs.node.width = rs.baseSz * tw;
+        rs.node.height = rs.baseSz * tw;
+        rs.node.rotation = -outer.rotation + sec * 1.8;
+      }
+
+      for (const os of orbitStars) {
+        const a = os.ang0 + sec * os.speed;
+        const lx = Math.cos(a) * os.orbitR;
+        const ly = Math.sin(a) * os.orbitR * os.tilt;
+        const cosT = Math.cos(os.tiltRot);
+        const sinT = Math.sin(os.tiltRot);
+        os.node.position.set(lx * cosT - ly * sinT, lx * sinT + ly * cosT);
+        os.node.rotation = sec * 2.8 + os.phase;
+        const tw = 0.62 + Math.abs(Math.sin(tMs * 0.011 + os.phase)) * 0.45;
+        os.node.width = os.baseSz * tw;
+        os.node.height = os.baseSz * tw;
+        os.node.alpha = 0.55 + tw * 0.42;
+      }
+    },
+  };
+}
+
+// ==================== 3. เดเมียน: Harmonic Rose Seal (คลื่น Equalizer เด้งสด + บรรทัด 5 เส้น + โน้ตโคจร) ====================
 export function createHarmonicRoseSigil(
   x,
   y,
@@ -364,7 +560,6 @@ export function createHarmonicRoseSigil(
         n.node.rotation = -outer.rotation;
       }
 
-      // วาดแท่งคลื่นเสียง Equalizer 24 ทิศเด้งขึ้น-ลงสดๆ
       eqG.clear();
       const bars = 24;
       const baseR = radius * 0.56;
@@ -390,7 +585,7 @@ export function createHarmonicRoseSigil(
   };
 }
 
-// ==================== 3. เมเปิ้ล: Crescent Blade Sigil (หลุมเงาจันทรุปราคา + จันทร์เสี้ยวคู่ + เศษกระจกมิติโคจร) ====================
+// ==================== 4. เมเปิ้ล: Crescent Blade Sigil (หลุมเงาจันทรุปราคา + จันทร์เสี้ยวคู่ + เศษกระจกมิติโคจร) ====================
 export function createCrescentBladeSigil(
   x,
   y,
@@ -408,7 +603,6 @@ export function createCrescentBladeSigil(
   container.alpha = 0;
 
   const primary = hexToInt(primaryHex);
-  const secondary = hexToInt(secondaryHex);
   const tertiary = hexToInt(tertiaryHex);
 
   const bgGlow = new Sprite(getGlowTexture(primaryHex));
@@ -500,7 +694,7 @@ export function createCrescentBladeSigil(
   };
 }
 
-// ==================== 4. นาเดีย: Botanical Filigree (เถาวัลย์ติดหนาม + กลีบบัว 6 กลีบค่อยๆ ผลิบานตามจังหวะชาร์จ) ====================
+// ==================== 5. นาเดีย: Botanical Filigree (เถาวัลย์ติดหนาม + กลีบบัว 6 กลีบค่อยๆ ผลิบานตามจังหวะชาร์จ) ====================
 export function createBotanicalFiligreeSigil(
   x,
   y,
@@ -529,7 +723,7 @@ export function createBotanicalFiligreeSigil(
   bgGlow.blendMode = 'add';
   container.addChild(bgGlow);
 
-  // วงเถาวัลย์คลื่นโค้งติดหนามกุหลาบ + ยอดเถาวัลย์ม้วนก้นหอย 6 ทิศ
+  // วงเถาวัลย์คลื่นโค้งติดหนามกุหลาบ + ดอกตูม 6 ทิศ
   const outer = new Container();
   const vineG = new Graphics();
   vineG.blendMode = 'add';
@@ -546,7 +740,6 @@ export function createBotanicalFiligreeSigil(
   vineG.closePath().stroke({ width: intense ? 3.2 : 2.5, color: primary, alpha: 0.92 });
   vineG.circle(0, 0, radius * 0.82).stroke({ width: 1.3, color: secondary, alpha: 0.72 });
 
-  // หนามกุหลาบ 12 จุด + ดอกตูม 6 ทิศบนขอบวงเถาวัลย์
   for (let i = 0; i < 12; i++) {
     const a = (i / 12) * Math.PI * 2;
     const rBase = radius * 0.94;
@@ -575,7 +768,6 @@ export function createBotanicalFiligreeSigil(
   outer.addChild(vineG);
   container.addChild(outer);
 
-  // กลีบบัว Bezier 6 กลีบแยกอิสระ เพื่อให้ค่อยๆ ผลิบานขยายออกตามจังหวะชาร์จ
   const lotus = new Container();
   const petalNodes = [];
   for (let i = 0; i < 6; i++) {
@@ -607,7 +799,6 @@ export function createBotanicalFiligreeSigil(
       lotus.rotation = sec * midSpeed;
       bgGlow.alpha = (intense ? 0.44 : 0.3) * (0.6 + chargeRatio * 0.55);
 
-      // กลีบบัวค่อยๆ แย้มบานออกตามค่า chargeRatio (0.45 -> 1.08)
       const bloom = 0.46 + Math.min(1, chargeRatio) * 0.58 + Math.sin(tMs * 0.01) * 0.04;
       for (let i = 0; i < petalNodes.length; i++) {
         petalNodes[i].scale.set(bloom, 0.72 + bloom * 0.34);
@@ -616,7 +807,7 @@ export function createBotanicalFiligreeSigil(
   };
 }
 
-// ==================== 5. มอนสเตอร์โหมดยิงพลัง (monster_blast): ตราผนึกอสูรสีเลือด-ม่วงฉีกขาด ====================
+// ==================== 6. มอนสเตอร์โหมดยิงพลัง (monster_blast): ตราผนึกอสูรสีเลือด-ม่วงฉีกขาด ====================
 export function createDemonSealSigil(
   x,
   y,
@@ -639,7 +830,6 @@ export function createDemonSealSigil(
   bgGlow.blendMode = 'add';
   container.addChild(bgGlow);
 
-  // ขอบเขี้ยวอสูรหยักไม่สมมาตร
   const outer = new Container();
   const fangG = new Graphics();
   fangG.blendMode = 'add';
@@ -658,7 +848,6 @@ export function createDemonSealSigil(
   outer.addChild(fangG);
   container.addChild(outer);
 
-  // วังวนมืด + รอยกรงเล็บสีแดงเพลิงพาดกลางตรา
   const inner = new Container();
   const innerG = new Graphics();
   innerG.blendMode = 'add';
@@ -686,13 +875,12 @@ export function createDemonSealSigil(
   };
 }
 
-// ==================== 6. มอนสเตอร์โหมดประชิด (monster_strike): Predatory Telegraph ไร้กงล้อ! ====================
+// ==================== 7. มอนสเตอร์โหมดประชิด (monster_strike): Predatory Telegraph ไร้กงล้อ! ====================
 export function createPredatoryTelegraph(x, y, radius) {
   const container = new Container();
   container.position.set(x, y);
   container.alpha = 0;
 
-  // ควันเลือดเข้มเกร็งตัวใต้เท้า (หดรวบเข้าตัวเหมือนย่อกระโจน — ไม่มีเส้นวงเวทเรขาคณิต)
   const smokes = [];
   const smokeCols = ['#4C0519', '#881337', '#1F0910'];
   for (let i = 0; i < 6; i++) {
@@ -711,7 +899,6 @@ export function createPredatoryTelegraph(x, y, radius) {
     });
   }
 
-  // แสงแวบตานักล่า 4 แฉกสีเลือด-ทองวาบขึ้นเหนือตัวมอนสเตอร์
   const eyeGlint = new Container();
   eyeGlint.position.set(0, -radius * 0.42);
 
@@ -743,7 +930,6 @@ export function createPredatoryTelegraph(x, y, radius) {
       const p = Math.min(1, Math.max(0, chargeRatio));
       const sec = tMs / 1000;
 
-      // ควันเลือดหดรวบเข้าตัวเหมือนเกร็งกล้ามเนื้อก่อนกระโจน
       for (const sm of smokes) {
         const dist = sm.startR * (1 - p * 0.72);
         sm.node.position.set(Math.cos(sm.ang + sec * 0.8) * dist, Math.sin(sm.ang + sec * 0.8) * dist);
@@ -751,7 +937,6 @@ export function createPredatoryTelegraph(x, y, radius) {
         sm.node.alpha = Math.sin(p * Math.PI) * 0.65;
       }
 
-      // ประกายตานักล่าวาบสว่างจัดตรงช่วงกลางถึงปลายการง้าง
       const flare = Math.pow(Math.sin(p * Math.PI), 0.7);
       eyeGlint.alpha = flare;
       eyeGlint.scale.set(0.55 + flare * 0.75);
@@ -764,6 +949,8 @@ export function createPredatoryTelegraph(x, y, radius) {
 // ตัวกลางเลือกสร้างวงแหวนตาม variant
 export function createPixiCharacterSigil(variant, x, y, radius, opts = {}) {
   switch (variant) {
+    case 'elysia':
+      return createAstralCosmosSigil(x, y, radius, opts);
     case 'nadia':
       return createBotanicalFiligreeSigil(x, y, radius, opts);
     case 'demian':
