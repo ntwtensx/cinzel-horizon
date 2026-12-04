@@ -27,7 +27,7 @@ const THAI_SEGMENTER =
     ? new Intl.Segmenter('th', { granularity: 'grapheme' })
     : null;
 
-// แบ่งกลุ่มอักขระแบบ Grapheme Cluster กันสระไทยลอยและกัน Emoji แตกครึ่ง (SUP#9)
+// แบ่งกลุ่มอักขระแบบ Grapheme Cluster กันสระไทยลอยและกัน Emoji แตกครึ่ง
 function splitGraphemes(text) {
   if (!text) return [];
   if (THAI_SEGMENTER) {
@@ -104,7 +104,7 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
     }
   }, [dialogue]);
 
-  // คีย์ลัดสำหรับ GM (ไม่ทำงานทับเมื่อมี Modal ชั้นบนเปิดอยู่ — SUP#8)
+  // คีย์ลัดสำหรับ GM (ไม่ทำงานทับเมื่อมี Modal ชั้นบนเปิดอยู่)
   useEffect(() => {
     if (!isGM || !dialogue || !roomCode) return;
 
@@ -171,54 +171,30 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
   };
 
   return createPortal(
-    <AnimatePresence>
-      {dialogue && (
-        <motion.div
-          key={dialogue.id}
-          initial={{ opacity: 0, y: 26, scale: 0.98 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: 20, scale: 0.98 }}
-          transition={{ duration: 0.2, ease: 'easeOut' }}
-          style={{
-            position: 'fixed',
-            left: '50%',
-            bottom: 'calc(14px + var(--safe-bottom))',
-            transform: 'translateX(-50%)',
-            width: 'min(760px, calc(100vw - 18px))',
-            maxHeight: '58dvh',
-            zIndex: 66,
-            pointerEvents: 'auto',
-          }}
-        >
-          <div
-            className="glass-panel hud-interactive"
+    <div className="dialogue-portal-anchor">
+      <AnimatePresence>
+        {dialogue && (
+          <motion.div
+            key={dialogue.id}
+            initial={{ opacity: 0, y: 20, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 16, scale: 0.98 }}
+            transition={{ duration: 0.2, ease: 'easeOut' }}
+            className="glass-panel hud-interactive dialogue-card"
             style={{
-              padding: '12px 14px',
-              borderRadius: 16,
               borderColor: `${accent}88`,
-              background:
-                'linear-gradient(155deg, rgba(14, 17, 30, 0.96) 0%, rgba(9, 11, 20, 0.98) 100%)',
               boxShadow: `0 18px 50px rgba(0, 0, 0, 0.78), 0 0 28px ${accent}28`,
-              display: 'grid',
-              gap: 9,
-              maxHeight: '58dvh',
             }}
           >
-            {/* เนื้อหาหลัก: Portrait ขนาดยืดหยุ่นบนมือถือ + ชื่อ & กล่องข้อความ Scroll ได้ (SUP#7, SUP#10) */}
-            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 11, minHeight: 0 }}>
+            {/* เนื้อหาหลัก: Portrait ด้านซ้าย + ชื่อ & กล่องข้อความ Scroll ได้ */}
+            <div className="dialogue-body-row">
               <div
+                className="dialogue-portrait"
                 style={{
-                  width: 'clamp(46px, 12vw, 66px)',
-                  height: 'clamp(46px, 12vw, 66px)',
                   borderRadius: dialogue.isNarrator ? 12 : '50%',
-                  overflow: 'hidden',
-                  flexShrink: 0,
-                  display: 'grid',
-                  placeItems: 'center',
                   background: `radial-gradient(circle at 35% 30%, ${accent}48, #121524)`,
                   border: `2px solid ${accent}`,
-                  boxShadow: `0 0 18px ${accent}44`,
-                  fontSize: 'clamp(22px, 6vw, 30px)',
+                  boxShadow: `0 0 16px ${accent}44`,
                 }}
               >
                 {!dialogue.isNarrator && dialogue.speakerAvatar && !avatarFailed ? (
@@ -233,38 +209,21 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                 )}
               </div>
 
-              <div style={{ flex: 1, minWidth: 0, display: 'grid', gap: 5 }}>
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 7, flexWrap: 'wrap', minWidth: 0 }}>
-                    <span
-                      style={{
-                        fontSize: 'clamp(0.88rem, 2.5vw, 0.96rem)',
-                        fontWeight: 800,
-                        color: accent,
-                        letterSpacing: '0.01em',
-                      }}
-                    >
+              <div className="dialogue-content-col">
+                <div className="dialogue-header-row">
+                  <div className="dialogue-speaker-meta">
+                    <span className="dialogue-speaker-name" style={{ color: accent }}>
                       {dialogue.speakerName}
                     </span>
                     {dialogue.speakerTitle && (
-                      <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                        · {dialogue.speakerTitle}
-                      </span>
+                      <span className="dialogue-speaker-title">· {dialogue.speakerTitle}</span>
                     )}
                     {dialogue.isNarrator && (
                       <span
                         className="badge-pill"
                         style={{
                           padding: '1px 7px',
-                          fontSize: '0.64rem',
+                          fontSize: '0.62rem',
                           color: '#FDE68A',
                           borderColor: 'rgba(242, 198, 121, 0.45)',
                           background: 'rgba(242, 198, 121, 0.14)',
@@ -275,12 +234,12 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                     )}
                   </div>
 
-                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
                     <span
                       className="badge-pill font-display"
                       style={{
-                        padding: '1px 8px',
-                        fontSize: '0.68rem',
+                        padding: '1px 7px',
+                        fontSize: '0.66rem',
                         fontWeight: 800,
                         color: '#E2E8F0',
                         borderColor: `${accent}55`,
@@ -296,7 +255,14 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                         className="btn-ghost"
                         onClick={() => socketActions.closeDialogue(roomCode)}
                         title="ปิดกล่องบทสนทนาทั้งห้อง (Esc)"
-                        style={{ minWidth: 32, minHeight: 32, padding: 5, color: '#FDA4AF', display: 'grid', placeItems: 'center' }}
+                        style={{
+                          minWidth: 30,
+                          minHeight: 30,
+                          padding: 4,
+                          color: '#FDA4AF',
+                          display: 'grid',
+                          placeItems: 'center',
+                        }}
                       >
                         <X size={15} />
                       </button>
@@ -304,23 +270,13 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                   </div>
                 </div>
 
-                {/* กล่องข้อความพิมพ์ทีละตัวอักษรพร้อมเพดานความสูงกันล้นจอมือถือ */}
+                {/* กล่องข้อความพิมพ์ทีละตัวอักษร (ยืดหดและเลื่อนอ่านภายในกล่องได้ไม่ตกขอบ) */}
                 <div
                   onClick={isGM ? handleGmAdvance : undefined}
+                  className="dialogue-text-box"
                   style={{
-                    minHeight: 52,
-                    maxHeight: '28dvh',
-                    overflowY: 'auto',
-                    WebkitOverflowScrolling: 'touch',
-                    paddingRight: 4,
-                    fontSize: 'clamp(0.9rem, 2.3vw, 1.02rem)',
-                    lineHeight: 1.65,
-                    color: '#FFFBEB',
                     fontStyle: dialogue.isNarrator ? 'italic' : 'normal',
-                    whiteSpace: 'pre-wrap',
-                    wordBreak: 'break-word',
                     cursor: isGM ? 'pointer' : 'default',
-                    userSelect: 'none',
                   }}
                 >
                   <span>{displayedText}</span>
@@ -340,7 +296,7 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                         display: 'inline-block',
                         marginLeft: 6,
                         color: accent,
-                        fontSize: '0.88rem',
+                        fontSize: '0.86rem',
                       }}
                     >
                       {hasNext ? '▾' : '✦'}
@@ -351,53 +307,29 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
             </div>
 
             {/* แถบควบคุมด้านล่าง */}
-            <div
-              style={{
-                borderTop: '1px solid rgba(255, 255, 255, 0.08)',
-                paddingTop: 8,
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: 8,
-                flexWrap: 'wrap',
-              }}
-            >
+            <div className="dialogue-footer-row">
               {isGM ? (
                 <>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                     <button
                       type="button"
-                      className="btn-ghost"
+                      className="btn-ghost dialogue-ctrl-btn"
                       disabled={!hasPrev}
                       onClick={() => socketActions.prevDialogue(roomCode)}
-                      style={{
-                        minHeight: 34,
-                        padding: '5px 10px',
-                        fontSize: '0.73rem',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 3,
-                        opacity: hasPrev ? 1 : 0.35,
-                      }}
+                      style={{ opacity: hasPrev ? 1 : 0.35 }}
                     >
                       <ChevronLeft size={14} /> ย้อนกลับ
                     </button>
 
                     <button
                       type="button"
-                      className="btn-ghost"
+                      className="btn-ghost dialogue-ctrl-btn"
                       onClick={handleToggleLiveInput}
                       style={{
-                        minHeight: 34,
-                        padding: '5px 10px',
-                        fontSize: '0.73rem',
                         color: showLiveInput ? '#6EE7B7' : '#BAE6FD',
                         borderColor: showLiveInput
                           ? 'rgba(110, 231, 183, 0.55)'
                           : 'rgba(56, 189, 248, 0.35)',
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
                       }}
                     >
                       <Plus size={13} /> พิมพ์ต่อสด
@@ -406,17 +338,8 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
 
                   <button
                     type="button"
-                    className="btn-gold"
+                    className="btn-gold dialogue-advance-btn"
                     onClick={handleGmAdvance}
-                    style={{
-                      minHeight: 36,
-                      padding: '6px 14px',
-                      fontSize: '0.78rem',
-                      fontWeight: 800,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 5,
-                    }}
                   >
                     {!isComplete ? (
                       <>
@@ -433,26 +356,17 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                   </button>
                 </>
               ) : (
-                <div
-                  style={{
-                    width: '100%',
-                    display: 'flex',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: 8,
-                    flexWrap: 'wrap',
-                    fontSize: '0.71rem',
-                    color: 'var(--text-muted)',
-                  }}
-                >
+                <div className="dialogue-viewer-status">
                   <span>
                     {isComplete
                       ? hasNext
-                        ? '⏳ รอ Game Master กดดำเนินบทสนทนาต่อไป...'
-                        : '✦ จบช่วงบทสนทนาแล้ว (รอ GM ปิดกล่อง)'
+                        ? '⏳ รอ GM กดประโยคถัดไป...'
+                        : '✦ จบบทสนทนาแล้ว (รอ GM ปิด)'
                       : '✍️ กำลังถ่ายทอดคำพูด...'}
                   </span>
-                  <span style={{ color: accent, opacity: 0.85 }}>โหมดรับชมเนื้อเรื่อง</span>
+                  <span className="hide-mobile" style={{ color: accent, opacity: 0.85 }}>
+                    โหมดรับชมเนื้อเรื่อง
+                  </span>
                 </div>
               )}
             </div>
@@ -463,7 +377,8 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                 style={{
                   display: 'flex',
                   gap: 6,
-                  paddingTop: 4,
+                  paddingTop: 2,
+                  flexShrink: 0,
                 }}
               >
                 <input
@@ -471,22 +386,23 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                   className="input-cozy"
                   value={liveDraft}
                   onChange={(e) => setLiveDraft(e.target.value)}
-                  placeholder="พิมพ์คำพูดโต้ตอบสดต่อท้าย... (ใช้ / คั่นประโยคถัดไปได้)"
+                  placeholder="พิมพ์คำพูดโต้ตอบสด... (ใช้ / คั่นประโยคได้)"
                   maxLength={TOKEN_FORGE_LIMITS.MAX_DIALOGUE_SCRIPT_LENGTH}
-                  style={{ flex: 1, padding: '8px 10px', fontSize: '0.84rem' }}
+                  style={{ flex: 1, minWidth: 0, padding: '7px 10px', fontSize: '0.84rem' }}
                 />
                 <button
                   type="submit"
                   className="btn-gold"
                   disabled={!liveDraft.trim()}
                   style={{
-                    minHeight: 38,
-                    padding: '7px 12px',
-                    fontSize: '0.76rem',
+                    minHeight: 36,
+                    padding: '6px 11px',
+                    fontSize: '0.75rem',
                     fontWeight: 700,
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
+                    flexShrink: 0,
                     opacity: liveDraft.trim() ? 1 : 0.45,
                   }}
                 >
@@ -494,10 +410,10 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                 </button>
               </form>
             )}
-          </div>
-        </motion.div>
-      )}
-    </AnimatePresence>,
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>,
     document.body
   );
 }
@@ -532,7 +448,6 @@ export function GmDialogueComposerModal({
       setScript('');
     }
 
-    // โฟกัสช่องพิมพ์อัตโนมัติเฉพาะบนเดสก์ท็อป เพื่อไม่ให้คีย์บอร์ดมือถือเด้งบังหน้าต่าง (SUP#10)
     if (typeof window !== 'undefined' && window.matchMedia?.('(pointer: fine)').matches) {
       const t = setTimeout(() => scriptRef.current?.focus(), 60);
       return () => clearTimeout(t);
@@ -611,7 +526,6 @@ export function GmDialogueComposerModal({
               gap: 12,
             }}
           >
-            {/* หัวหน้าต่าง */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
                 <div
@@ -647,7 +561,6 @@ export function GmDialogueComposerModal({
               </button>
             </div>
 
-            {/* สลับโหมด ตัวละครพูด vs ผู้บรรยาย */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
               <button
                 type="button"
@@ -678,7 +591,6 @@ export function GmDialogueComposerModal({
               </button>
             </div>
 
-            {/* ชื่อผู้พูด + ตำแหน่ง */}
             <div
               style={{
                 display: 'grid',
@@ -717,7 +629,6 @@ export function GmDialogueComposerModal({
               )}
             </div>
 
-            {/* ช่องพิมพ์ชุดประโยค */}
             <div style={{ display: 'grid', gap: 5 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
                 <label style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--gold)' }}>
@@ -739,7 +650,6 @@ export function GmDialogueComposerModal({
               />
             </div>
 
-            {/* พรีวิวลำดับประโยค */}
             {previewLines.length > 0 && (
               <div
                 style={{
