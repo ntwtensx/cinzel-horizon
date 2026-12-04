@@ -1,90 +1,476 @@
 import {
+  getPinkNoiseBuffer,
+  jitterPitch,
   playAirWhoosh,
   playBladeSlice,
   playBowedString,
   playCelestialGong,
-  playClockTick,
+  playCosmicWhooshSweep,
   playCrystalChime,
   playElectricCrack,
   playFilteredNoise,
   playFMVoice,
+  playGlassHarmonica,
   playGravityWarp,
   playLaserZip,
   playLeafFlutter,
+  playLushFloraPad,
   playPluckString,
   playPunchBoom,
   playSoftHarp,
   playSparkleScatter,
+  playStarGlissando,
   playSteelDraw,
   playTeslaBuzz,
   playTwigSnap,
   playVacuumSuck,
   playVibratoPad,
   playWaterDroplet,
+  playWoodFlute,
   playWoodMarimba,
+  routeWithReverb,
 } from './sfxCore.js';
 
+// ==================== เครื่องยนต์สร้างเสียง "วงแหวนเวทมนตร์" (Rising Mana Swell + Accelerando Runes) ====================
+
+// 1. คลื่นมานาเปิดวงแหวนเวทมนตร์: เสียงประสานสเตอริโอ + เปิดฟิลเตอร์ไล่ขึ้นสร้างความตื่นเต้นจนถึงจุดปล่อยสกิล
+function playMagicCircleSwell(
+  engine,
+  {
+    freqs = [220, 329.63, 440],
+    pitchRise = 1.06,
+    start = 0,
+    duration = 0.68,
+    filterStart = 320,
+    filterEnd = 3600,
+    q = 2.6,
+    type = 'triangle',
+    gain = 0.11,
+    airGain = 0.13,
+    wet = 0.82,
+  } = {}
+) {
+  const { ctx } = engine;
+  const now = ctx.currentTime + Math.max(0, start);
+  const count = Math.max(1, freqs.length);
+
+  freqs.forEach((f, idx) => {
+    const f0 = Math.max(40, jitterPitch(f, 0.006));
+    const pan = count > 1 ? ((idx / (count - 1)) * 2 - 1) * 0.55 : 0;
+
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const filter = ctx.createBiquadFilter();
+    const amp = ctx.createGain();
+
+    osc1.type = type;
+    osc2.type = 'sine';
+    osc1.frequency.setValueAtTime(f0, now);
+    osc1.frequency.exponentialRampToValueAtTime(Math.max(40, f0 * pitchRise), now + duration);
+    osc2.frequency.setValueAtTime(f0 * 2.003, now);
+    osc2.frequency.exponentialRampToValueAtTime(Math.max(80, f0 * 2.003 * pitchRise), now + duration);
+
+    const o2Gain = ctx.createGain();
+    o2Gain.gain.setValueAtTime(0.28, now);
+    o2Gain.gain.exponentialRampToValueAtTime(0.55, now + duration * 0.86);
+
+    filter.type = 'lowpass';
+    filter.Q.value = q;
+    filter.frequency.setValueAtTime(Math.max(120, filterStart), now);
+    filter.frequency.exponentialRampToValueAtTime(Math.max(240, filterEnd), now + duration * 0.88);
+
+    const voiceGain = (gain / Math.sqrt(count)) * 0.92;
+    amp.gain.setValueAtTime(0.0001, now);
+    amp.gain.exponentialRampToValueAtTime(Math.max(0.0008, voiceGain * 0.45), now + duration * 0.22);
+    amp.gain.exponentialRampToValueAtTime(Math.max(0.0008, voiceGain), now + duration * 0.86);
+    amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc1.connect(filter);
+    osc2.connect(o2Gain);
+    o2Gain.connect(filter);
+    filter.connect(amp);
+    routeWithReverb(engine, amp, wet, pan);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + duration + 0.05);
+    osc2.stop(now + duration + 0.05);
+  });
+
+  // กระแสมานาหมุนวนดูดเข้าวงแหวน (Sweeping Bandpass Pink Noise)
+  if (airGain > 0) {
+    const src = ctx.createBufferSource();
+    src.buffer = getPinkNoiseBuffer(ctx);
+    const bp = ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.Q.value = 2.4;
+    bp.frequency.setValueAtTime(Math.max(140, filterStart * 1.1), now);
+    bp.frequency.exponentialRampToValueAtTime(Math.min(5400, filterEnd * 1.15), now + duration * 0.88);
+
+    const nAmp = ctx.createGain();
+    nAmp.gain.setValueAtTime(0.0001, now);
+    nAmp.gain.exponentialRampToValueAtTime(Math.max(0.001, airGain), now + duration * 0.82);
+    nAmp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    src.connect(bp);
+    bp.connect(nAmp);
+    routeWithReverb(engine, nAmp, wet * 0.85, 0);
+    src.start(now, Math.random() * 0.7);
+    src.stop(now + duration + 0.05);
+  }
+}
+
+// 2. เสียงรูนเวทไล่จุดรอบวงแหวนแบบเร่งจังหวะ (Accelerando Orbit) — ยิ่งใกล้ปล่อยสกิลยิ่งถี่และสูงขึ้น
+function playAccelerandoRunes(
+  engine,
+  {
+    notes = [659.25, 783.99, 987.77, 1174.66, 1318.51, 1567.98, 1975.53],
+    times = [0.02, 0.13, 0.23, 0.32, 0.4, 0.47, 0.53],
+    mode = 'astral', // 'astral' | 'storm' | 'floral' | 'harmonic' | 'eclipse'
+    gain = 0.068,
+    wet = 0.85,
+  } = {}
+) {
+  times.forEach((t, i) => {
+    const f = notes[i % notes.length];
+    const pan = Math.sin(i * 1.35) * 0.65;
+    const stepGain = gain * (0.72 + (i / Math.max(1, times.length - 1)) * 0.45);
+
+    if (mode === 'storm') {
+      // รูนสายฟ้าคมใสกึ่งไฟฟ้า + เปรี๊ยะประจุสั้นๆ
+      playFMVoice(engine, {
+        freq: f,
+        endFreq: f * 1.14,
+        ratio: 2.75,
+        modIndex: 220 + i * 35,
+        modDecay: 0.09,
+        type: 'triangle',
+        start: t,
+        duration: 0.18,
+        attack: 0.004,
+        gain: stepGain,
+        wet: 0.66,
+        pan,
+      });
+      if (i % 2 === 1) {
+        playFilteredNoise(engine, {
+          filterType: 'highpass',
+          freq: 3400 + i * 260,
+          q: 1.8,
+          start: t,
+          duration: 0.032,
+          attack: 0.002,
+          gain: 0.075,
+          wet: 0.42,
+          pan,
+          soft: false,
+        });
+      }
+    } else if (mode === 'floral') {
+      // รูนบุปผา: พิณนุ่มผสานหยดน้ำมนตราและไม้ไผ่บางๆ
+      playSoftHarp(engine, {
+        freq: f,
+        start: t,
+        duration: 0.46,
+        gain: stepGain * 1.15,
+        wet: 0.72,
+        pan,
+      });
+      if (i % 2 === 0) {
+        playWaterDroplet(engine, {
+          startFreq: f * 0.85,
+          start: t + 0.01,
+          duration: 0.085,
+          gain: stepGain * 0.85,
+          wet: 0.48,
+          pan: -pan * 0.5,
+        });
+      }
+    } else if (mode === 'harmonic') {
+      // รูนดนตรี: ฮาร์ปซิคอร์ดทองไล่สเกลขึ้นอย่างสง่างาม
+      playPluckString(engine, {
+        freq: f,
+        start: t,
+        duration: 0.42,
+        gain: stepGain * 1.15,
+        brightness: 3400 + i * 200,
+        wet: 0.78,
+        pan,
+      });
+    } else if (mode === 'eclipse') {
+      // รูนเงาจันทร์เสี้ยว: คมเงินบางเย็นวาบสั้นๆ
+      playSteelDraw(engine, {
+        start: t,
+        duration: 0.12,
+        baseFreq: f,
+        gain: stepGain * 1.15,
+        wet: 0.34,
+        pan,
+      });
+    } else {
+      // รูนดาราจักร: คริสตัลดาวระยิบไล่พิตช์ขึ้นเร็ว
+      playCrystalChime(engine, {
+        freq: f,
+        start: t,
+        duration: 0.42,
+        gain: stepGain,
+        shimmer: i >= times.length - 3,
+        wet,
+        pan,
+      });
+    }
+  });
+}
+
+// 3. เสียง "ล็อกวงเวท" (Arcane Lock Peak) ช่วงท้ายก่อนปลดปล่อยสกิล
+function playArcaneLockFlash(engine, { start = 0.58, freqs = [1318.51, 1975.53], gain = 0.085, wet = 0.88 } = {}) {
+  freqs.forEach((f, i) => {
+    playCrystalChime(engine, {
+      freq: f,
+      start: start + i * 0.014,
+      duration: 0.38,
+      gain: gain * (i === 0 ? 1 : 0.78),
+      shimmer: true,
+      wet,
+      pan: i === 0 ? -0.25 : 0.25,
+    });
+  });
+}
+
 export const SFX_SYSTEM_HANDLERS = {
-  // ==================== เสียงชาร์จประจำสายฮีโร่ทั้ง 5 คน (แทน cast_charge กลาง) ====================
-  charge_nadia(engine) {
-    // ป่าและพฤกษา: ใบไม้พัดวน + เคาะไม้ไผ่ 2 จังหวะ + หยดน้ำค้าง (ก้องน้อย อบอุ่น)
-    playLeafFlutter(engine, { start: 0, span: 0.36, count: 5, gain: 0.085, wet: 0.3 });
-    playWoodMarimba(engine, { freq: 349.23, start: 0.04, duration: 0.24, gain: 0.12, wet: 0.28, pan: -0.25 });
-    playWoodMarimba(engine, { freq: 440.0, start: 0.18, duration: 0.28, gain: 0.13, wet: 0.32, pan: 0.25 });
-    playWaterDroplet(engine, { startFreq: 520, start: 0.3, duration: 0.1, gain: 0.11, wet: 0.36 });
-  },
+  // ==================== เสียงสร้างวงแหวนเวทมนตร์ประจำสายทั้ง 5 คน (ตื่นเต้น & ได้อารมณ์เวทมนตร์) ====================
 
+  // 1. เอลิเซีย (จอมเวทดารา): คลื่นเวทดาราจักร E Lydian + รูนดาวเร่งจังหวะ + "วิ้ด-วึ้ง~" -> ปริซึมล็อกใสกังวาน
   charge_elysia(engine) {
-    // ดาราจักรไซไฟ: แรงโน้มถ่วงบิดต่ำ + เฟืองดาราคลิก 2 จังหวะ (ก้องลึกเวิ้งว้าง)
-    playGravityWarp(engine, { start: 0, startFreq: 135, endFreq: 68, duration: 0.44, wobbleHz: 8, gain: 0.11, wet: 0.84 });
-    playClockTick(engine, { start: 0.08, high: true, gain: 0.14, wet: 0.32, pan: -0.3 });
-    playClockTick(engine, { start: 0.24, high: false, gain: 0.15, wet: 0.32, pan: 0.3 });
+    playMagicCircleSwell(engine, {
+      freqs: [329.63, 466.16, 493.88], // E4, A#4, B4 (Lydian Mystical Tension)
+      pitchRise: 1.08,
+      start: 0,
+      duration: 0.68,
+      filterStart: 380,
+      filterEnd: 4200,
+      q: 2.8,
+      type: 'triangle',
+      gain: 0.105,
+      airGain: 0.12,
+      wet: 0.9,
+    });
+    playAccelerandoRunes(engine, {
+      notes: [659.25, 739.99, 830.61, 932.33, 987.77, 1244.51, 1479.98],
+      times: [0.02, 0.13, 0.23, 0.32, 0.4, 0.47, 0.53],
+      mode: 'astral',
+      gain: 0.068,
+      wet: 0.9,
+    });
+    playStarGlissando(engine, {
+      start: 0.24,
+      duration: 0.38,
+      startFreq: 739.99,
+      peakFreq: 2489.02,
+      endFreq: 1975.53,
+      vibratoHz: 18,
+      gain: 0.085,
+      wet: 0.9,
+      panStart: -0.55,
+      panEnd: 0.55,
+    });
+    playArcaneLockFlash(engine, {
+      start: 0.58,
+      freqs: [1318.51, 1864.66, 2637.02],
+      gain: 0.078,
+      wet: 0.92,
+    });
   },
 
+  // 2. เอลรันโด (จอมเวทสายฟ้า): คลื่นเวทพายุอัสนีพุ่งสูง + รูนสายฟ้าหมุนเร่งจังหวะ + ล็อกประจุเปรี๊ยะ-วิ้ง
   charge_elrando(engine) {
-    // สายฟ้าดิบ: ขดลวดเทสลาเร่งความถี่ + ประจุช็อตเปรี๊ยะ (ไร้โน้ตดนตรี 100%)
-    playTeslaBuzz(engine, { start: 0, duration: 0.4, startFreq: 98, endFreq: 172, chopHz: 46, gain: 0.11, wet: 0.32 });
-    playSparkleScatter(engine, { start: 0.06, span: 0.32, count: 5, gain: 0.095, style: 'crackle' });
+    playMagicCircleSwell(engine, {
+      freqs: [220.0, 329.63, 440.0], // Power 5th Arcane Storm
+      pitchRise: 1.18,
+      start: 0,
+      duration: 0.68,
+      filterStart: 420,
+      filterEnd: 4600,
+      q: 3.1,
+      type: 'sawtooth',
+      gain: 0.095,
+      airGain: 0.14,
+      wet: 0.72,
+    });
+    playTeslaBuzz(engine, {
+      start: 0.08,
+      duration: 0.56,
+      startFreq: 105,
+      endFreq: 210,
+      chopHz: 48,
+      gain: 0.075,
+      wet: 0.42,
+    });
+    playAccelerandoRunes(engine, {
+      notes: [587.33, 659.25, 783.99, 880.0, 1046.5, 1318.51, 1567.98],
+      times: [0.02, 0.13, 0.23, 0.32, 0.4, 0.47, 0.53],
+      mode: 'storm',
+      gain: 0.072,
+    });
+    // ล็อกประจุสายฟ้าปลายวงเวทก่อนยิง (0.58s)
+    playElectricCrack(engine, { start: 0.58, duration: 0.16, gain: 0.16, pitch: 1.35, withThunder: false, wet: 0.58 });
+    playFMVoice(engine, {
+      freq: 1318.51,
+      endFreq: 2093.0,
+      ratio: 2.5,
+      modIndex: 280,
+      start: 0.57,
+      duration: 0.14,
+      attack: 0.005,
+      gain: 0.085,
+      wet: 0.74,
+    });
   },
 
+  // 3. นาเดีย (จอมเวทพฤกษาบุปผา): คลื่นเวทมนตราป่าไม้ F Major + รูนพิณและหยดน้ำเร่งจังหวะผลิบาน + ล็อกดอกไม้ใสอุ่น
+  charge_nadia(engine) {
+    playMagicCircleSwell(engine, {
+      freqs: [261.63, 349.23, 440.0], // C4, F4, A4 (Warm Enchanted Forest)
+      pitchRise: 1.04,
+      start: 0,
+      duration: 0.68,
+      filterStart: 300,
+      filterEnd: 2600,
+      q: 1.8,
+      type: 'triangle',
+      gain: 0.105,
+      airGain: 0.11,
+      wet: 0.74,
+    });
+    playLeafFlutter(engine, { start: 0.02, span: 0.54, count: 7, gain: 0.08, wet: 0.46 });
+    playAccelerandoRunes(engine, {
+      notes: [349.23, 392.0, 440.0, 523.25, 587.33, 698.46, 880.0],
+      times: [0.02, 0.13, 0.23, 0.32, 0.4, 0.47, 0.53],
+      mode: 'floral',
+      gain: 0.078,
+    });
+    // ปลุกพลังบุปผาช่วงล็อกวงแหวน (0.56s)
+    playWoodFlute(engine, {
+      freq: 698.46,
+      endFreq: 1046.5,
+      start: 0.44,
+      duration: 0.26,
+      attack: 0.05,
+      gain: 0.08,
+      breathGain: 0.03,
+      wet: 0.74,
+    });
+    playSoftHarp(engine, { freq: 1046.5, start: 0.58, duration: 0.42, gain: 0.1, wet: 0.78 });
+    playWaterDroplet(engine, { startFreq: 680, start: 0.58, duration: 0.1, gain: 0.11, wet: 0.52 });
+  },
+
+  // 4. เดเมียน (วาทยกรเวทมนตร์): วงเครื่องสายโหมโรง + กลิสซานโดพิณทองเร่งจังหวะ + ล็อกระฆังคีตเวท
   charge_demian(engine) {
-    // ออร์เคสตร้าคลาสสิก: ไวโอลินสีไล่ขึ้นคีย์ D + ดีดสายฮาร์ปซิคอร์ด
-    playBowedString(engine, { freq: 293.66, endFreq: 440.0, start: 0, duration: 0.44, attack: 0.1, gain: 0.085, brightness: 2600, wet: 0.78 });
-    playPluckString(engine, { freq: 587.33, start: 0.22, duration: 0.36, gain: 0.08, brightness: 3400, wet: 0.72 });
+    playMagicCircleSwell(engine, {
+      freqs: [293.66, 369.99, 440.0], // D4, F#4, A4
+      pitchRise: 1.05,
+      start: 0,
+      duration: 0.68,
+      filterStart: 360,
+      filterEnd: 3200,
+      q: 2.0,
+      type: 'sawtooth',
+      gain: 0.085,
+      airGain: 0.08,
+      wet: 0.82,
+    });
+    playBowedString(engine, {
+      freq: 293.66,
+      endFreq: 587.33,
+      start: 0.04,
+      duration: 0.62,
+      attack: 0.12,
+      gain: 0.085,
+      brightness: 3000,
+      wet: 0.82,
+    });
+    playAccelerandoRunes(engine, {
+      notes: [293.66, 369.99, 440.0, 587.33, 739.99, 880.0, 1174.66],
+      times: [0.04, 0.14, 0.24, 0.33, 0.41, 0.48, 0.54],
+      mode: 'harmonic',
+      gain: 0.072,
+    });
+    playArcaneLockFlash(engine, { start: 0.58, freqs: [1174.66, 1760.0], gain: 0.075, wet: 0.84 });
   },
 
+  // 5. เมเปิ้ล (นักฆ่าเงาจันทร์เสี้ยว — จังหวะไว 0.48s ตรงกับ FAST_CHARGE_STYLES 520ms)
   charge_maple(engine) {
-    // คมมีดม่านรัตติกาล: ดูดเงาแห้งสั้น + เสียงชักมีดเหล็กเย็น "ฉิ้ง!" (สั้น คม ก้องน้อย)
-    playVacuumSuck(engine, { start: 0, duration: 0.18, startFreq: 1300, endFreq: 115, gain: 0.16, wet: 0.22 });
-    playSteelDraw(engine, { start: 0.16, duration: 0.22, baseFreq: 2450, gain: 0.12, wet: 0.24 });
+    playMagicCircleSwell(engine, {
+      freqs: [185.0, 277.18], // F#3, C#4 (Sleek Dark Eclipse)
+      pitchRise: 1.15,
+      start: 0,
+      duration: 0.46,
+      filterStart: 280,
+      filterEnd: 2900,
+      q: 3.0,
+      type: 'triangle',
+      gain: 0.095,
+      airGain: 0.12,
+      wet: 0.42,
+    });
+    playAccelerandoRunes(engine, {
+      notes: [1950, 2320, 2750],
+      times: [0.06, 0.19, 0.3],
+      mode: 'eclipse',
+      gain: 0.085,
+    });
+    playVacuumSuck(engine, { start: 0.24, duration: 0.14, startFreq: 1800, endFreq: 120, gain: 0.16, wet: 0.22 });
+    playSteelDraw(engine, { start: 0.36, duration: 0.18, baseFreq: 2680, gain: 0.13, wet: 0.28 });
   },
 
   // ==================== เสียงเปิดตัวคัตอิน Burst ประจำสายฮีโร่ทั้ง 5 คน ====================
   burst_cutin_nadia(engine) {
-    // มหาพฤกษา: รากไม้สั่นพื้น + กิ่งไม้แตก + ขลุ่ยไม้และไม้ไผ่รับจังหวะ
-    playPunchBoom(engine, { start: 0, startFreq: 96, endFreq: 34, duration: 0.56, gain: 0.32, bodyGain: 0.2, wet: 0.44 });
-    playTwigSnap(engine, { start: 0.06, freq: 1650, gain: 0.22, pan: -0.4 });
-    playLeafFlutter(engine, { start: 0.08, span: 0.52, count: 8, gain: 0.1, wet: 0.4 });
-    [349.23, 440.0, 587.33].forEach((f, i) => {
-      playWoodMarimba(engine, { freq: f, start: 0.12 + i * 0.075, duration: 0.42, gain: 0.14, wet: 0.4, pan: (i - 1) * 0.3 });
+    playPunchBoom(engine, { start: 0, startFreq: 96, endFreq: 34, duration: 0.56, gain: 0.32, bodyGain: 0.2, wet: 0.48 });
+    playLushFloraPad(engine, { freqs: [261.63, 349.23, 440.0, 523.25], start: 0.02, duration: 0.88, attack: 0.12, gain: 0.1, wet: 0.72 });
+    playTwigSnap(engine, { start: 0.05, freq: 1650, gain: 0.2, pan: -0.4 });
+    playLeafFlutter(engine, { start: 0.06, span: 0.56, count: 8, gain: 0.1, wet: 0.48 });
+    [349.23, 440.0, 523.25, 698.46, 880.0].forEach((f, i) => {
+      playSoftHarp(engine, { freq: f, start: 0.08 + i * 0.06, duration: 0.58, gain: 0.09, wet: 0.76, pan: (i - 2) * 0.25 });
     });
+    playWoodMarimba(engine, { freq: 523.25, start: 0.18, duration: 0.36, gain: 0.13, wet: 0.4 });
   },
 
   burst_cutin_elysia(engine) {
-    // ดาราจักร: ฉีกแรงโน้มถ่วง + ฆ้องเหล็กอวกาศก้องลึก + เลเซอร์กวาดฟ้า
-    playGravityWarp(engine, { start: 0, startFreq: 170, endFreq: 48, duration: 0.62, wobbleHz: 10, gain: 0.18, wet: 0.88 });
-    playCelestialGong(engine, { freq: 220.0, start: 0.06, duration: 1.35, gain: 0.14, wet: 0.94 });
-    playLaserZip(engine, { start: 0.16, startFreq: 3600, endFreq: 420, duration: 0.28, gain: 0.12, wet: 0.78 });
+    playGravityWarp(engine, { start: 0, startFreq: 170, endFreq: 54, duration: 0.58, wobbleHz: 9, gain: 0.16, wet: 0.88 });
+    playCelestialGong(engine, { freq: 220.0, start: 0.04, duration: 1.35, gain: 0.14, wet: 0.94 });
+    playStarGlissando(engine, {
+      start: 0.08,
+      duration: 0.52,
+      startFreq: 659.25,
+      peakFreq: 2637.02,
+      endFreq: 1975.53,
+      vibratoHz: 20,
+      gain: 0.1,
+      wet: 0.92,
+      panStart: -0.6,
+      panEnd: 0.6,
+    });
+    playLaserZip(engine, { start: 0.22, startFreq: 3800, endFreq: 460, duration: 0.24, gain: 0.11, wet: 0.78 });
   },
 
   burst_cutin_elrando(engine) {
-    // พายุอัสนี: ฟ้าผ่าเปิดฉาก + กระแสเทสลาแรงสูงคำราม
     playElectricCrack(engine, { start: 0.02, duration: 0.45, gain: 0.32, pitch: 1.05, withThunder: true });
-    playTeslaBuzz(engine, { start: 0.14, duration: 0.52, startFreq: 112, endFreq: 185, chopHz: 54, gain: 0.12, wet: 0.44 });
+    playMagicCircleSwell(engine, {
+      freqs: [220.0, 329.63, 440.0],
+      pitchRise: 1.25,
+      start: 0.08,
+      duration: 0.65,
+      filterStart: 480,
+      filterEnd: 4800,
+      type: 'sawtooth',
+      gain: 0.1,
+      airGain: 0.12,
+      wet: 0.74,
+    });
+    playTeslaBuzz(engine, { start: 0.14, duration: 0.52, startFreq: 112, endFreq: 185, chopHz: 54, gain: 0.11, wet: 0.44 });
   },
 
   burst_cutin_demian(engine) {
-    // วาทยกรรัตติกาล: ทิมปานีฟาดเปิดม่าน + เครื่องสายออร์เคสตร้า D Major โหมขึ้น
     playPunchBoom(engine, { start: 0, startFreq: 146.83, endFreq: 55.0, duration: 0.48, gain: 0.32, bodyGain: 0.12, wet: 0.62 });
     [146.83, 293.66, 440.0, 587.33].forEach((f, i) => {
       playBowedString(engine, {
@@ -101,7 +487,6 @@ export const SFX_SYSTEM_HANDLERS = {
   },
 
   burst_cutin_maple(engine) {
-    // คราสเงา: สูญญากาศเงามืด + ชักมีดคู่ไขว้ + เฉือนอากาศแห้งคม
     playVacuumSuck(engine, { start: 0, duration: 0.24, startFreq: 1800, endFreq: 95, gain: 0.24, wet: 0.26 });
     playSteelDraw(engine, { start: 0.2, duration: 0.24, baseFreq: 2350, gain: 0.14, wet: 0.24, pan: -0.45 });
     playSteelDraw(engine, { start: 0.3, duration: 0.28, baseFreq: 2880, gain: 0.15, wet: 0.26, pan: 0.45 });
@@ -166,8 +551,24 @@ export const SFX_SYSTEM_HANDLERS = {
   },
 
   cast_charge(engine) {
-    playAirWhoosh(engine, { start: 0, duration: 0.42, startFreq: 380, peakFreq: 2100, endFreq: 2600, q: 2.2, gain: 0.1, soft: true, wet: 0.72 });
-    playFMVoice(engine, { freq: 280, endFreq: 760, ratio: 2.0, modIndex: 110, start: 0, duration: 0.42, attack: 0.08, gain: 0.085, wet: 0.74 });
+    playMagicCircleSwell(engine, {
+      freqs: [261.63, 392.0, 523.25],
+      pitchRise: 1.08,
+      start: 0,
+      duration: 0.66,
+      filterStart: 360,
+      filterEnd: 3600,
+      gain: 0.1,
+      airGain: 0.12,
+      wet: 0.82,
+    });
+    playAccelerandoRunes(engine, {
+      notes: [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98],
+      times: [0.03, 0.15, 0.26, 0.36, 0.45, 0.53],
+      mode: 'astral',
+      gain: 0.06,
+    });
+    playArcaneLockFlash(engine, { start: 0.58, freqs: [1046.5, 1567.98], gain: 0.075 });
   },
 
   fumble_fizzle(engine) {
