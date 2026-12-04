@@ -103,6 +103,7 @@ export default function CharacterDock({ character }) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [thoughtOpen, setThoughtOpen] = useState(false);
   const [tab, setTab] = useState('skills');
+  const [skillRollMode, setSkillRollMode] = useState('normal');
 
   const room = useRoomStore((s) => s.room);
   const rawTokens = useMapStore((s) => s.tokens);
@@ -124,10 +125,16 @@ export default function CharacterDock({ character }) {
   );
   const alreadyOnBoard = Boolean(liveToken);
 
-  const curHp = liveToken ? liveToken.hp : state.currentHp ?? computed.maxHp;
-  const maxHp = Math.max(1, Number(computed.maxHp || 1));
+  // ยึดค่าสดจากโทเคนบนแมพหาก GM มีการปรับแต่งผ่าน Token Forge (FE#40)
+  const maxHp = Math.max(1, Number(liveToken?.maxHp ?? computed.maxHp ?? 1));
+  const curHp = liveToken ? liveToken.hp : state.currentHp ?? maxHp;
   const hpPct = Math.max(0, Math.min(100, Math.round((curHp / maxHp) * 100)));
   const hpColor = hpPct > 50 ? '#6EE7B7' : hpPct > 25 ? '#F2C679' : '#FB7185';
+  const liveAc = Number(liveToken?.ac ?? computed.ac ?? 12);
+  const liveSpeedFt = Number(liveToken?.speedFt ?? computed.speedFt ?? 6);
+  const isSingleHitShield = Boolean(
+    liveToken?.shieldBreakOnHit || liveToken?.shieldCharges === 1
+  );
 
   const maxEnergy = Math.max(1, Number(liveToken?.maxEnergy ?? computed.maxEnergy ?? blueprint.resource?.max ?? 6));
   const curEnergy = Math.max(0, Math.min(maxEnergy, Number(liveToken ? liveToken.energy : state.currentEnergy ?? maxEnergy)));
@@ -136,7 +143,7 @@ export default function CharacterDock({ character }) {
 
   const curLightRadius = Number(liveToken?.lightRadiusFt || 0);
   const curLightColor = liveToken?.lightColor || '#FB923C';
-  const curDarkvision = Number(liveToken?.darkvisionFt || 0);
+  const curDarkvision = Number(liveToken?.darkvisionFt ?? blueprint.race?.darkvisionFt ?? 0);
   const isLightOn = curLightRadius > 0;
 
   const curThought = String(liveToken?.thoughtText || '').trim();
@@ -176,7 +183,7 @@ export default function CharacterDock({ character }) {
         maxHp: computed.maxHp,
         ac: computed.ac,
         speedFt: computed.speedFt,
-        dexMod: totalInitMod,
+        dexMod: computed.modifiers?.DEX ?? 0,
         energy: state.currentEnergy ?? computed.maxEnergy,
         maxEnergy: computed.maxEnergy,
         burstGauge: state.burstGauge ?? 0,
@@ -215,13 +222,19 @@ export default function CharacterDock({ character }) {
       roomCode: room.code,
       formula: `1d20${signStr}`,
       label: `${skill.name} (${skill.th})`,
-      mode: 'normal',
+      mode: skillRollMode,
       actorName: blueprint.nameTh,
       actorColor: blueprint.color,
       statModifiers: computed.modifiers,
       statKey: skill.stat,
       skillId: skill.id,
     });
+  };
+
+  const handleCycleSkillRollMode = () => {
+    setSkillRollMode((prev) =>
+      prev === 'normal' ? 'avs' : prev === 'avs' ? 'dis' : 'normal'
+    );
   };
 
   return (
@@ -260,7 +273,8 @@ export default function CharacterDock({ character }) {
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', fontSize: '0.72rem' }}>
               <span style={{ color: hpColor, fontWeight: 700 }}>
                 HP {curHp}/{maxHp}
-                {(liveToken?.shield || 0) > 0 && ` · 🛡️${liveToken.shield}`}
+                {(liveToken?.shield || 0) > 0 &&
+                  ` · 🛡️${liveToken.shield}${isSingleHitShield ? '×1' : ''}`}
               </span>
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: energyColor }}>
                 <Zap size={11} />
@@ -342,7 +356,6 @@ export default function CharacterDock({ character }) {
         </div>
       </div>
 
-      {/* หน้าต่างพิมพ์กล่องความคิด / บริบทลอยบนหัวโทเคน */}
       <ThoughtBubblePopover
         isOpen={thoughtOpen}
         onClose={() => setThoughtOpen(false)}
@@ -388,11 +401,11 @@ export default function CharacterDock({ character }) {
                       {blueprint.classArchetype || blueprint.className} · เผ่า {blueprint.race?.nameTh || blueprint.race?.name}
                     </div>
                     <div style={{ fontSize: '0.72rem', color: 'var(--gold)', marginTop: 1 }}>
-                      AC {computed.ac} · เดิน {computed.speedFt} ft · Init {formatMod(totalInitMod)}
+                      AC {liveAc} · เดิน {liveSpeedFt} ft · Init {formatMod(totalInitMod)}
                     </div>
                   </div>
                 </div>
-                <button className="btn-ghost" onClick={() => setSheetOpen(false)} style={{ padding: 7 }}>
+                <button className="btn-ghost hud-icon-btn" onClick={() => setSheetOpen(false)} style={{ padding: 7 }}>
                   <X size={17} />
                 </button>
               </div>
@@ -413,7 +426,8 @@ export default function CharacterDock({ character }) {
                     <span style={{ color: hpColor, fontWeight: 700 }}>พลังชีวิต (HP)</span>
                     <span className="font-display" style={{ fontWeight: 700, color: '#FFFBEB' }}>
                       {curHp}/{maxHp}
-                      {(liveToken?.shield || 0) > 0 && ` (+🛡️${liveToken.shield})`}
+                      {(liveToken?.shield || 0) > 0 &&
+                        ` (+🛡️${liveToken.shield}${isSingleHitShield ? '×1' : ''})`}
                     </span>
                   </div>
                   <div style={{ width: '100%', height: 6, borderRadius: 999, background: 'rgba(255,255,255,0.1)', overflow: 'hidden' }}>
@@ -441,7 +455,6 @@ export default function CharacterDock({ character }) {
                   </div>
                 </div>
 
-                {/* แถบแหล่งแสงสว่าง & กล่องความคิดบนหัว */}
                 {alreadyOnBoard && (
                   <div
                     style={{
@@ -471,7 +484,7 @@ export default function CharacterDock({ character }) {
                         </span>
                       )}
                     </div>
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 4 }}>
+                    <div className="sheet-light-grid">
                       {LIGHT_PRESETS.map((preset) => {
                         const chosen = curLightRadius === preset.radiusFt;
                         return (
@@ -482,15 +495,15 @@ export default function CharacterDock({ character }) {
                             onClick={() => handleSelectLightPreset(preset)}
                             className="btn-ghost"
                             style={{
-                              padding: '5px 4px',
-                              fontSize: '0.68rem',
+                              minHeight: 34,
+                              padding: '5px 6px',
+                              fontSize: '0.7rem',
                               fontWeight: 700,
                               color: chosen ? '#FFFBEB' : 'var(--text-muted)',
                               borderColor: chosen ? preset.color : 'rgba(255,255,255,0.1)',
                               background: chosen ? `${preset.color}28` : 'rgba(255,255,255,0.03)',
-                              whiteSpace: 'nowrap',
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
+                              whiteSpace: 'normal',
+                              lineHeight: 1.25,
                             }}
                           >
                             {preset.icon} {preset.label}
@@ -499,7 +512,6 @@ export default function CharacterDock({ character }) {
                       })}
                     </div>
 
-                    {/* ปุ่มตั้ง/แก้ไขข้อความกล่องความคิดลอยบนหัวโทเคน */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 2 }}>
                       <span
                         style={{
@@ -524,8 +536,9 @@ export default function CharacterDock({ character }) {
                           setThoughtOpen(true);
                         }}
                         style={{
-                          padding: '4px 9px',
-                          fontSize: '0.7rem',
+                          minHeight: 32,
+                          padding: '4px 10px',
+                          fontSize: '0.71rem',
                           fontWeight: 700,
                           color: thoughtAccent,
                           borderColor: `${thoughtAccent}55`,
@@ -576,12 +589,12 @@ export default function CharacterDock({ character }) {
                 })}
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: 5, marginBottom: 12 }}>
+              <div className="sheet-tabs-grid" style={{ marginBottom: 12 }}>
                 <button
                   type="button"
                   className={tab === 'skills' ? 'btn-gold' : 'btn-ghost'}
                   onClick={() => setTab('skills')}
-                  style={{ padding: '8px 4px', fontSize: '0.73rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
+                  style={{ minHeight: 36, padding: '7px 6px', fontSize: '0.74rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
                 >
                   <Dices size={13} /> ทักษะ
                 </button>
@@ -589,7 +602,7 @@ export default function CharacterDock({ character }) {
                   type="button"
                   className={tab === 'passives' ? 'btn-gold' : 'btn-ghost'}
                   onClick={() => setTab('passives')}
-                  style={{ padding: '8px 4px', fontSize: '0.73rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
+                  style={{ minHeight: 36, padding: '7px 6px', fontSize: '0.74rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
                 >
                   <Sparkles size={13} /> บัฟ/เผ่า
                 </button>
@@ -597,7 +610,7 @@ export default function CharacterDock({ character }) {
                   type="button"
                   className={tab === 'abilities' ? 'btn-gold' : 'btn-ghost'}
                   onClick={() => setTab('abilities')}
-                  style={{ padding: '8px 4px', fontSize: '0.73rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
+                  style={{ minHeight: 36, padding: '7px 6px', fontSize: '0.74rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
                 >
                   <Swords size={13} /> ท่า ({blueprint.abilities.length})
                 </button>
@@ -605,7 +618,7 @@ export default function CharacterDock({ character }) {
                   type="button"
                   className={tab === 'guide' ? 'btn-gold' : 'btn-ghost'}
                   onClick={() => setTab('guide')}
-                  style={{ padding: '8px 4px', fontSize: '0.73rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
+                  style={{ minHeight: 36, padding: '7px 6px', fontSize: '0.74rem', display: 'flex', justifyContent: 'center', gap: 4, alignItems: 'center' }}
                 >
                   <HelpCircle size={13} /> กติกา
                 </button>
@@ -613,8 +626,36 @@ export default function CharacterDock({ character }) {
 
               {tab === 'skills' && (
                 <div style={{ display: 'grid', gap: 10 }}>
-                  <div style={{ fontSize: '0.74rem', color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 5 }}>
-                    <Dices size={13} /> แตะทักษะใดก็ได้เพื่อทอย Skill Check (1D20) โชว์ทั้งห้องทันที
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <div style={{ fontSize: '0.74rem', color: 'var(--gold)', display: 'flex', alignItems: 'center', gap: 5 }}>
+                      <Dices size={13} /> แตะทักษะเพื่อทอย Skill Check (1D20)
+                    </div>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={handleCycleSkillRollMode}
+                      style={{
+                        minHeight: 30,
+                        padding: '3px 9px',
+                        fontSize: '0.71rem',
+                        fontWeight: 700,
+                        color:
+                          skillRollMode === 'avs'
+                            ? '#6EE7B7'
+                            : skillRollMode === 'dis'
+                              ? '#FB7185'
+                              : 'var(--text-muted)',
+                        borderColor:
+                          skillRollMode === 'avs'
+                            ? '#6EE7B7'
+                            : skillRollMode === 'dis'
+                              ? '#FB7185'
+                              : 'var(--border-subtle)',
+                      }}
+                      title="สลับโหมดทอยทักษะ ปกติ / AVS / DIS"
+                    >
+                      โหมดทอย: {skillRollMode === 'normal' ? 'ปกติ' : skillRollMode.toUpperCase()}
+                    </button>
                   </div>
 
                   <div className="sheet-skills-grid">
@@ -628,6 +669,7 @@ export default function CharacterDock({ character }) {
                           type="button"
                           onClick={() => handleRollSkill(skill, bonus.mod)}
                           style={{
+                            minHeight: 38,
                             display: 'flex',
                             justifyContent: 'space-between',
                             alignItems: 'center',
@@ -738,10 +780,10 @@ export default function CharacterDock({ character }) {
                     >
                       <div style={{ padding: '7px 9px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', fontSize: '0.73rem' }}>
                         <div style={{ color: '#6EE7B7', fontWeight: 700, display: 'flex', alignItems: 'center', gap: 4 }}>
-                          <Footprints size={12} /> ระยะเดิน {computed.speedFt} ft
+                          <Footprints size={12} /> ระยะเดิน {liveSpeedFt} ft
                         </div>
                         <div style={{ color: 'var(--text-muted)', fontSize: '0.7rem', marginTop: 2 }}>
-                          เดินได้สูงสุด {computed.speedFt} ช่องต่อเทิร์น
+                          เดินได้สูงสุด {liveSpeedFt} ช่องต่อเทิร์น
                         </div>
                       </div>
                       <div style={{ padding: '7px 9px', borderRadius: 8, background: 'rgba(255,255,255,0.04)', fontSize: '0.73rem' }}>

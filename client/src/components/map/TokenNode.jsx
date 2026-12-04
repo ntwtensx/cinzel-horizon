@@ -21,6 +21,39 @@ import ThoughtBubbleNode from './ThoughtBubbleNode.jsx';
 const RIM_TEXTURE_CACHE = new Map();
 const AURA_MIST_CACHE = new Map();
 
+// ตัวคุมลูปแอนิเมชันกลาง 1 ตัวต่อ 1 Konva Layer (แทนการเปิด Konva.Animation แยกทุกโทเคน)
+const SHARED_LAYER_ANIMATORS = new WeakMap();
+
+function subscribeLayerAnimation(layer, callback) {
+  if (!layer) return () => {};
+  let entry = SHARED_LAYER_ANIMATORS.get(layer);
+  if (!entry) {
+    const callbacks = new Set();
+    const anim = new Konva.Animation((frame) => {
+      if (!frame) return;
+      for (const fn of callbacks) {
+        fn(frame);
+      }
+    }, layer);
+    entry = { callbacks, anim };
+    SHARED_LAYER_ANIMATORS.set(layer, entry);
+  }
+  entry.callbacks.add(callback);
+  if (!entry.anim.isRunning()) {
+    entry.anim.start();
+  }
+
+  return () => {
+    const cur = SHARED_LAYER_ANIMATORS.get(layer);
+    if (!cur) return;
+    cur.callbacks.delete(callback);
+    if (cur.callbacks.size === 0) {
+      cur.anim.stop();
+      SHARED_LAYER_ANIMATORS.delete(layer);
+    }
+  };
+}
+
 function getAuraMistSprite(hex) {
   if (typeof document === 'undefined') return null;
   if (AURA_MIST_CACHE.has(hex)) return AURA_MIST_CACHE.get(hex);
@@ -191,13 +224,10 @@ function FloatingTurnArrow({ baseY, color }) {
     const node = arrowRef.current;
     if (!node) return;
     const layer = node.getLayer();
-    const anim = new Konva.Animation((frame) => {
-      if (!frame) return;
+    return subscribeLayerAnimation(layer, (frame) => {
       const offset = Math.sin(frame.time * 0.0052) * 5;
       node.y(baseY + offset);
-    }, layer);
-    anim.start();
-    return () => anim.stop();
+    });
   }, [baseY]);
 
   return (
@@ -232,10 +262,21 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
     const isEnsnared = activeSet.has('ensnared');
     const isChanneling = activeSet.has('channeling');
     const isStealth = activeSet.has('stealth');
+    const isShadowEvade = activeSet.has('shadow_evasion') || activeSet.has('evading');
+    const isAstralStasis = activeSet.has('astral_stasis');
     const isValor = activeSet.has('valor_avs');
     const isDazed = activeSet.has('mesmerized') || activeSet.has('stunned');
 
-    if (!hasElectric && !isEnsnared && !isChanneling && !isStealth && !isValor && !isDazed) {
+    if (
+      !hasElectric &&
+      !isEnsnared &&
+      !isChanneling &&
+      !isStealth &&
+      !isShadowEvade &&
+      !isAstralStasis &&
+      !isValor &&
+      !isDazed
+    ) {
       return;
     }
 
@@ -404,6 +445,88 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       }
     }
 
+    // ออร่าเงาเลือนหลบหลีก (Shadow Evasion — ม่านลมสีฟ้าเงินหมุนเร็วรอบตัว)
+    if (isShadowEvade) {
+      const evadeRing = new Konva.Circle({
+        radius: radius + 5,
+        stroke: '#CFF0FE',
+        strokeWidth: 2.2,
+        dash: [10, 8],
+        opacity: 0.85,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      const evadeInner = new Konva.Circle({
+        radius: radius + 2,
+        stroke: '#90C4DA',
+        strokeWidth: 1.5,
+        dash: [5, 7],
+        opacity: 0.65,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      root.add(evadeRing, evadeInner);
+
+      updaters.push((t) => {
+        const sec = t / 1000;
+        evadeRing.rotation(sec * 95);
+        evadeInner.rotation(-sec * 65);
+        evadeRing.opacity(0.55 + (Math.sin(sec * 5) + 1) * 0.2);
+      });
+    }
+
+    // ออร่าตราตรึงห้วงดารา (Astral Stasis — วงผนึกกาลเวลา 2 ชั้น + ดาว 4 ทิศ)
+    if (isAstralStasis) {
+      const outerSeal = new Konva.Circle({
+        radius: radius + 6,
+        stroke: '#EAB37B',
+        strokeWidth: 2.4,
+        dash: [7, 5],
+        opacity: 0.9,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      const innerSeal = new Konva.Circle({
+        radius: radius + 2,
+        stroke: '#3BAD82',
+        strokeWidth: 1.8,
+        dash: [3, 4],
+        opacity: 0.8,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      const sealStars = [];
+      for (let i = 0; i < 4; i++) {
+        const star = new Konva.Star({
+          numPoints: 4,
+          innerRadius: 1.8,
+          outerRadius: 5.2,
+          fill: i % 2 === 0 ? '#EAB37B' : '#FFFBEB',
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        root.add(star);
+        sealStars.push({ node: star, angle: (i / 4) * Math.PI * 2 });
+      }
+      root.add(outerSeal, innerSeal);
+
+      updaters.push((t) => {
+        const sec = t / 1000;
+        outerSeal.rotation(sec * 24);
+        innerSeal.rotation(-sec * 36);
+        const pulse = 0.72 + (Math.sin(sec * 4) + 1) * 0.14;
+        outerSeal.opacity(pulse);
+        for (const s of sealStars) {
+          const a = s.angle + sec * 0.42;
+          s.node.position({
+            x: Math.cos(a) * (radius + 6),
+            y: Math.sin(a) * (radius + 6),
+          });
+          s.node.rotation(sec * 90);
+        }
+      });
+    }
+
     if (isValor) {
       const glowRing = new Konva.Circle({
         radius: radius + 3.5,
@@ -446,14 +569,12 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       });
     }
 
-    const anim = new Konva.Animation((frame) => {
-      if (!frame) return;
+    const unsubscribe = subscribeLayerAnimation(layer, (frame) => {
       for (const fn of updaters) fn(frame.time);
-    }, layer);
-    anim.start();
+    });
 
     return () => {
-      anim.stop();
+      unsubscribe();
       root.destroyChildren();
     };
   }, [statusKey, radius, isDead]);
@@ -776,11 +897,15 @@ export default function TokenNode({
   const statusIcons = statuses.map((s) => s.icon || '✦').slice(0, 4).join(' ');
   const hasTopStatus = Boolean(statusIcons);
 
-  const hpText = `${hp}/${maxHp}${(token.shield || 0) > 0 ? ` 🛡️${token.shield}` : ''}`;
+  const shieldVal = token.shield || 0;
+  const isSingleHitShield = Boolean(token.shieldBreakOnHit || token.shieldCharges === 1);
+  const shieldLabel =
+    shieldVal > 0 ? ` 🛡️${shieldVal}${isSingleHitShield ? '×1' : ''}` : '';
+
+  const hpText = `${hp}/${maxHp}${shieldLabel}`;
   const hpBarW = isBoss ? 86 : 48;
   const arrowBaseY = hasTopStatus ? -outerRadius - 49 : -outerRadius - 35;
 
-  // คำนวณระดับความสูงกล่องความคิดให้หลบ HP, สถานะ และลูกศรเทิร์นอัตโนมัติ
   const thoughtBaseY =
     isActiveTurn && !isDead
       ? arrowBaseY - 19
@@ -794,7 +919,7 @@ export default function TokenNode({
   const handleDragStart = (e) => {
     e.cancelBubble = true;
     e.target.moveToTop();
-    onSelect(token.id);
+    onSelect(token.id, false);
     onDragStep(token, { x: e.target.x(), y: e.target.y() }, false);
   };
 
@@ -844,18 +969,17 @@ export default function TokenNode({
       draggable={canDrag}
       onClick={(e) => {
         e.cancelBubble = true;
-        onSelect(token.id);
+        onSelect(token.id, false);
       }}
       onTap={(e) => {
         e.cancelBubble = true;
-        onSelect(token.id);
+        onSelect(token.id, true);
       }}
       onDragStart={handleDragStart}
       onDragMove={handleDragMove}
       onDragEnd={handleDragEnd}
     >
       <Group ref={recoilRef} opacity={isDead ? 0.46 : isStealth ? 0.64 : 1}>
-        {/* กรอบพื้นที่ 4 ช่องสำหรับบอส 2×2 */}
         {isBoss && (
           <Rect
             x={-tileSize + 4}
@@ -872,7 +996,6 @@ export default function TokenNode({
           />
         )}
 
-        {/* กล่องความคิด / บริบทลอยบนหัวโทเคน (หลบ HP, สถานะ และลูกศรเทิร์นอัตโนมัติ) */}
         <ThoughtBubbleNode
           text={token.thoughtText}
           type={token.thoughtType}
@@ -900,9 +1023,9 @@ export default function TokenNode({
 
         <Text
           text={isDead ? 'สิ้นชีพ' : hpText}
-          x={-56}
+          x={-60}
           y={-outerRadius - 22}
-          width={112}
+          width={120}
           align="center"
           fontSize={isBoss ? 11.5 : 10.5}
           fontStyle="bold"
@@ -960,11 +1083,12 @@ export default function TokenNode({
           />
         )}
 
-        {(token.shield || 0) > 0 && !isDead && (
+        {shieldVal > 0 && !isDead && (
           <Circle
             radius={outerRadius + 1.5}
-            stroke="#6EE7B7"
+            stroke={isSingleHitShield ? '#A4D0C1' : '#6EE7B7'}
             strokeWidth={2}
+            dash={isSingleHitShield ? [5, 3] : undefined}
             listening={false}
             perfectDrawEnabled={false}
           />
@@ -1040,7 +1164,6 @@ export default function TokenNode({
 
         <LiveStatusAura statusKey={statusKey} radius={outerRadius} isDead={isDead} />
 
-        {/* ตรามงกุฎบอส 2×2 มุมขวาบน */}
         {isBoss && !isDead && (
           <Group x={outerRadius * 0.72} y={-outerRadius * 0.7} listening={false}>
             <Circle
@@ -1062,7 +1185,6 @@ export default function TokenNode({
           </Group>
         )}
 
-        {/* ป้ายคบเพลิง/แสงสว่าง มุมซ้ายบน */}
         {hasLight && (
           <Group x={-outerRadius * 0.74} y={-outerRadius * 0.7} listening={false}>
             <Circle
@@ -1093,7 +1215,6 @@ export default function TokenNode({
           listening={false}
         />
 
-        {/* ป้ายชื่อโทเคน (รองรับระบบซ่อนชื่อจริงจากผู้เล่น) */}
         <Text
           text={nameText}
           x={-68}

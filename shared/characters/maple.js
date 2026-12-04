@@ -14,9 +14,10 @@ export const maple = {
   race: {
     name: 'Elf',
     nameTh: 'เอลฟ์',
+    darkvisionFt: 4,
     statBonuses: { DEX: 2, WIS: 1 },
     traits: [
-      { id: 'keen_senses', name: 'เนตรเฉียบคม', desc: 'ได้รับทักษะ Perception ฟรี และมองในที่มืดไกลขึ้น +2 ft' },
+      { id: 'keen_senses', name: 'เนตรเฉียบคม', desc: 'ได้รับทักษะ Perception ฟรี และมองในที่มืดได้ระยะ 4 ft (Darkvision)' },
       { id: 'fey_ancestry', name: 'สายเลือดเฟย์', desc: 'ได้ AVS ต้านทานสถานะหลงใหล/สะกดจิต และไม่หลับจากเวทมนตร์' },
       { id: 'fleet_of_foot', name: 'ก้าวเงาเอลฟ์', desc: 'ระยะเดินเพิ่มขึ้น +1 ft (รวม 7 ช่อง)' },
     ],

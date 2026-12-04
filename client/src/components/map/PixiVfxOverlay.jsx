@@ -1,6 +1,15 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Application, Container, Graphics, Sprite } from 'pixi.js';
-import { BOARD_CONFIG, gridToCenterPx } from '@shared/gameRules.js';
+import {
+  BOARD_CONFIG,
+  getTokenCenterPx,
+  getTokenOccupiedTiles,
+  getTokenSpan,
+  gridToCenterPx,
+} from '@shared/gameRules.js';
+import { isTileFogged, tileKey } from '@shared/mapPresets.js';
+import { computeSceneVisibility } from '@shared/visionEngine.js';
+import { useAuthStore } from '../../store/useAuthStore.js';
 import { useMapStore, applyVfxOverrides } from '../../store/useMapStore.js';
 import { getVfxTimeline } from '../../utils/vfxTimeline.js';
 import {
@@ -47,7 +56,6 @@ const ELYSIA_STAR_PALETTE = [
   '#FFFBEB',
 ];
 
-// จับคู่พาเลตต์สีวงแหวนชาร์จตามตัวละครและสกิล
 function resolveChargePalette(variant, style, baseColor, isCrit, isFumble) {
   if (isFumble) {
     return { primary: '#94A3B8', secondary: '#EF4444', tertiary: '#64748B' };
@@ -75,6 +83,72 @@ function resolveChargePalette(variant, style, baseColor, isCrit, isFumble) {
     secondary: isCrit ? '#FACC15' : '#38BDF8',
     tertiary: '#A78BFA',
   };
+}
+
+// ตรวจว่า VFX นี้ควรมองเห็นได้ฝั่งผู้เล่นหรือไม่ (กันสกิล/DoT มอนสเตอร์ทะลุหมอกและกำแพง — FE#42)
+function isVfxVisibleToViewer(vfx, curTokens, map, session) {
+  if (!session || session.mode === 'gm' || !map) return true;
+
+  const casterTok = curTokens.find((t) => t.id === vfx.casterId) || null;
+  if (casterTok?.role === 'hero') return true;
+
+  const targetTokens = (vfx.targets || [])
+    .map((t) => curTokens.find((tok) => tok.id === t.tokenId))
+    .filter(Boolean);
+  if (targetTokens.some((tok) => tok.role === 'hero')) return true;
+
+  const fogEnabled = Boolean(map.fogEnabled);
+  const fogTiles = map.fogTiles || [];
+  const visionMode = map.visionMode || 'manual';
+
+  let visibleKeys = null;
+  if (visionMode === 'dynamic') {
+    const myCharId = session.character?.blueprint?.id || '';
+    const myNameTh = session.character?.blueprint?.nameTh || '';
+    const myHero = curTokens.find(
+      (t) =>
+        (myCharId && t.characterId === myCharId) ||
+        (myNameTh && t.name === myNameTh)
+    );
+    const viewers =
+      myHero && (myHero.hp ?? 0) > 0
+        ? [myHero]
+        : curTokens.filter((t) => t.role === 'hero' && (t.hp ?? 0) > 0);
+    visibleKeys = computeSceneVisibility(map, curTokens, viewers).visibleKeys;
+  }
+
+  const isCellVisible = (col, row) => {
+    const c = Math.round(Number(col));
+    const r = Math.round(Number(row));
+    if (!Number.isFinite(c) || !Number.isFinite(r)) return false;
+    if (fogEnabled && fogTiles.length > 0 && isTileFogged(fogEnabled, fogTiles, c, r)) {
+      return false;
+    }
+    if (visionMode === 'dynamic' && visibleKeys && !visibleKeys.has(tileKey(c, r))) {
+      return false;
+    }
+    return true;
+  };
+
+  if (casterTok && getTokenOccupiedTiles(casterTok).some((cell) => isCellVisible(cell.col, cell.row))) {
+    return true;
+  }
+  if (vfx.origin && isCellVisible(vfx.origin.col, vfx.origin.row)) {
+    return true;
+  }
+  if (vfx.center && isCellVisible(vfx.center.col, vfx.center.row)) {
+    return true;
+  }
+  for (const tok of targetTokens) {
+    if (getTokenOccupiedTiles(tok).some((cell) => isCellVisible(cell.col, cell.row))) {
+      return true;
+    }
+  }
+  for (const p of vfx.path || []) {
+    if (isCellVisible(p.col, p.row)) return true;
+  }
+
+  return false;
 }
 
 // เอฟเฟกต์วงเวทแตกฟ่อบน WebGL เมื่อออก Nat 1
@@ -105,7 +179,7 @@ function runPixiFumbleFizzle(fx, { fxOrigin }) {
   });
 }
 
-// สร้างอินสแตนซ์ 1 สกิลครบทุกฝ่ายบน PixiJS WebGL (เฟส 3 วงแหวน/ง้างล่า -> เฟส 4 เอฟเฟกต์หลัก)
+// สร้างอินสแตนซ์ 1 สกิลครบทุกฝ่ายบน PixiJS WebGL (รองรับจุดศูนย์กลางบอส 2×2 — FE#41)
 function createPixiSkillInstance(vfx, curTokens, tileSize) {
   const tl = getVfxTimeline(vfx);
   if (!tl.hasSkillVfx) return null;
@@ -123,29 +197,54 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
   const castStart = tl.castStartMs;
   const launchDelay = tl.launchMs;
 
-  const casterTok = curTokens.find((t) => t.id === vfx.casterId);
+  const casterTok = curTokens.find((t) => t.id === vfx.casterId) || null;
+  const casterSpan = getTokenSpan(casterTok);
   const isElysia = ELYSIA_STYLES.has(style) || casterTok?.characterId === 'elysia';
   const sigilVariant = resolveSigilVariant(style, casterTok?.characterId || '');
   const isMeleePredator = sigilVariant === 'monster_melee';
 
+  // คำนวณจุดศูนย์กลางผู้ร่ายรองรับทั้งขนาด 1×1 และบอส 2×2
   const origin = vfx.origin
-    ? gridToCenterPx(vfx.origin.col, vfx.origin.row, tileSize)
+    ? getTokenCenterPx({ col: vfx.origin.col, row: vfx.origin.row, size: casterSpan }, tileSize)
     : casterTok
-      ? gridToCenterPx(casterTok.col, casterTok.row, tileSize)
+      ? getTokenCenterPx(casterTok, tileSize)
       : null;
-  const dest = vfx.dest ? gridToCenterPx(vfx.dest.col, vfx.dest.row, tileSize) : origin;
 
-  let pathPts = (vfx.path || []).map((p) => gridToCenterPx(p.col, p.row, tileSize));
+  let pathPts = (vfx.path || []).map((p) => {
+    const targetTok = p.tokenId ? curTokens.find((tok) => tok.id === p.tokenId) : null;
+    const span = getTokenSpan(targetTok);
+    return getTokenCenterPx({ col: p.col, row: p.row, size: span }, tileSize);
+  });
+
   if (pathPts.length === 0 && (vfx.targets || []).length > 0) {
     pathPts = vfx.targets
       .map((t) => curTokens.find((tok) => tok.id === t.tokenId))
       .filter(Boolean)
-      .map((tok) => gridToCenterPx(tok.col, tok.row, tileSize));
+      .map((tok) => getTokenCenterPx(tok, tileSize));
   }
 
-  const center = vfx.center
-    ? gridToCenterPx(vfx.center.col, vfx.center.row, tileSize)
-    : pathPts[0] || dest || origin;
+  const shape = vfx.shape || '';
+  const isSelfShape = shape === 'self' || shape === 'self_aura';
+  const isTokenTargetShape = shape === 'single' || shape === 'chain' || !shape;
+
+  const center = isSelfShape && origin
+    ? origin
+    : isTokenTargetShape && pathPts.length > 0
+      ? pathPts[0]
+      : vfx.center
+        ? gridToCenterPx(vfx.center.col, vfx.center.row, tileSize)
+        : pathPts[0] || origin;
+
+  const dest =
+    shape === 'line' && vfx.dest
+      ? gridToCenterPx(vfx.dest.col, vfx.dest.row, tileSize)
+      : shape === 'tile' && vfx.dest
+        ? getTokenCenterPx({ col: vfx.dest.col, row: vfx.dest.row, size: casterSpan }, tileSize)
+        : isTokenTargetShape && pathPts.length > 0
+          ? pathPts[0]
+          : vfx.dest
+            ? gridToCenterPx(vfx.dest.col, vfx.dest.row, tileSize)
+            : center || origin;
 
   if (!center && !origin) return null;
 
@@ -156,7 +255,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
 
   const missSide = Math.random() < 0.5 ? 1 : -1;
   const shouldDeflect =
-    isMissed && (vfx.shape === 'single' || vfx.shape === 'chain' || !vfx.shape);
+    isMissed && (shape === 'single' || shape === 'chain' || !shape);
   const fxCenter = shouldDeflect
     ? deflectPoint(fxOrigin, baseCenter, tileSize * 0.65, missSide)
     : baseCenter;
@@ -187,11 +286,12 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
   let chargeOrbG = null;
   const gatherMotes = [];
 
-  const castRadius = isBurst ? 78 : isCrit ? 60 : isMeleePredator ? 40 : isElysia ? 54 : 48;
+  const bossCastScale = casterSpan === 2 ? 1.5 : 1;
+  const castRadius =
+    (isBurst ? 78 : isCrit ? 60 : isMeleePredator ? 40 : isElysia ? 54 : 48) * bossCastScale;
   const pal = resolveChargePalette(sigilVariant, style, color, isCrit, isFumble);
 
   if (launchDelay > castStart && fxOrigin) {
-    // ม่านท้องฟ้ากลางคืนมืดลึกใต้เท้าตอนเอลิเซียชาร์จพลัง เพื่อให้ดาวหลากสีตัดฉากสว่างจ้า
     if (isElysia && !isFumble) {
       castSkyBackdrop = new Graphics();
       castSkyBackdrop.position.set(fxOrigin.x, fxOrigin.y);
@@ -243,8 +343,8 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
       castColumn = new Sprite(getBeamPillarTexture(isElysia ? '#38BDF8' : pal.primary));
       castColumn.anchor.set(0.5, 1);
       castColumn.position.set(fxOrigin.x, fxOrigin.y + 18);
-      castColumn.width = isBurst ? 72 : 42;
-      castColumn.height = isBurst ? 195 : 124;
+      castColumn.width = (isBurst ? 72 : 42) * bossCastScale;
+      castColumn.height = (isBurst ? 195 : 124) * bossCastScale;
       castColumn.alpha = 0;
       castColumn.blendMode = 'add';
       castGroup.addChild(castColumn);
@@ -252,7 +352,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
       coreGlow = new Sprite(getGlowTexture(pal.primary));
       coreGlow.anchor.set(0.5);
       coreGlow.position.set(fxOrigin.x, fxOrigin.y);
-      const cgSize = isBurst ? 156 : 100;
+      const cgSize = (isBurst ? 156 : 100) * bossCastScale;
       coreGlow.width = cgSize;
       coreGlow.height = cgSize;
       coreGlow.alpha = 0;
@@ -337,7 +437,6 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
       });
     }
 
-    // เอลิเซีย: โปรยประกายดาวหลากสีออกจากตัวทุกครั้งที่ปลดปล่อยเวท
     if (isElysia) {
       fx.spawnParticles(fxOrigin.x, fxOrigin.y, isBurst ? 26 : 16, ELYSIA_STAR_PALETTE, {
         kind: 'star',
@@ -426,7 +525,6 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
             const fadeA = !isReleasing ? Math.min(1, ct / 110) : Math.max(0, 1 - relP);
             castSigil.container.alpha = fadeA * 0.96;
 
-            // อัปเดตม่านท้องฟ้ายามค่ำคืนใต้เท้าเอลิเซีย
             if (castSkyBackdrop) {
               castSkyBackdrop.clear();
               const skyR = castRadius * sigilScale * 1.28;
@@ -464,7 +562,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
 
             if (releaseWave) {
               if (isReleasing) {
-                const maxSz = (isBurst ? 154 : 102) * 2.3;
+                const maxSz = (isBurst ? 154 : 102) * 2.3 * bossCastScale;
                 const sz = 28 + easeOutExpo(relP) * maxSz;
                 releaseWave.width = sz;
                 releaseWave.height = sz;
@@ -477,7 +575,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
             if (releaseWave2) {
               if (isReleasing && relP > 0.1) {
                 const p2 = Math.min(1, (relP - 0.1) / 0.9);
-                const maxSz = (isBurst ? 138 : 92) * 2.25;
+                const maxSz = (isBurst ? 138 : 92) * 2.25 * bossCastScale;
                 const sz = 22 + easeOutExpo(p2) * maxSz;
                 releaseWave2.width = sz;
                 releaseWave2.height = sz;
@@ -489,7 +587,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
 
             if (releaseBlade) {
               if (isReleasing) {
-                const maxSz = (isBurst ? 138 : 94) * 2.1;
+                const maxSz = (isBurst ? 138 : 94) * 2.1 * bossCastScale;
                 const sz = 40 + easeOutExpo(relP) * maxSz;
                 releaseBlade.width = sz;
                 releaseBlade.height = sz;
@@ -570,13 +668,12 @@ export default function PixiVfxOverlay({ stageRef }) {
   const worldRef = useRef(null);
   const activeMapRef = useRef(new Map());
   const seenIdsRef = useRef(new Set());
+  const lastWidthRef = useRef(typeof window !== 'undefined' ? window.innerWidth : 0);
 
+  const [appReady, setAppReady] = useState(false);
+
+  // ผูกเฉพาะ vfxList เพื่อไม่ให้คอมโพเนนต์นี้ Re-render ตามทุกการขยับโทเคน
   const vfxList = useMapStore((s) => s.vfxList);
-  const tokens = useMapStore((s) => s.tokens);
-  const vfxOverrides = useMapStore((s) => s.vfxOverrides);
-
-  const stateRef = useRef({ tokens, vfxOverrides });
-  stateRef.current = { tokens, vfxOverrides };
 
   useEffect(() => {
     const host = hostRef.current;
@@ -586,22 +683,27 @@ export default function PixiVfxOverlay({ stageRef }) {
     let initialized = false;
     const app = new Application();
 
-    const getViewportSize = () => {
-      const vv = window.visualViewport;
-      return {
-        width: Math.round(vv?.width || window.innerWidth),
-        height: Math.round(vv?.height || window.innerHeight),
-      };
-    };
+    const getViewportSize = () => ({
+      width: Math.round(window.innerWidth),
+      height: Math.round(window.innerHeight),
+    });
 
+    // กันคีย์บอร์ดมือถือสั่ง Resize WebGL Renderer ระหว่างพิมพ์ข้อความ (MOB#9)
     const handleResize = () => {
       if (!initialized || destroyed) return;
+      const activeTag = document.activeElement?.tagName;
+      const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
       const { width, height } = getViewportSize();
+      if (isTyping && Math.abs(width - lastWidthRef.current) < 4) {
+        return;
+      }
+      lastWidthRef.current = width;
       app.renderer.resize(width, height);
     };
 
     (async () => {
       const { width, height } = getViewportSize();
+      lastWidthRef.current = width;
       try {
         await app.init({
           width,
@@ -636,6 +738,13 @@ export default function PixiVfxOverlay({ stageRef }) {
       worldRef.current = world;
 
       app.ticker.add((ticker) => {
+        const activeMap = activeMapRef.current;
+        if (activeMap.size === 0) {
+          app.renderer.render(app.stage);
+          app.ticker.stop();
+          return;
+        }
+
         const stage = stageRef?.current;
         if (stage) {
           const sx = stage.scaleX() || 1;
@@ -650,7 +759,6 @@ export default function PixiVfxOverlay({ stageRef }) {
         }
 
         const dtMs = Math.min(50, ticker.deltaMS || 16.67);
-        const activeMap = activeMapRef.current;
 
         for (const [id, inst] of activeMap.entries()) {
           const isDone = inst.update(dtMs);
@@ -660,16 +768,28 @@ export default function PixiVfxOverlay({ stageRef }) {
             activeMap.delete(id);
           }
         }
+
+        // พัก WebGL Ticker ทันทีเมื่อไม่มี VFX ค้างอยู่ เพื่อประหยัดแบตและลดความร้อนมือถือ (MOB#10)
+        if (activeMap.size === 0) {
+          app.renderer.render(app.stage);
+          app.ticker.stop();
+        }
       });
 
+      // เริ่มต้นหยุด Ticker ไว้ก่อน รอปลุกเมื่อมี VFX แรกเข้ามาจริง
+      app.renderer.render(app.stage);
+      app.ticker.stop();
+
       window.addEventListener('resize', handleResize);
-      window.visualViewport?.addEventListener('resize', handleResize);
+      window.addEventListener('orientationchange', handleResize);
+      setAppReady(true);
     })();
 
     return () => {
       destroyed = true;
+      setAppReady(false);
       window.removeEventListener('resize', handleResize);
-      window.visualViewport?.removeEventListener('resize', handleResize);
+      window.removeEventListener('orientationchange', handleResize);
 
       for (const inst of activeMapRef.current.values()) {
         inst.wrapper.destroy({ children: true, texture: false, textureSource: false });
@@ -687,36 +807,62 @@ export default function PixiVfxOverlay({ stageRef }) {
 
   useEffect(() => {
     const world = worldRef.current;
-    if (!world) return;
+    const app = appRef.current;
+    if (!appReady || !world || !app) return;
 
     const currentIds = new Set(vfxList.map((v) => v.id));
-    const displayTokens = applyVfxOverrides(
-      stateRef.current.tokens,
-      stateRef.current.vfxOverrides
-    );
+    const mapState = useMapStore.getState();
+    const session = useAuthStore.getState().session;
+    const displayTokens = applyVfxOverrides(mapState.tokens, mapState.vfxOverrides);
 
+    let spawnedAny = false;
     for (const vfx of vfxList) {
       if (seenIdsRef.current.has(vfx.id)) continue;
+      seenIdsRef.current.add(vfx.id);
+
       const tl = getVfxTimeline(vfx);
       if (!tl.hasSkillVfx) continue;
 
-      seenIdsRef.current.add(vfx.id);
+      if (!isVfxVisibleToViewer(vfx, displayTokens, mapState.map, session)) {
+        continue;
+      }
+
       const inst = createPixiSkillInstance(vfx, displayTokens, BOARD_CONFIG.TILE_SIZE);
       if (inst) {
         world.addChild(inst.wrapper);
         activeMapRef.current.set(vfx.id, inst);
+        spawnedAny = true;
       }
     }
 
+    let removedAny = false;
     for (const [id, inst] of activeMapRef.current.entries()) {
       if (!currentIds.has(id)) {
         world.removeChild(inst.wrapper);
         inst.wrapper.destroy({ children: true, texture: false, textureSource: false });
         activeMapRef.current.delete(id);
-        seenIdsRef.current.delete(id);
+        removedAny = true;
       }
     }
-  }, [vfxList]);
+
+    // เคลียร์ seenIdsRef ที่พ้นจาก vfxList แล้วทั้งหมดเพื่อกัน Memory Leak (FE#43)
+    for (const seenId of seenIdsRef.current) {
+      if (!currentIds.has(seenId)) {
+        seenIdsRef.current.delete(seenId);
+      }
+    }
+
+    if (activeMapRef.current.size > 0) {
+      if (spawnedAny && !app.ticker.started) {
+        app.ticker.start();
+      }
+    } else if (removedAny) {
+      app.renderer.render(app.stage);
+      if (app.ticker.started) {
+        app.ticker.stop();
+      }
+    }
+  }, [vfxList, appReady]);
 
   return (
     <div

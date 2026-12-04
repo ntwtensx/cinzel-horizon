@@ -1,4 +1,4 @@
-import { useMemo } from 'react';
+import { useCallback, useMemo } from 'react';
 import {
   Circle,
   Group,
@@ -6,11 +6,24 @@ import {
   Label,
   Line,
   Rect,
+  Shape,
   Tag,
   Text,
 } from 'react-konva';
+import { getTokenCenterPx } from '@shared/gameRules.js';
 import { isTileFogged, parseTileKey, tileKey } from '@shared/mapPresets.js';
 import { getGlowSprite } from './vfx/vfxPrimitives.js';
+
+function drawRoundedRectPath(ctx, x, y, w, h, r) {
+  const rad = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + rad, y);
+  ctx.arcTo(x + w, y, x + w, y + h, rad);
+  ctx.arcTo(x + w, y + h, x, y + h, rad);
+  ctx.arcTo(x, y + h, x, y, rad);
+  ctx.arcTo(x, y, x + w, y, rad);
+  ctx.closePath();
+}
 
 function mergePreviewKeys(baseKeys = [], previewKeys = [], toolMode = 'none', targetLayer = 'wall') {
   const set = new Set(baseKeys || []);
@@ -37,7 +50,7 @@ function mergePreviewKeys(baseKeys = [], previewKeys = [], toolMode = 'none', ta
   return Array.from(set);
 }
 
-// เลเยอร์ช่องกำแพงทึบ (กันเดิน + บังสายตา)
+// เลเยอร์ช่องกำแพงทึบ (รวมวาดใน Shape เดี่ยวเพื่อ 60fps บนมือถือ)
 export function MapWallsOverlay({
   blockedTiles = [],
   previewKeys = [],
@@ -49,61 +62,54 @@ export function MapWallsOverlay({
     const out = [];
     for (const key of merged) {
       const pos = parseTileKey(key);
-      if (pos) out.push({ key, col: pos.col, row: pos.row });
+      if (pos) out.push({ col: pos.col, row: pos.row });
     }
     return out;
   }, [blockedTiles, previewKeys, toolMode]);
 
-  if (wallCoords.length === 0) return null;
+  const drawWalls = useCallback(
+    (ctx) => {
+      const pad = 2;
+      const inner = tileSize - pad * 2;
+      ctx.lineCap = 'round';
 
-  const pad = 2;
-  const inner = tileSize - pad * 2;
-
-  return (
-    <Group listening={false}>
-      {wallCoords.map(({ key, col, row }) => {
+      for (const { col, row } of wallCoords) {
         const x = col * tileSize + pad;
         const y = row * tileSize + pad;
-        return (
-          <Group key={`wall-${key}`} x={x} y={y}>
-            <Rect
-              width={inner}
-              height={inner}
-              cornerRadius={6}
-              fill="rgba(10, 12, 22, 0.78)"
-              stroke="rgba(248, 113, 113, 0.72)"
-              strokeWidth={1.5}
-              perfectDrawEnabled={false}
-            />
-            <Line
-              points={[6, inner - 6, inner - 6, 6]}
-              stroke="rgba(248, 113, 113, 0.42)"
-              strokeWidth={1.6}
-              lineCap="round"
-              perfectDrawEnabled={false}
-            />
-            <Line
-              points={[6, inner * 0.48, inner * 0.48, 6]}
-              stroke="rgba(248, 113, 113, 0.3)"
-              strokeWidth={1.4}
-              lineCap="round"
-              perfectDrawEnabled={false}
-            />
-            <Line
-              points={[inner * 0.52, inner - 6, inner - 6, inner * 0.52]}
-              stroke="rgba(248, 113, 113, 0.3)"
-              strokeWidth={1.4}
-              lineCap="round"
-              perfectDrawEnabled={false}
-            />
-          </Group>
-        );
-      })}
-    </Group>
+
+        drawRoundedRectPath(ctx, x, y, inner, inner, 6);
+        ctx.fillStyle = 'rgba(10, 12, 22, 0.78)';
+        ctx.fill();
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.72)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x + 6, y + inner - 6);
+        ctx.lineTo(x + inner - 6, y + 6);
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.42)';
+        ctx.lineWidth = 1.6;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x + 6, y + inner * 0.48);
+        ctx.lineTo(x + inner * 0.48, y + 6);
+        ctx.moveTo(x + inner * 0.52, y + inner - 6);
+        ctx.lineTo(x + inner - 6, y + inner * 0.52);
+        ctx.strokeStyle = 'rgba(248, 113, 113, 0.3)';
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+      }
+    },
+    [wallCoords, tileSize]
   );
+
+  if (wallCoords.length === 0) return null;
+
+  return <Shape sceneFunc={drawWalls} listening={false} perfectDrawEnabled={false} />;
 }
 
-// เลเยอร์สิ่งกีดขวางเตี้ย (โต๊ะ, แม่น้ำ, เหว — กันเดินทับ แต่มองทะลุและยิงข้ามได้)
+// เลเยอร์สิ่งกีดขวางเตี้ย (โต๊ะ, แม่น้ำ, เหว — รวมวาดใน Shape เดี่ยว)
 export function MapLowObstaclesOverlay({
   lowObstacleTiles = [],
   previewKeys = [],
@@ -115,58 +121,66 @@ export function MapLowObstaclesOverlay({
     const out = [];
     for (const key of merged) {
       const pos = parseTileKey(key);
-      if (pos) out.push({ key, col: pos.col, row: pos.row });
+      if (pos) out.push({ col: pos.col, row: pos.row });
     }
     return out;
   }, [lowObstacleTiles, previewKeys, toolMode]);
 
-  if (coords.length === 0) return null;
+  const drawLowObstacles = useCallback(
+    (ctx) => {
+      const pad = 3;
+      const inner = tileSize - pad * 2;
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
 
-  const pad = 3;
-  const inner = tileSize - pad * 2;
-
-  return (
-    <Group listening={false}>
-      {coords.map(({ key, col, row }) => {
+      for (const { col, row } of coords) {
         const x = col * tileSize + pad;
         const y = row * tileSize + pad;
-        return (
-          <Group key={`lowobs-${key}`} x={x} y={y}>
-            <Rect
-              width={inner}
-              height={inner}
-              cornerRadius={6}
-              fill="rgba(14, 38, 58, 0.45)"
-              stroke="rgba(56, 189, 248, 0.72)"
-              strokeWidth={1.5}
-              dash={[5, 4]}
-              perfectDrawEnabled={false}
-            />
-            <Line
-              points={[8, inner * 0.36, inner * 0.36, inner * 0.28, inner * 0.64, inner * 0.44, inner - 8, inner * 0.36]}
-              stroke="rgba(125, 211, 252, 0.52)"
-              strokeWidth={1.5}
-              lineCap="round"
-              lineJoin="round"
-              perfectDrawEnabled={false}
-            />
-            <Line
-              points={[8, inner * 0.68, inner * 0.36, inner * 0.6, inner * 0.64, inner * 0.76, inner - 8, inner * 0.68]}
-              stroke="rgba(125, 211, 252, 0.42)"
-              strokeWidth={1.5}
-              lineCap="round"
-              lineJoin="round"
-              perfectDrawEnabled={false}
-            />
-          </Group>
-        );
-      })}
-    </Group>
+
+        drawRoundedRectPath(ctx, x, y, inner, inner, 6);
+        ctx.fillStyle = 'rgba(14, 38, 58, 0.45)';
+        ctx.fill();
+        ctx.save();
+        ctx.setLineDash([5, 4]);
+        ctx.strokeStyle = 'rgba(56, 189, 248, 0.72)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+        ctx.restore();
+
+        ctx.beginPath();
+        ctx.moveTo(x + 8, y + inner * 0.36);
+        ctx.lineTo(x + inner * 0.36, y + inner * 0.28);
+        ctx.lineTo(x + inner * 0.64, y + inner * 0.44);
+        ctx.lineTo(x + inner - 8, y + inner * 0.36);
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.52)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+
+        ctx.beginPath();
+        ctx.moveTo(x + 8, y + inner * 0.68);
+        ctx.lineTo(x + inner * 0.36, y + inner * 0.6);
+        ctx.lineTo(x + inner * 0.64, y + inner * 0.76);
+        ctx.lineTo(x + inner - 8, y + inner * 0.68);
+        ctx.strokeStyle = 'rgba(125, 211, 252, 0.42)';
+        ctx.lineWidth = 1.5;
+        ctx.stroke();
+      }
+    },
+    [coords, tileSize]
   );
+
+  if (coords.length === 0) return null;
+
+  return <Shape sceneFunc={drawLowObstacles} listening={false} perfectDrawEnabled={false} />;
 }
 
-// วงแสงอุ่นจากคบเพลิง/ตะเกียงของโทเคน (ใช้ Sprite Cache แทน shadowBlur เพื่อ 60fps บนมือถือ)
-export function MapLightGlowOverlay({ tokens = [], ambientLight = 'bright', tileSize }) {
+// วงแสงอุ่นจากคบเพลิง/ตะเกียงของโทเคน (รองรับบอส 2×2 และขยับตาม dragPreviews)
+export function MapLightGlowOverlay({
+  tokens = [],
+  dragPreviews = {},
+  ambientLight = 'bright',
+  tileSize,
+}) {
   const litTokens = useMemo(
     () => (tokens || []).filter((t) => Number(t?.lightRadiusFt || 0) > 0 && (t.hp ?? 1) > 0),
     [tokens]
@@ -179,8 +193,8 @@ export function MapLightGlowOverlay({ tokens = [], ambientLight = 'bright', tile
   return (
     <Group listening={false}>
       {litTokens.map((tok) => {
-        const cx = tok.col * tileSize + tileSize / 2;
-        const cy = tok.row * tileSize + tileSize / 2;
+        const preview = dragPreviews?.[tok.id];
+        const center = preview ? { x: preview.x, y: preview.y } : getTokenCenterPx(tok, tileSize);
         const color = tok.lightColor || '#FB923C';
         const sprite = getGlowSprite(color);
         const radiusPx = (Number(tok.lightRadiusFt) + 1.4) * tileSize;
@@ -190,8 +204,8 @@ export function MapLightGlowOverlay({ tokens = [], ambientLight = 'bright', tile
           <KonvaImage
             key={`light-${tok.id}`}
             image={sprite}
-            x={cx}
-            y={cy}
+            x={center.x}
+            y={center.y}
             width={radiusPx * 2}
             height={radiusPx * 2}
             offsetX={radiusPx}
@@ -206,7 +220,7 @@ export function MapLightGlowOverlay({ tokens = [], ambientLight = 'bright', tile
   );
 }
 
-// หมุดจุดทางเข้าปาร์ตี้ (Spawn Point — แสดงเฉพาะฝั่ง GM เพื่อไม่ให้รกจอผู้เล่น)
+// หมุดจุดทางเข้าปาร์ตี้ (Spawn Point — แสดงเฉพาะฝั่ง GM)
 export function MapSpawnOverlay({ spawnPoint, isGM = false, tileSize }) {
   if (!isGM || !spawnPoint) return null;
 
@@ -260,7 +274,7 @@ export function MapSpawnOverlay({ spawnPoint, isGM = false, tileSize }) {
   );
 }
 
-// ประตูเปิด-ปิดได้ภายในฉาก (GM แตะ 1 คลิกเพื่อสลับ เปิด ↔ ปิด)
+// ประตูเปิด-ปิดได้ภายในฉาก (ซ่อนทั้งใต้ Dynamic Vision และหมอกวาดมือพร้อมกัน)
 export function MapDoorsOverlay({
   doors = [],
   isGM = false,
@@ -275,16 +289,17 @@ export function MapDoorsOverlay({
   const visibleDoors = useMemo(() => {
     if (!Array.isArray(doors) || doors.length === 0) return [];
     if (isGM) return doors;
-    if (visionMode === 'dynamic' && visionStates) {
-      return doors.filter((d) => {
+
+    return doors.filter((d) => {
+      if (fogEnabled && fogTiles?.length && isTileFogged(fogEnabled, fogTiles, d.col, d.row)) {
+        return false;
+      }
+      if (visionMode === 'dynamic' && visionStates) {
         const st = visionStates.get(tileKey(d.col, d.row));
-        return st && st !== 'unseen';
-      });
-    }
-    if (fogEnabled && fogTiles?.length) {
-      return doors.filter((d) => !isTileFogged(fogEnabled, fogTiles, d.col, d.row));
-    }
-    return doors;
+        return Boolean(st && st !== 'unseen');
+      }
+      return true;
+    });
   }, [doors, isGM, visionMode, visionStates, fogEnabled, fogTiles]);
 
   if (visibleDoors.length === 0) return null;
@@ -375,7 +390,7 @@ export function MapDoorsOverlay({
   );
 }
 
-// หมุดประตูวาร์ปเชื่อมระหว่างฉาก (GM แตะเพื่อเปิดการ์ดวาร์ปข้ามฉากได้ทันที / ซ่อนในหมอกและช่อง unseen ฝั่งผู้เล่น)
+// หมุดประตูวาร์ปเชื่อมระหว่างฉาก (ซ่อนทั้งใต้ Dynamic Vision และหมอกวาดมือพร้อมกัน)
 export function MapPortalsOverlay({
   portals = [],
   scenes = [],
@@ -397,16 +412,17 @@ export function MapPortalsOverlay({
   const visiblePortals = useMemo(() => {
     if (!Array.isArray(portals) || portals.length === 0) return [];
     if (isGM) return portals;
-    if (visionMode === 'dynamic' && visionStates) {
-      return portals.filter((p) => {
+
+    return portals.filter((p) => {
+      if (fogEnabled && fogTiles?.length && isTileFogged(fogEnabled, fogTiles, p.col, p.row)) {
+        return false;
+      }
+      if (visionMode === 'dynamic' && visionStates) {
         const st = visionStates.get(tileKey(p.col, p.row));
-        return st && st !== 'unseen';
-      });
-    }
-    if (fogEnabled && fogTiles?.length) {
-      return portals.filter((p) => !isTileFogged(fogEnabled, fogTiles, p.col, p.row));
-    }
-    return portals;
+        return Boolean(st && st !== 'unseen');
+      }
+      return true;
+    });
   }, [portals, isGM, visionMode, visionStates, fogEnabled, fogTiles]);
 
   if (visiblePortals.length === 0) return null;
@@ -485,7 +501,7 @@ export function MapPortalsOverlay({
   );
 }
 
-// เลเยอร์หมอกบังตาแบบวาดมือ (Manual Fog of War)
+// เลเยอร์หมอกบังตาแบบวาดมือ (รวมวาดใน Shape เดี่ยว แทนการสร้าง 384+ โหนด)
 export function MapFogOverlay({
   fogEnabled = false,
   fogTiles = [],
@@ -503,34 +519,38 @@ export function MapFogOverlay({
     const out = [];
     for (const key of merged) {
       const pos = parseTileKey(key);
-      if (pos) out.push({ key, col: pos.col, row: pos.row });
+      if (pos) out.push({ col: pos.col, row: pos.row });
     }
     return out;
   }, [shouldRender, fogTiles, previewKeys, toolMode]);
 
+  const drawFog = useCallback(
+    (ctx) => {
+      const size = tileSize + 1;
+      ctx.fillStyle = isGM ? 'rgba(18, 13, 36, 0.56)' : 'rgba(6, 8, 17, 0.97)';
+      if (isGM) {
+        ctx.strokeStyle = 'rgba(192, 132, 252, 0.34)';
+        ctx.lineWidth = 1;
+      }
+
+      for (const { col, row } of fogCoords) {
+        const x = col * tileSize;
+        const y = row * tileSize;
+        ctx.fillRect(x, y, size, size);
+        if (isGM) {
+          ctx.strokeRect(x + 0.5, y + 0.5, tileSize - 1, tileSize - 1);
+        }
+      }
+    },
+    [fogCoords, isGM, tileSize]
+  );
+
   if (!shouldRender || fogCoords.length === 0) return null;
 
-  return (
-    <Group listening={false}>
-      {fogCoords.map(({ key, col, row }) => (
-        <Rect
-          key={`fog-${key}`}
-          x={col * tileSize}
-          y={row * tileSize}
-          width={tileSize + 1}
-          height={tileSize + 1}
-          fill={isGM ? 'rgba(18, 13, 36, 0.56)' : '#060811'}
-          opacity={isGM ? 1 : 0.97}
-          stroke={isGM ? 'rgba(192, 132, 252, 0.34)' : undefined}
-          strokeWidth={isGM ? 1 : 0}
-          perfectDrawEnabled={false}
-        />
-      ))}
-    </Group>
-  );
+  return <Shape sceneFunc={drawFog} listening={false} perfectDrawEnabled={false} />;
 }
 
-// เลเยอร์แนวสายตาและความมืดอัตโนมัติ 3 ชั้น (Dynamic Vision: bright / dim / explored / unseen)
+// เลเยอร์แนวสายตาและความมืดอัตโนมัติ 3 ชั้น (รวมวาดใน Shape เดี่ยวเพื่อ 60fps บนมือถือ)
 export function MapDynamicVisionOverlay({
   visionStates,
   cols,
@@ -538,69 +558,55 @@ export function MapDynamicVisionOverlay({
   isGM = false,
   tileSize,
 }) {
-  const tiles = useMemo(() => {
-    if (!visionStates || visionStates.size === 0) return [];
-    const out = [];
+  const buckets = useMemo(() => {
+    const unseen = [];
+    const explored = [];
+    const dim = [];
+    if (!visionStates || visionStates.size === 0) {
+      return { unseen, explored, dim, total: 0 };
+    }
     for (let c = 0; c < cols; c++) {
       for (let r = 0; r < rows; r++) {
         const key = tileKey(c, r);
         const st = visionStates.get(key) || 'unseen';
         if (st === 'bright') continue;
-        out.push({ key, col: c, row: r, state: st });
+        if (st === 'unseen') unseen.push({ col: c, row: r });
+        else if (st === 'explored') explored.push({ col: c, row: r });
+        else dim.push({ col: c, row: r });
       }
     }
-    return out;
+    return { unseen, explored, dim, total: unseen.length + explored.length + dim.length };
   }, [visionStates, cols, rows]);
 
-  if (tiles.length === 0) return null;
+  const drawVision = useCallback(
+    (ctx) => {
+      const size = tileSize + 1;
 
-  return (
-    <Group listening={false}>
-      {tiles.map(({ key, col, row, state }) => {
-        let fill = '#05070E';
-        let opacity = 0.97;
-
-        if (isGM) {
-          // GM มองเห็นทั้งฉากได้เสมอ แต่แยกความเข้มเงาให้รู้ขอบเขตสายตาผู้เล่น
-          if (state === 'unseen') {
-            fill = '#080B1A';
-            opacity = 0.48;
-          } else if (state === 'explored') {
-            fill = '#0C1226';
-            opacity = 0.25;
-          } else {
-            fill = '#101830';
-            opacity = 0.12;
-          }
-        } else {
-          if (state === 'unseen') {
-            fill = '#05070E';
-            opacity = 0.97;
-          } else if (state === 'explored') {
-            fill = '#070A16';
-            opacity = 0.68;
-          } else {
-            // dim light หรือ Darkvision: มองเห็นสลัวๆ
-            fill = '#090D1D';
-            opacity = 0.36;
-          }
+      if (buckets.unseen.length > 0) {
+        ctx.fillStyle = isGM ? 'rgba(8, 11, 26, 0.48)' : 'rgba(5, 7, 14, 0.97)';
+        for (const { col, row } of buckets.unseen) {
+          ctx.fillRect(col * tileSize, row * tileSize, size, size);
         }
-
-        return (
-          <Rect
-            key={`vis-${key}`}
-            x={col * tileSize}
-            y={row * tileSize}
-            width={tileSize + 1}
-            height={tileSize + 1}
-            fill={fill}
-            opacity={opacity}
-            perfectDrawEnabled={false}
-          />
-        );
-      })}
-    </Group>
+      }
+      if (buckets.explored.length > 0) {
+        ctx.fillStyle = isGM ? 'rgba(12, 18, 38, 0.25)' : 'rgba(7, 10, 22, 0.68)';
+        for (const { col, row } of buckets.explored) {
+          ctx.fillRect(col * tileSize, row * tileSize, size, size);
+        }
+      }
+      if (buckets.dim.length > 0) {
+        ctx.fillStyle = isGM ? 'rgba(16, 24, 48, 0.12)' : 'rgba(9, 13, 29, 0.36)';
+        for (const { col, row } of buckets.dim) {
+          ctx.fillRect(col * tileSize, row * tileSize, size, size);
+        }
+      }
+    },
+    [buckets, isGM, tileSize]
   );
+
+  if (buckets.total === 0) return null;
+
+  return <Shape sceneFunc={drawVision} listening={false} perfectDrawEnabled={false} />;
 }
 
 // กรอบไฮไลต์ช่องที่ปลายเมาส์/นิ้วของ GM กำลังชี้ในโหมดพู่กันหรือโหมดปักหมุด

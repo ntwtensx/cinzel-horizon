@@ -14,9 +14,10 @@ export const demian = {
   race: {
     name: 'Tiefling',
     nameTh: 'ทีฟฟลิ่ง',
+    darkvisionFt: 4,
     statBonuses: { CHA: 2, INT: 1 },
     traits: [
-      { id: 'darkvision', name: 'เนตรรัตติกาล', desc: 'มองทะลุความมืดและหมอกไกลขึ้น +2 ft (2 ช่อง)' },
+      { id: 'darkvision', name: 'เนตรรัตติกาล', desc: 'มองทะลุความมืดในระยะ 4 ft (Darkvision 4 ช่อง)' },
       { id: 'hellish_resistance', name: 'โลหิตเพลิงนรก', desc: 'รับดาเมจธาตุไฟลดลง 50%' },
       { id: 'nocturne_charm', name: 'เสน่ห์เสียงเพลง', desc: 'ได้ AVS เมื่อทอย Performance 1 ครั้งต่อการพัก' },
     ],

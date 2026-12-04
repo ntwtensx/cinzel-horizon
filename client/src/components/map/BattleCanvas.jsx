@@ -13,6 +13,8 @@ import {
 import Konva from 'konva';
 import {
   BOARD_CONFIG,
+  canOccupyFootprint,
+  findShortestPathFt,
   getGridDistanceFt,
   getLineBeamTiles,
   getTokenCenterPx,
@@ -21,7 +23,6 @@ import {
   getTokenSpan,
   gridToCenterPx,
   isInsideBoard,
-  isTileOccupied,
   isWithinRadiusFt,
   pxToTokenGridPos,
   snapToGrid,
@@ -30,6 +31,7 @@ import {
   isTileFogged,
   tileKey,
 } from '@shared/mapPresets.js';
+import { getDisplayTokenName } from '@shared/tokenForge.js';
 import {
   computeSceneVisibility,
   getMovementBlockReason,
@@ -110,6 +112,15 @@ function checkFootprintBlocked(map, col, row, span = 1) {
     }
   }
   return '';
+}
+
+function formatBlockShortLabel(reason = '') {
+  if (!reason) return '🚫 เดินไม่ได้!';
+  if (reason.includes('ทับ')) return '🚫 ทับตัวอื่น!';
+  if (reason.startsWith('🚪') || reason.includes('ประตู')) return '🚪 ประตูปิด!';
+  if (reason.startsWith('🌊')) return '🌊 ขวางทาง!';
+  if (reason.includes('เส้นทาง')) return '🧱 อ้อมไม่ได้!';
+  return '🧱 กำแพง!';
 }
 
 function PingRipple({ ping }) {
@@ -258,8 +269,10 @@ export default function BattleCanvas({
   const turnIndex = useCombatStore((s) => s.turnIndex);
   const targetingAbility = useCombatStore((s) => s.targetingAbility);
   const hoverTile = useCombatStore((s) => s.hoverTile);
+  const reactionPrompt = useCombatStore((s) => s.reactionPrompt);
   const setHoverTile = useCombatStore((s) => s.setHoverTile);
   const clearTargeting = useCombatStore((s) => s.clearTargeting);
+  const clearReactionPrompt = useCombatStore((s) => s.clearReactionPrompt);
 
   const activeEntry = combatPhase === 'active' ? order[turnIndex] : null;
   const activeTurnTokenId = activeEntry?.tokenId || null;
@@ -293,10 +306,19 @@ export default function BattleCanvas({
   const flashOverlayRef = useRef(null);
   const lastProcessedVfxIdRef = useRef('');
 
+  // จัดการ Timer/Animation ของกล้องสั่นและม่านหรี่ฉากแยกต่างหาก เพื่อไม่ให้โดนตัดจบตอน vfxList เปลี่ยน (FE#29)
+  const cameraFxRef = useRef({
+    timers: new Set(),
+    shakeAnim: null,
+    dimAnim: null,
+  });
+
   const lastCenteredSceneIdRef = useRef('');
   const lastDistRef = useRef(0);
   const lastCenterRef = useRef(null);
   const pointerDownRef = useRef(null);
+  const lastRulerKeyRef = useRef('');
+  const lastViewportWidthRef = useRef(window.innerWidth);
 
   const isPaintingRef = useRef(false);
   const brushStrokeMapRef = useRef(new Map());
@@ -342,28 +364,29 @@ export default function BattleCanvas({
     return computeSceneVisibility(map, displayTokens, viewers);
   }, [visionMode, map, displayTokens, isGM, myCharacterId, myNameTh]);
 
+  // กรองโทเคนที่ผู้เล่นมองเห็น (เช็กทั้งหมอกวาดมือและ Dynamic Vision ควบคู่กัน — FE#30)
   const visibleDisplayTokens = useMemo(() => {
     if (isGM) return displayTokens;
 
-    if (visionMode === 'dynamic' && visionResult) {
-      return displayTokens.filter((tok) => {
-        if (tok.role === 'hero') return true;
-        return getTokenOccupiedTiles(tok).some((cell) =>
-          visionResult.visibleKeys.has(tileKey(cell.col, cell.row))
-        );
-      });
-    }
+    return displayTokens.filter((tok) => {
+      if (tok.role === 'hero') return true;
+      const cells = getTokenOccupiedTiles(tok);
 
-    if (fogEnabled && fogTiles.length > 0) {
-      return displayTokens.filter((tok) => {
-        if (tok.role === 'hero') return true;
-        return getTokenOccupiedTiles(tok).some(
+      if (fogEnabled && fogTiles.length > 0) {
+        const anyOutsideFog = cells.some(
           (cell) => !isTileFogged(fogEnabled, fogTiles, cell.col, cell.row)
         );
-      });
-    }
+        if (!anyOutsideFog) return false;
+      }
 
-    return displayTokens;
+      if (visionMode === 'dynamic' && visionResult) {
+        return cells.some((cell) =>
+          visionResult.visibleKeys.has(tileKey(cell.col, cell.row))
+        );
+      }
+
+      return true;
+    });
   }, [displayTokens, isGM, visionMode, visionResult, fogEnabled, fogTiles]);
 
   const displayZones = useMemo(
@@ -430,19 +453,29 @@ export default function BattleCanvas({
     };
   }, [isMapToolActive, flushBrushStroke]);
 
+  // กันคีย์บอร์ดมือถือสั่ง Resize Stage จนจอกระตุก/กล้องเพี้ยน (MOB#9)
   useEffect(() => {
     const updateSize = () => {
-      const vv = window.visualViewport;
-      setViewport({
-        width: Math.round(vv?.width || window.innerWidth),
-        height: Math.round(vv?.height || window.innerHeight),
-      });
+      const activeTag = document.activeElement?.tagName;
+      const isTyping = activeTag === 'INPUT' || activeTag === 'TEXTAREA';
+      const nextW = Math.round(window.innerWidth);
+      const nextH = Math.round(window.innerHeight);
+
+      if (isTyping && Math.abs(nextW - lastViewportWidthRef.current) < 4) {
+        return;
+      }
+      lastViewportWidthRef.current = nextW;
+      setViewport((prev) =>
+        prev.width === nextW && prev.height === nextH
+          ? prev
+          : { width: nextW, height: nextH }
+      );
     };
     window.addEventListener('resize', updateSize);
-    window.visualViewport?.addEventListener('resize', updateSize);
+    window.addEventListener('orientationchange', updateSize);
     return () => {
       window.removeEventListener('resize', updateSize);
-      window.visualViewport?.removeEventListener('resize', updateSize);
+      window.removeEventListener('orientationchange', updateSize);
     };
   }, []);
 
@@ -461,6 +494,17 @@ export default function BattleCanvas({
     });
   }, [stageRef, map?.sceneId, boardW, boardH]);
 
+  // ล้าง cameraFxRef เฉพาะตอน Unmount (FE#29)
+  useEffect(() => {
+    const fxState = cameraFxRef.current;
+    return () => {
+      for (const t of fxState.timers) clearTimeout(t);
+      fxState.timers.clear();
+      fxState.shakeAnim?.stop();
+      fxState.dimAnim?.stop();
+    };
+  }, []);
+
   useEffect(() => {
     const latest = vfxList[vfxList.length - 1];
     if (!latest || latest.id === lastProcessedVfxIdRef.current) return;
@@ -478,15 +522,6 @@ export default function BattleCanvas({
       !isMissedOrFumble &&
       (latest.targets || []).some((t) => t.kind === 'damage' || t.kind === 'crit');
 
-    const layers = [
-      staticBoardLayerRef.current,
-      baseLayerRef.current,
-      tokenLayerRef.current,
-      vfxLayerRef.current,
-    ].filter(Boolean);
-    const dimNode = dimOverlayRef.current;
-    const flashNode = flashOverlayRef.current;
-
     const shakePower = isMissedOrFumble
       ? 0
       : isBurst
@@ -500,82 +535,92 @@ export default function BattleCanvas({
               : 0;
     const shakeMs = isBurst ? 640 : isCrit ? 450 : isHeavy ? 320 : 220;
 
-    let shakeAnim = null;
-    let dimAnim = null;
-
+    const fxState = cameraFxRef.current;
     const shouldDim = !isMissedOrFumble && (isBurst || isCrit || tl.style === 'wrath_of_lightning');
-    const dimTimer = setTimeout(() => {
-      if (!shouldDim || !dimNode) return;
-      const dimLayer = dimNode.getLayer();
-      const dimDur = isBurst ? 2500 : 1350;
-      const peakOpacity = isBurst ? 0.56 : 0.34;
 
-      dimAnim = new Konva.Animation((frame) => {
-        if (!frame) return;
-        const p = Math.min(1, frame.time / dimDur);
-        const op =
-          p < 0.14
-            ? (p / 0.14) * peakOpacity
-            : p < 0.72
-              ? peakOpacity
-              : (1 - (p - 0.72) / 0.28) * peakOpacity;
-        dimNode.opacity(Math.max(0, op));
-        if (p >= 1) {
-          dimNode.opacity(0);
-          dimAnim.stop();
-        }
-      }, dimLayer);
-      dimAnim.start();
-    }, tl.castStartMs);
+    if (shouldDim) {
+      const dimTimer = setTimeout(() => {
+        fxState.timers.delete(dimTimer);
+        const dimNode = dimOverlayRef.current;
+        if (!dimNode) return;
+        const dimLayer = dimNode.getLayer();
+        if (!dimLayer) return;
 
-    const impactTimer = setTimeout(() => {
-      if (shakePower <= 0 || layers.length === 0) return;
+        fxState.dimAnim?.stop();
+        const dimDur = isBurst ? 2500 : 1350;
+        const peakOpacity = isBurst ? 0.56 : 0.34;
 
-      if (flashNode && shouldDim) {
-        flashNode.fill(latest.color || '#FFFBEB');
-      }
-
-      shakeAnim = new Konva.Animation((frame) => {
-        if (!frame) return;
-        const p = Math.min(1, frame.time / shakeMs);
-        const decay = Math.pow(1 - p, 2);
-        const ox = (Math.random() - 0.5) * 2 * shakePower * decay;
-        const oy = (Math.random() - 0.5) * 2 * shakePower * decay;
-
-        for (const lyr of layers) {
-          lyr.offsetX(ox);
-          lyr.offsetY(oy);
-        }
-
-        if (flashNode && shouldDim) {
-          const fp = Math.min(1, frame.time / 180);
-          flashNode.opacity(Math.max(0, (1 - fp) * (isBurst ? 0.28 : 0.18)));
-        }
-
-        if (p >= 1) {
-          for (const lyr of layers) {
-            lyr.offsetX(0);
-            lyr.offsetY(0);
+        const dimAnim = new Konva.Animation((frame) => {
+          if (!frame) return;
+          const p = Math.min(1, frame.time / dimDur);
+          const op =
+            p < 0.14
+              ? (p / 0.14) * peakOpacity
+              : p < 0.72
+                ? peakOpacity
+                : (1 - (p - 0.72) / 0.28) * peakOpacity;
+          dimNode.opacity(Math.max(0, op));
+          if (p >= 1) {
+            dimNode.opacity(0);
+            dimAnim.stop();
+            if (fxState.dimAnim === dimAnim) fxState.dimAnim = null;
           }
-          if (flashNode) flashNode.opacity(0);
-          shakeAnim.stop();
-        }
-      }, layers);
-      shakeAnim.start();
-    }, tl.impactMs);
+        }, dimLayer);
+        fxState.dimAnim = dimAnim;
+        dimAnim.start();
+      }, tl.castStartMs);
+      fxState.timers.add(dimTimer);
+    }
 
-    return () => {
-      clearTimeout(dimTimer);
-      clearTimeout(impactTimer);
-      shakeAnim?.stop();
-      dimAnim?.stop();
-      for (const lyr of layers) {
-        lyr.offsetX(0);
-        lyr.offsetY(0);
-      }
-      if (dimNode) dimNode.opacity(0);
-      if (flashNode) flashNode.opacity(0);
-    };
+    if (shakePower > 0) {
+      const impactTimer = setTimeout(() => {
+        fxState.timers.delete(impactTimer);
+        const layers = [
+          staticBoardLayerRef.current,
+          baseLayerRef.current,
+          tokenLayerRef.current,
+          vfxLayerRef.current,
+        ].filter(Boolean);
+        const flashNode = flashOverlayRef.current;
+        if (layers.length === 0) return;
+
+        fxState.shakeAnim?.stop();
+        if (flashNode && shouldDim) {
+          flashNode.fill(latest.color || '#FFFBEB');
+        }
+
+        const shakeAnim = new Konva.Animation((frame) => {
+          if (!frame) return;
+          const p = Math.min(1, frame.time / shakeMs);
+          const decay = Math.pow(1 - p, 2);
+          const ox = (Math.random() - 0.5) * 2 * shakePower * decay;
+          const oy = (Math.random() - 0.5) * 2 * shakePower * decay;
+
+          for (const lyr of layers) {
+            lyr.offsetX(ox);
+            lyr.offsetY(oy);
+          }
+
+          if (flashNode && shouldDim) {
+            const fp = Math.min(1, frame.time / 180);
+            flashNode.opacity(Math.max(0, (1 - fp) * (isBurst ? 0.28 : 0.18)));
+          }
+
+          if (p >= 1) {
+            for (const lyr of layers) {
+              lyr.offsetX(0);
+              lyr.offsetY(0);
+            }
+            if (flashNode) flashNode.opacity(0);
+            shakeAnim.stop();
+            if (fxState.shakeAnim === shakeAnim) fxState.shakeAnim = null;
+          }
+        }, layers);
+        fxState.shakeAnim = shakeAnim;
+        shakeAnim.start();
+      }, tl.impactMs);
+      fxState.timers.add(impactTimer);
+    }
   }, [vfxList]);
 
   const hitEventByToken = useMemo(() => {
@@ -603,6 +648,7 @@ export default function BattleCanvas({
     const radiusFt = spec.radiusFt ?? 1;
     const widthFt = spec.widthFt ?? 3;
     const accent = ab.vfxColor || caster.color || '#F2C679';
+    const casterSpan = getTokenSpan(caster);
 
     const selectedToken = visibleDisplayTokens.find((t) => t.id === selectedTokenId) || null;
     const livingTokens = visibleDisplayTokens.filter((t) => (t.hp ?? 0) > 0);
@@ -616,8 +662,7 @@ export default function BattleCanvas({
       for (let c = minC; c <= maxC; c++) {
         for (let r = minR; r <= maxR; r++) {
           if (c === Math.round(caster.col) && r === Math.round(caster.row)) continue;
-          if (getMovementBlockReason(map, c, r)) continue;
-          if (!isTileOccupied(tokens, c, r, caster.id)) {
+          if (canOccupyFootprint(map, tokens, c, r, casterSpan, caster.id, cols, rows)) {
             validTiles.push({ col: c, row: r });
           }
         }
@@ -672,7 +717,7 @@ export default function BattleCanvas({
     }
 
     let highlightedTokens = [];
-    let chainOrigin = null;
+    let chainSequence = [];
 
     if (shape === 'line' && lineTiles.length > 0) {
       const beamSet = new Set(lineTiles.map((cell) => `${cell.col},${cell.row}`));
@@ -712,6 +757,7 @@ export default function BattleCanvas({
         return true;
       });
 
+      // พรีวิวสายฟ้าชิ่งต่อเป็นทอดๆ ตรงกับสูตรจริงฝั่ง Server (FE#28)
       if (shape === 'chain') {
         const hoveredEnemy = hoverTile
           ? highlightedTokens.find((t) =>
@@ -720,10 +766,37 @@ export default function BattleCanvas({
               )
             )
           : null;
-        chainOrigin =
+        const primary =
           hoveredEnemy ||
           highlightedTokens.find((t) => t.id === selectedTokenId) ||
           null;
+
+        if (primary) {
+          const hasConductive = (primary.statuses || []).some((s) => s.id === 'conductive');
+          const maxTargets =
+            (spec.maxTargets || 3) + (hasConductive ? ab.flags?.synergyExtraTargets || 0 : 0);
+          const chainR = spec.chainRadiusFt ?? 2;
+          const seq = [primary];
+          const visited = new Set([primary.id]);
+          let pivot = primary;
+
+          while (seq.length < maxTargets) {
+            const nextCand = livingTokens
+              .filter(
+                (t) =>
+                  !visited.has(t.id) &&
+                  t.role !== caster.role &&
+                  t.role !== 'npc' &&
+                  getTokenDistanceFt(pivot, t) <= chainR
+              )
+              .sort((a, b) => getTokenDistanceFt(pivot, a) - getTokenDistanceFt(pivot, b))[0];
+            if (!nextCand) break;
+            seq.push(nextCand);
+            visited.add(nextCand.id);
+            pivot = nextCand;
+          }
+          chainSequence = seq;
+        }
       }
     } else if (shape === 'self') {
       highlightedTokens = [caster];
@@ -744,7 +817,7 @@ export default function BattleCanvas({
       lineTiles,
       lineEnd,
       highlightedTokens,
-      chainOrigin,
+      chainSequence,
     };
   }, [combatPhase, targetingAbility, tokens, visibleDisplayTokens, hoverTile, selectedTokenId, cols, rows, map]);
 
@@ -783,6 +856,11 @@ export default function BattleCanvas({
 
     const inCombatPhase = !isPrepMode && (combatPhase === 'active' || combatPhase === 'rolling');
 
+    // ล็อกการลากมอนสเตอร์ที่กำลังง้างมือรอ Reaction (FE#32)
+    if (!gmBypass && reactionPrompt?.pendingAttack && reactionPrompt.actorTokenId === token.id) {
+      return false;
+    }
+
     if (isGM) {
       if (gmBypass || isPrepMode || !inCombatPhase) return true;
       if ((token.hp ?? 0) <= 0) return false;
@@ -801,15 +879,24 @@ export default function BattleCanvas({
     if (!isMine) return false;
     if ((token.hp ?? 0) <= 0) return false;
     if (combatPhase === 'rolling') return false;
+    // บังคับล็อกขาเฉพาะในฉากต่อสู้ เพื่อกันค้างในโหมดสำรวจ (FE#27)
     if (combatPhase === 'active') {
+      if ((token.statuses || []).some((s) => s.lockMove)) return false;
       if (activeTurnTokenId !== token.id) return false;
       if (getRemainingMoveFt(token) <= 0) return false;
     }
-    if ((token.statuses || []).some((s) => s.lockMove)) return false;
     return true;
   };
 
-  const handleTokenSelect = (tokenId) => {
+  const finishAbilityCast = (payload) => {
+    socketActions.castAbility(payload);
+    if (targetingAbility?.fromReactionPromptId) {
+      clearReactionPrompt(targetingAbility.fromReactionPromptId);
+    }
+    clearTargeting();
+  };
+
+  const handleTokenSelect = (tokenId, isTouch = false) => {
     if (isMapToolActive) return;
     onSelectPortal?.(null);
     selectToken(tokenId);
@@ -823,6 +910,7 @@ export default function BattleCanvas({
     const spec = ab.targeting || { shape: 'single', affects: 'enemies' };
     const shape = spec.shape || 'single';
     const rangeFt = spec.rangeFt ?? 0;
+    const clickedDisplayName = getDisplayTokenName(clicked, isGM);
 
     if (shape === 'tile') {
       useRoomStore.getState().setError('ช่องนั้นมีตัวละครอื่นยืนอยู่ กรุณาแตะช่องพื้นว่างสีสว่างเพื่อวาร์ป');
@@ -834,15 +922,19 @@ export default function BattleCanvas({
         useRoomStore.getState().setError('กรุณาแตะช่องหรือศัตรูในทิศทางที่ต้องการปลดปล่อยลำแสง');
         return;
       }
-      socketActions.castAbility({
+      const aimTile = { col: Math.round(clicked.col), row: Math.round(clicked.row) };
+      if (isTouch && (hoverTile?.col !== aimTile.col || hoverTile?.row !== aimTile.row)) {
+        setHoverTile(aimTile);
+        return;
+      }
+      finishAbilityCast({
         roomCode: room.code,
         casterTokenId: caster.id,
         abilityId: ab.id,
         targetTokenId: clicked.id,
-        targetTile: { col: Math.round(clicked.col), row: Math.round(clicked.row) },
+        targetTile: aimTile,
         rollMode: targetingAbility.rollMode,
       });
-      clearTargeting();
       return;
     }
 
@@ -852,35 +944,38 @@ export default function BattleCanvas({
         useRoomStore.getState().setError(`ไกลเกินระยะวาง AoE! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
         return;
       }
-      socketActions.castAbility({
+      const aimTile = { col: Math.round(clicked.col), row: Math.round(clicked.row) };
+      if (isTouch && (hoverTile?.col !== aimTile.col || hoverTile?.row !== aimTile.row)) {
+        setHoverTile(aimTile);
+        return;
+      }
+      finishAbilityCast({
         roomCode: room.code,
         casterTokenId: caster.id,
         abilityId: ab.id,
         targetTokenId: clicked.id,
-        targetTile: { col: Math.round(clicked.col), row: Math.round(clicked.row) },
+        targetTile: aimTile,
         rollMode: targetingAbility.rollMode,
       });
-      clearTargeting();
       return;
     }
 
     if (shape === 'self_aura' || shape === 'self') {
-      socketActions.castAbility({
+      finishAbilityCast({
         roomCode: room.code,
         casterTokenId: caster.id,
         abilityId: ab.id,
         targetTokenId: clicked.id,
         rollMode: targetingAbility.rollMode,
       });
-      clearTargeting();
       return;
     }
 
     if ((clicked.hp ?? 0) <= 0) {
-      useRoomStore.getState().setError(`${clicked.name} สิ้นชีพไปแล้ว ห้ามใช้สกิลใส่`);
+      useRoomStore.getState().setError(`${clickedDisplayName} สิ้นชีพไปแล้ว ห้ามใช้สกิลใส่`);
       return;
     }
-    if (spec.affects === 'enemies' && clicked.role === caster.role) {
+    if (spec.affects === 'enemies' && (clicked.role === caster.role || clicked.role === 'npc')) {
       useRoomStore.getState().setError('ท่านี้ใช้โจมตีศัตรูเท่านั้น กรุณาแตะเลือกศัตรู');
       return;
     }
@@ -894,27 +989,26 @@ export default function BattleCanvas({
       return;
     }
 
-    socketActions.castAbility({
+    finishAbilityCast({
       roomCode: room.code,
       casterTokenId: caster.id,
       abilityId: ab.id,
       targetTokenId: clicked.id,
       rollMode: targetingAbility.rollMode,
     });
-    clearTargeting();
   };
 
-  const handleStageClickOrTap = (e) => {
+  const handleStageClickOrTap = (e, isTouch = false) => {
     if (isPaintBrush) return;
     if (e.target !== e.target.getStage()) return;
-
     const pointer = stageRef.current?.getPointerPosition();
     if (pointer && pointerDownRef.current) {
       const moved = Math.hypot(
         pointer.x - pointerDownRef.current.x,
         pointer.y - pointerDownRef.current.y
       );
-      if (moved > 8) return;
+      // ขยายเกณฑ์แตะนิ้วบนมือถือเป็น 18px เพื่อไม่ให้แตะช่องหลุดง่าย (MOB#8)
+      if (moved > (isTouch ? 18 : 8)) return;
     }
 
     if (isPlacementTool && room?.code) {
@@ -994,7 +1088,12 @@ export default function BattleCanvas({
         useRoomStore.getState().setError('กรุณาแตะช่องในทิศทางที่ต้องการปลดปล่อยลำแสง');
         return;
       }
-      socketActions.castAbility({
+      // แตะครั้งที่ 1 บนมือถือวางพรีวิวก่อน แตะซ้ำหรือกดปุ่มยืนยันเพื่อยิง (MOB#7)
+      if (isTouch && (hoverTile?.col !== tile.col || hoverTile?.row !== tile.row)) {
+        setHoverTile(tile);
+        return;
+      }
+      finishAbilityCast({
         roomCode: room.code,
         casterTokenId: caster.id,
         abilityId: ab.id,
@@ -1002,7 +1101,6 @@ export default function BattleCanvas({
         targetTile: tile,
         rollMode: targetingAbility.rollMode,
       });
-      clearTargeting();
       return;
     }
 
@@ -1015,16 +1113,24 @@ export default function BattleCanvas({
         useRoomStore.getState().setError(`ไกลเกินระยะวาร์ป! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
         return;
       }
-      const blockMsg = getMovementBlockReason(map, tile.col, tile.row);
-      if (blockMsg) {
-        useRoomStore.getState().setError(blockMsg);
+      const casterSpan = getTokenSpan(caster);
+      if (!canOccupyFootprint(map, tokens, tile.col, tile.row, casterSpan, caster.id, cols, rows)) {
+        const blockMsg = getMovementBlockReason(map, tile.col, tile.row);
+        useRoomStore
+          .getState()
+          .setError(blockMsg || 'ช่องนั้นมีสิ่งกีดขวางหรือตัวละครอื่นยืนอยู่ ไม่สามารถวาร์ปทับได้');
         return;
       }
-      if (isTileOccupied(tokens, tile.col, tile.row, caster.id)) {
-        useRoomStore.getState().setError('ช่องนั้นมีตัวละครอื่นยืนอยู่ ไม่สามารถวาร์ปทับได้');
+      // แตะครั้งที่ 1 บนมือถือไฮไลต์ช่องก่อน แตะซ้ำเพื่อวาร์ป (ยกเว้นวาร์ปด่วนจาก Reaction ที่ให้วาร์ปทันทีใน 1 แตะ)
+      if (
+        isTouch &&
+        !targetingAbility.fromReactionPromptId &&
+        (hoverTile?.col !== tile.col || hoverTile?.row !== tile.row)
+      ) {
+        setHoverTile(tile);
         return;
       }
-      socketActions.castAbility({
+      finishAbilityCast({
         roomCode: room.code,
         casterTokenId: caster.id,
         abilityId: ab.id,
@@ -1032,7 +1138,6 @@ export default function BattleCanvas({
         targetTile: tile,
         rollMode: targetingAbility.rollMode,
       });
-      clearTargeting();
       return;
     }
 
@@ -1041,7 +1146,11 @@ export default function BattleCanvas({
         useRoomStore.getState().setError(`จุดวาง AoE ไกลเกินระยะ! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
         return;
       }
-      socketActions.castAbility({
+      if (isTouch && (hoverTile?.col !== tile.col || hoverTile?.row !== tile.row)) {
+        setHoverTile(tile);
+        return;
+      }
+      finishAbilityCast({
         roomCode: room.code,
         casterTokenId: caster.id,
         abilityId: ab.id,
@@ -1049,22 +1158,22 @@ export default function BattleCanvas({
         targetTile: tile,
         rollMode: targetingAbility.rollMode,
       });
-      clearTargeting();
       return;
     }
 
     if (shape === 'self_aura' || shape === 'self') {
       const r = shape === 'self' ? 0 : spec.radiusFt ?? 1;
       if (dist <= r) {
-        socketActions.castAbility({
+        finishAbilityCast({
           roomCode: room.code,
           casterTokenId: caster.id,
           abilityId: ab.id,
           targetTokenId: caster.id,
           rollMode: targetingAbility.rollMode,
         });
+      } else {
+        clearTargeting();
       }
-      clearTargeting();
       return;
     }
 
@@ -1098,8 +1207,10 @@ export default function BattleCanvas({
     const stage = stageRef.current;
     if (!stage) return;
 
-    const oldScale = stage.scaleX();
     const pointer = stage.getPointerPosition();
+    if (!pointer) return;
+
+    const oldScale = stage.scaleX();
     const mousePointTo = {
       x: (pointer.x - stage.x()) / oldScale,
       y: (pointer.y - stage.y()) / oldScale,
@@ -1224,7 +1335,18 @@ export default function BattleCanvas({
     }
   };
 
+  // อัปเดตไม้บรรทัด BFS เฉพาะตอนเปลี่ยนช่องเป้าหมาย (เลิก Re-render ทั้งกระดาน 60fps — FE#25, FE#26)
   const handleDragStep = (token, pos, shouldEmit) => {
+    if (shouldEmit && room?.code) {
+      socketActions.dragPreview({
+        roomCode: room.code,
+        tokenId: token.id,
+        characterId: token.characterId || '',
+        x: pos.x,
+        y: pos.y,
+      });
+    }
+
     const span = getTokenSpan(token);
     const mapped = pxToTokenGridPos(
       pos.x,
@@ -1235,85 +1357,102 @@ export default function BattleCanvas({
       tileSize,
       !freePlacement
     );
-    const distFt = getGridDistanceFt(
-      Math.round(token.col),
-      Math.round(token.row),
-      Math.round(mapped.col),
-      Math.round(mapped.row)
-    );
-
+    const targetCol = Math.round(mapped.col);
+    const targetRow = Math.round(mapped.row);
     const bypass = Boolean(isGM && (gmBypass || isPrepMode));
-    const usePoolForRuler =
-      combatPhase === 'active' && token.role !== 'npc' && !bypass;
+    const usePoolForRuler = combatPhase === 'active' && token.role !== 'npc' && !bypass;
+
+    const rulerKey = `${token.id}:${targetCol}:${targetRow}:${freePlacement ? 'F' : 'G'}:${bypass ? 'B' : 'N'}`;
+    if (rulerKey === lastRulerKeyRef.current) return;
+    lastRulerKeyRef.current = rulerKey;
+
     const maxFt = usePoolForRuler
       ? getRemainingMoveFt(token)
       : token.speedFt || BOARD_CONFIG.DEFAULT_SPEED_FT;
 
     const movedEnough = Math.hypot(mapped.col - token.col, mapped.row - token.row) > 0.05;
-    const blockReason =
-      !bypass && movedEnough ? checkFootprintBlocked(map, mapped.col, mapped.row, span) : '';
+    let distFt = getGridDistanceFt(
+      Math.round(token.col),
+      Math.round(token.row),
+      targetCol,
+      targetRow
+    );
+    let blocked = false;
+    let blockLabel = '🧱 กำแพง!';
+    let pathPoints = null;
+
+    if (usePoolForRuler && movedEnough) {
+      const pathRes = findShortestPathFt(map, tokens, token, targetCol, targetRow, 40);
+      if (pathRes.reachable) {
+        distFt = pathRes.distanceFt;
+        if (Array.isArray(pathRes.path) && pathRes.path.length > 1) {
+          pathPoints = [];
+          for (const step of pathRes.path) {
+            const p = getTokenCenterPx({ col: step.col, row: step.row, size: span }, tileSize);
+            pathPoints.push(p.x, p.y);
+          }
+        }
+      } else {
+        blocked = true;
+        blockLabel = formatBlockShortLabel(pathRes.reason);
+      }
+    } else if (!bypass && movedEnough) {
+      const blockReason = checkFootprintBlocked(map, targetCol, targetRow, span);
+      if (blockReason) {
+        blocked = true;
+        blockLabel = formatBlockShortLabel(blockReason);
+      }
+    }
+
+    const fromPx = getTokenCenterPx(token, tileSize);
+    const toPx = getTokenCenterPx({ col: targetCol, row: targetRow, size: span }, tileSize);
 
     setRuler({
-      from: getTokenCenterPx(token, tileSize),
-      to: pos,
-      targetCol: Math.round(mapped.col),
-      targetRow: Math.round(mapped.row),
+      from: fromPx,
+      to: toPx,
+      pathPoints,
+      targetCol,
+      targetRow,
       span,
       freeMode: freePlacement,
       distFt,
       maxFt,
-      blocked: Boolean(blockReason),
-      blockLabel: blockReason.startsWith('🚪')
-        ? '🚪 ประตูปิด!'
-        : blockReason.startsWith('🌊')
-          ? '🌊 ขวางทาง!'
-          : '🧱 กำแพง!',
+      blocked,
+      blockLabel,
     });
-
-    if (shouldEmit && room?.code) {
-      socketActions.dragPreview({
-        roomCode: room.code,
-        tokenId: token.id,
-        characterId: token.characterId || '',
-        x: pos.x,
-        y: pos.y,
-      });
-    }
   };
 
   const handleDragFinish = (token, col, row) => {
+    lastRulerKeyRef.current = '';
     setRuler(null);
 
     const span = getTokenSpan(token);
     const bypass = Boolean(isGM && (gmBypass || isPrepMode));
     const movedEnough = Math.hypot(col - token.col, row - token.row) > 0.01;
-    const distFt = getGridDistanceFt(
-      Math.round(token.col),
-      Math.round(token.row),
-      Math.round(col),
-      Math.round(row)
-    );
+    const enforceMovePool = combatPhase === 'active' && token.role !== 'npc' && !bypass;
 
-    if (!bypass && movedEnough) {
-      const blockMsg = checkFootprintBlocked(map, col, row, span);
-      if (blockMsg) {
-        useRoomStore.getState().setError(blockMsg);
+    if (enforceMovePool && movedEnough) {
+      const pathRes = findShortestPathFt(map, tokens, token, col, row, 40);
+      if (!pathRes.reachable) {
+        useRoomStore.getState().setError(pathRes.reason || 'ไม่สามารถเดินไปยังช่องนั้นได้');
         commitTokenMove(token.id, token.col, token.row);
         return false;
       }
-    }
 
-    const enforceMovePool =
-      combatPhase === 'active' && token.role !== 'npc' && !bypass;
-
-    if (enforceMovePool) {
       const moveLeft = getRemainingMoveFt(token);
-      if (distFt > moveLeft) {
+      if (pathRes.distanceFt > moveLeft) {
         useRoomStore
           .getState()
           .setError(
-            `👣 ${token.name} ระยะเดินไม่พอ! เหลืออีก ${moveLeft} ft ในเทิร์นนี้ (พยายามเดิน ${distFt} ft)`
+            `👣 ${token.name} ระยะเดินไม่พอ! เส้นทางอ้อมสิ่งกีดขวางยาว ${pathRes.distanceFt} ft (เหลือ ${moveLeft} ft ในเทิร์นนี้)`
           );
+        commitTokenMove(token.id, token.col, token.row);
+        return false;
+      }
+    } else if (!bypass && movedEnough) {
+      const blockMsg = checkFootprintBlocked(map, col, row, span);
+      if (blockMsg) {
+        useRoomStore.getState().setError(blockMsg);
         commitTokenMove(token.id, token.col, token.row);
         return false;
       }
@@ -1349,8 +1488,8 @@ export default function BattleCanvas({
       onTouchStart={handleTouchStart}
       onTouchMove={handleTouchMove}
       onTouchEnd={handleTouchEnd}
-      onClick={handleStageClickOrTap}
-      onTap={handleStageClickOrTap}
+      onClick={(e) => handleStageClickOrTap(e, false)}
+      onTap={(e) => handleStageClickOrTap(e, true)}
       onContextMenu={(e) => {
         e.evt.preventDefault();
         if (targetingAbility) {
@@ -1397,6 +1536,7 @@ export default function BattleCanvas({
 
         <MapLightGlowOverlay
           tokens={visibleDisplayTokens}
+          dragPreviews={dragPreviews}
           ambientLight={ambientLight}
           tileSize={tileSize}
         />
@@ -1432,7 +1572,7 @@ export default function BattleCanvas({
                 );
               })()}
 
-            {/* กรอบเล็งลำแสงกว้าง 3 ช่องพาดยาวสุดขอบแมพ (ลมหายใจมังกรดารา) */}
+            {/* กรอบเล็งลำแสงกว้าง 3 ช่องพาดยาวสุดขอบแมพ */}
             {targetingVisual.shape === 'line' &&
               targetingVisual.lineTiles.length > 0 && (() => {
                 const originPx = getTokenCenterPx(targetingVisual.caster, tileSize);
@@ -1544,11 +1684,18 @@ export default function BattleCanvas({
                 );
               })()}
 
+            {/* พรีวิวสายฟ้าชิ่งต่อเป็นทอดๆ ทีละเป้าหมาย (FE#28) */}
             {targetingVisual.shape === 'chain' &&
-              targetingVisual.chainOrigin && (() => {
+              targetingVisual.chainSequence.length > 0 && (() => {
+                const pts = [];
+                for (const tok of targetingVisual.chainSequence) {
+                  const p = getTokenCenterPx(tok, tileSize);
+                  pts.push(p.x, p.y);
+                }
+                const first = targetingVisual.chainSequence[0];
                 const chainBox = getAreaBoxPx(
-                  targetingVisual.chainOrigin.col,
-                  targetingVisual.chainOrigin.row,
+                  first.col,
+                  first.row,
                   targetingVisual.chainRadiusFt,
                   cols,
                   rows,
@@ -1556,18 +1703,45 @@ export default function BattleCanvas({
                   4
                 );
                 return (
-                  <Rect
-                    x={chainBox.x}
-                    y={chainBox.y}
-                    width={chainBox.width}
-                    height={chainBox.height}
-                    cornerRadius={10}
-                    fill="rgba(255, 215, 88, 0.16)"
-                    stroke="#FFD758"
-                    strokeWidth={2}
-                    dash={[5, 4]}
-                    perfectDrawEnabled={false}
-                  />
+                  <Group>
+                    <Rect
+                      x={chainBox.x}
+                      y={chainBox.y}
+                      width={chainBox.width}
+                      height={chainBox.height}
+                      cornerRadius={10}
+                      fill="rgba(255, 215, 88, 0.12)"
+                      stroke="#FFD758"
+                      strokeWidth={1.6}
+                      dash={[5, 4]}
+                      perfectDrawEnabled={false}
+                    />
+                    {pts.length >= 4 && (
+                      <Line
+                        points={pts}
+                        stroke="#FFD758"
+                        strokeWidth={3.2}
+                        dash={[8, 4]}
+                        lineCap="round"
+                        lineJoin="round"
+                        perfectDrawEnabled={false}
+                      />
+                    )}
+                    {targetingVisual.chainSequence.map((tok, i) => {
+                      const p = getTokenCenterPx(tok, tileSize);
+                      return (
+                        <Circle
+                          key={`chain-hop-${tok.id}`}
+                          x={p.x}
+                          y={p.y}
+                          radius={getTokenSpan(tok) === 2 ? tileSize * 1.02 : tileSize * 0.56}
+                          stroke={i === 0 ? '#FFFBEB' : '#FFD758'}
+                          strokeWidth={2.6}
+                          perfectDrawEnabled={false}
+                        />
+                      );
+                    })}
+                  </Group>
                 );
               })()}
 
@@ -1660,9 +1834,9 @@ export default function BattleCanvas({
         ))}
       </Layer>
 
-      {/* เลเยอร์ 4: ม่านแนวสายตา/หมอกบังตา, กรอบพู่กัน GM, หรี่ฉาก, แฟลชปะทะ, ไม้บรรทัด, Ping, ลูกเต๋า และตัวเลขดาเมจ */}
+      {/* เลเยอร์ 4: ม่านแนวสายตา + หมอกบังตา (ซ้อนร่วมกันได้ — FE#30), กรอบพู่กัน GM, หรี่ฉาก, แฟลชปะทะ, ไม้บรรทัด BFS, Ping, ลูกเต๋า และตัวเลขดาเมจ */}
       <Layer ref={vfxLayerRef} listening={false}>
-        {visionMode === 'dynamic' ? (
+        {visionMode === 'dynamic' && (
           <MapDynamicVisionOverlay
             visionStates={visionResult?.tileStates || null}
             cols={cols}
@@ -1670,16 +1844,16 @@ export default function BattleCanvas({
             isGM={isGM}
             tileSize={tileSize}
           />
-        ) : (
-          <MapFogOverlay
-            fogEnabled={fogEnabled}
-            fogTiles={fogTiles}
-            previewKeys={brushPreviewKeys}
-            toolMode={mapToolMode}
-            isGM={isGM}
-            tileSize={tileSize}
-          />
         )}
+
+        <MapFogOverlay
+          fogEnabled={fogEnabled}
+          fogTiles={fogTiles}
+          previewKeys={brushPreviewKeys}
+          toolMode={mapToolMode}
+          isGM={isGM}
+          tileSize={tileSize}
+        />
 
         {isMapToolActive && (
           <MapBrushCursor
@@ -1715,16 +1889,21 @@ export default function BattleCanvas({
         {ruler && (ruler.blocked || (!ruler.freeMode && ruler.distFt > 0)) && (
           <Group>
             <Line
-              points={[ruler.from.x, ruler.from.y, ruler.to.x, ruler.to.y]}
+              points={
+                ruler.pathPoints && ruler.pathPoints.length >= 4
+                  ? ruler.pathPoints
+                  : [ruler.from.x, ruler.from.y, ruler.to.x, ruler.to.y]
+              }
               stroke={rulerColor}
-              strokeWidth={3}
+              strokeWidth={3.2}
               dash={[8, 6]}
               lineCap="round"
+              lineJoin="round"
               perfectDrawEnabled={false}
             />
             <Label
-              x={(ruler.from.x + ruler.to.x) / 2}
-              y={(ruler.from.y + ruler.to.y) / 2 - 14}
+              x={ruler.to.x}
+              y={ruler.to.y - (ruler.span === 2 ? 56 : 36)}
             >
               <Tag
                 fill="#12141E"
@@ -1759,17 +1938,13 @@ export default function BattleCanvas({
           const caster = visibleDisplayTokens.find((tok) => tok.id === vfx.casterId);
           if (!caster && !vfx.origin) return null;
           if (!isGM && !caster && vfx.origin) {
+            if (fogEnabled && isTileFogged(fogEnabled, fogTiles, vfx.origin.col, vfx.origin.row)) {
+              return null;
+            }
             if (
               visionMode === 'dynamic' &&
               visionResult &&
               !visionResult.visibleKeys.has(tileKey(vfx.origin.col, vfx.origin.row))
-            ) {
-              return null;
-            }
-            if (
-              visionMode === 'manual' &&
-              fogEnabled &&
-              isTileFogged(fogEnabled, fogTiles, vfx.origin.col, vfx.origin.row)
             ) {
               return null;
             }

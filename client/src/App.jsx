@@ -20,15 +20,21 @@ import {
 import {
   BOARD_CONFIG,
   getTokenDistanceFt,
+  getTokenOccupiedTiles,
   getTokenSpan,
 } from '@shared/gameRules.js';
-import { LIGHT_PRESETS } from '@shared/mapPresets.js';
+import {
+  LIGHT_PRESETS,
+  isTileFogged,
+  tileKey,
+} from '@shared/mapPresets.js';
 import {
   getDisplayTokenName,
   parseDialogueScript,
 } from '@shared/tokenForge.js';
 import { computeSceneVisibility } from '@shared/visionEngine.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
+import { socket } from './services/socket.js';
 import { useAuthStore } from './store/useAuthStore.js';
 import { useRoomStore } from './store/useRoomStore.js';
 import { useMapStore, applyVfxOverrides } from './store/useMapStore.js';
@@ -150,6 +156,7 @@ export default function App() {
   const [thoughtTokenId, setThoughtTokenId] = useState(null);
   const [selectedPortalId, setSelectedPortalId] = useState(null);
   const [monsterAttackMode, setMonsterAttackMode] = useState('melee');
+  const [monsterRollMode, setMonsterRollMode] = useState('normal');
 
   const session = useAuthStore((s) => s.session);
   const logout = useAuthStore((s) => s.logout);
@@ -176,6 +183,7 @@ export default function App() {
   const combatRound = useCombatStore((s) => s.round);
   const combatOrder = useCombatStore((s) => s.order);
   const combatTurnIndex = useCombatStore((s) => s.turnIndex);
+  const reactionPrompt = useCombatStore((s) => s.reactionPrompt);
   const rollPrompt = useCombatStore((s) => s.rollPrompt);
 
   const tokens = useMemo(
@@ -183,19 +191,56 @@ export default function App() {
     [rawTokens, vfxOverrides]
   );
 
-  const isPlayerInDarkness = useMemo(() => {
-    if (!session || session.mode === 'gm') return false;
-    if (!map || map.visionMode !== 'dynamic' || map.ambientLight !== 'dark') return false;
+  const isGMSession = session?.mode === 'gm';
+
+  // คำนวณแนวสายตาผู้เล่นครั้งเดียว ใช้ร่วมกันทั้งแบนเนอร์ความมืดและการซ่อนการ์ดศัตรูใต้หมอก (FE#34, FE#35)
+  const playerVisibility = useMemo(() => {
+    if (!session || isGMSession || !map || map.visionMode !== 'dynamic') return null;
 
     const myId = session.character?.blueprint?.id || '';
     const myName = session.character?.blueprint?.nameTh || '';
     const myHero = tokens.find(
       (t) => (myId && t.characterId === myId) || (myName && t.name === myName)
     );
-    if (!myHero || (myHero.hp ?? 0) <= 0) return false;
+    const viewers =
+      myHero && (myHero.hp ?? 0) > 0
+        ? [myHero]
+        : tokens.filter((t) => t.role === 'hero' && (t.hp ?? 0) > 0);
 
-    return computeSceneVisibility(map, tokens, [myHero]).isInDarkness;
-  }, [session, map, tokens]);
+    return computeSceneVisibility(map, tokens, viewers);
+  }, [session, isGMSession, map, tokens]);
+
+  const isPlayerInDarkness = Boolean(
+    !isGMSession && map?.ambientLight === 'dark' && playerVisibility?.isInDarkness
+  );
+
+  // ตรวจว่าโทเคนที่เลือกอยู่ยังอยู่ในสายตาผู้เล่นหรือไม่ (กันข้อมูลรั่วเมื่อศัตรูเดินหนีเข้าหมอก — FE#35)
+  const isSelectedTokenHidden = useMemo(() => {
+    if (isGMSession || !selectedTokenId) return false;
+    const tok = tokens.find((t) => t.id === selectedTokenId);
+    if (!tok || tok.role === 'hero') return false;
+
+    const cells = getTokenOccupiedTiles(tok);
+    if (map?.fogEnabled && map?.fogTiles?.length > 0) {
+      const anyOutsideFog = cells.some(
+        (cell) => !isTileFogged(map.fogEnabled, map.fogTiles, cell.col, cell.row)
+      );
+      if (!anyOutsideFog) return true;
+    }
+    if (map?.visionMode === 'dynamic' && playerVisibility) {
+      const anyVisible = cells.some((cell) =>
+        playerVisibility.visibleKeys.has(tileKey(cell.col, cell.row))
+      );
+      if (!anyVisible) return true;
+    }
+    return false;
+  }, [isGMSession, selectedTokenId, tokens, map, playerVisibility]);
+
+  useEffect(() => {
+    if (isSelectedTokenHidden) {
+      selectToken(null);
+    }
+  }, [isSelectedTokenHidden, selectToken]);
 
   useEffect(() => {
     const handleFirstInteract = () => unlockAudio();
@@ -267,7 +312,10 @@ export default function App() {
   const myToken = myBlueprint
     ? tokens.find((t) => t.characterId === myBlueprint.id || t.name === myBlueprint.nameTh)
     : null;
-  const selectedToken = tokens.find((t) => t.id === selectedTokenId);
+
+  const selectedToken = !isSelectedTokenHidden
+    ? tokens.find((t) => t.id === selectedTokenId) || null
+    : null;
   const selectedVisual = resolveTokenVisual(selectedToken);
   const selectedDisplayName = getDisplayTokenName(selectedToken, isGM);
   const selectedScriptLines = parseDialogueScript(selectedToken?.dialogueScript);
@@ -289,6 +337,7 @@ export default function App() {
   const activeEntry = combatPhase === 'active' ? combatOrder[combatTurnIndex] : null;
   const isMyTurn = Boolean(myToken && activeEntry?.tokenId === myToken.id);
   const livingHeroes = tokens.filter((t) => t.role === 'hero' && (t.hp ?? 0) > 0);
+  const isPendingAttackActive = Boolean(reactionPrompt?.pendingAttack);
 
   const selectedEntry = selectedToken
     ? combatOrder.find((o) => o.tokenId === selectedToken.id)
@@ -303,17 +352,30 @@ export default function App() {
   const selectedMoveLeft = Number(selectedEntry?.movementLeftFt ?? selectedMaxMove);
   const selectedActionUsed = Boolean(selectedEntry?.actionUsed);
   const selectedEscapeStatuses = (selectedToken?.statuses || []).filter((s) => s.escapeStat);
+  const selectedSingleHitShield = Boolean(
+    selectedToken?.shieldBreakOnHit || selectedToken?.shieldCharges === 1
+  );
 
   const activeMonsterAbility =
     monsterAttackMode === 'ranged' ? MONSTER_BLAST : MONSTER_STRIKE;
 
+  // ล็อกปุ่มโจมตีมอนสเตอร์ระหว่างที่ Pending Attack Window กำลังรอ Reaction ผู้เล่น (FE#33)
   const canGmAttackSelected =
     Boolean(selectedToken) &&
     !isPrepMode &&
+    !isPendingAttackActive &&
     selectedToken.role === 'monster' &&
     combatPhase === 'active' &&
     !selectedDead &&
     (gmBypass || (isSelectedTurn && !selectedActionUsed && !selectedActionLock));
+
+  const isPlayerReactionOpen = Boolean(
+    !isGM &&
+      combatPhase === 'active' &&
+      reactionPrompt &&
+      myBlueprint?.id &&
+      (reactionPrompt.candidates || []).some((c) => c.characterId === myBlueprint.id)
+  );
 
   const toggleTopMenu = (menuId) => {
     setActiveTopMenu((prev) => (prev === menuId ? null : menuId));
@@ -351,6 +413,12 @@ export default function App() {
       tokenId: tok.id,
       darkvisionFt: nextDv,
     });
+  };
+
+  const handleCycleMonsterRollMode = () => {
+    setMonsterRollMode((prev) =>
+      prev === 'normal' ? 'avs' : prev === 'avs' ? 'dis' : 'normal'
+    );
   };
 
   const handleQuickSpawn = (preset) => {
@@ -407,6 +475,7 @@ export default function App() {
     });
   };
 
+  // ตัดและเชื่อม Socket ใหม่เมื่อ Logout เพื่อล้างชื่อผู้เล่นเก่าออกจากห้องทันที (FE#38)
   const handleLogout = () => {
     setActiveTopMenu(null);
     setRollRequestOpen(false);
@@ -420,6 +489,12 @@ export default function App() {
     useRoomStore.getState().leaveRoom();
     useMapStore.getState().resetMap();
     useCombatStore.getState().resetCombat();
+    if (socket.connected) {
+      socket.disconnect();
+      setTimeout(() => {
+        if (!socket.connected) socket.connect();
+      }, 120);
+    }
   };
 
   return (
@@ -438,10 +513,8 @@ export default function App() {
 
       <SceneTransitionOverlay />
 
-      {/* กล่องบทสนทนา Visual Novel (ทุกคนเห็นพร้อมกัน — เฉพาะ GM กดคุมจังหวะ) */}
       <DialogueOverlay isGM={isGM} roomCode={room.code} />
 
-      {/* หน้าต่างพิมพ์กล่องความคิด / บริบทลอยบนหัวโทเคน (สำหรับ GM และเจ้าของตัวละคร) */}
       <ThoughtBubblePopover
         isOpen={Boolean(thoughtTargetToken)}
         onClose={() => setThoughtTokenId(null)}
@@ -531,7 +604,7 @@ export default function App() {
         )}
 
         {/* ส่วนบนแบบ Smart Clean */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div
             className="hud-row"
             style={{
@@ -652,6 +725,8 @@ export default function App() {
                 color: '#FDA4AF',
                 borderColor: 'rgba(251, 113, 133, 0.5)',
                 background: 'rgba(30, 14, 22, 0.92)',
+                maxWidth: '94vw',
+                textAlign: 'center',
               }}
             >
               {roomError}
@@ -659,9 +734,9 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง */}
-        <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-          {!isGM && isPlayerInDarkness && myToken && (
+        {/* ส่วนล่าง (ลดความสูงซ้อนทับบนมือถือ — MOB#1) */}
+        <div className="hud-bottom-stack">
+          {!isGM && isPlayerInDarkness && myToken && !isPlayerReactionOpen && (
             <div
               className="glass-panel hud-interactive"
               style={{
@@ -672,14 +747,14 @@ export default function App() {
                 flexWrap: 'wrap',
                 justifyContent: 'center',
                 gap: 8,
-                fontSize: '0.75rem',
+                fontSize: '0.74rem',
                 color: '#E9D5FF',
                 borderColor: 'rgba(167, 139, 250, 0.55)',
                 background: 'rgba(18, 13, 34, 0.92)',
                 pointerEvents: 'auto',
               }}
             >
-              <span>🌑 อยู่ในความมืดสนิท (โจมตีติด DIS · เดินเกาะกลุ่มแสงไฟหรือจุดคบเพลิง)</span>
+              <span>🌑 อยู่ในความมืดสนิท (มองไม่เห็นพื้นที่รอบนอก · จุดคบเพลิงหรือเข้าใกล้แสงไฟ)</span>
               <button
                 type="button"
                 className="btn-gold"
@@ -692,7 +767,8 @@ export default function App() {
                   })
                 }
                 style={{
-                  padding: '4px 9px',
+                  minHeight: 32,
+                  padding: '4px 10px',
                   fontSize: '0.72rem',
                   fontWeight: 800,
                   display: 'inline-flex',
@@ -713,12 +789,12 @@ export default function App() {
             />
           )}
 
-          {!isGM && (
-            <ReactionPromptModal
-              myCharacterId={myBlueprint?.id || ''}
-              myTokenId={myToken?.id || ''}
-            />
-          )}
+          {/* เรนเดอร์ทั้งฝั่งผู้เล่นและ GM เพื่อให้ GM เห็น Pending Attack Window + ปุ่มปล่อยโจมตีทันที (FE#33) */}
+          <ReactionPromptModal
+            isGM={isGM}
+            myCharacterId={myBlueprint?.id || ''}
+            myTokenId={myToken?.id || ''}
+          />
 
           {session.mode === 'player' && combatPhase === 'active' && (
             <ActionHotbar character={liveCharacter} />
@@ -729,9 +805,12 @@ export default function App() {
               <CharacterDock character={liveCharacter} />
             ) : (
               <div
-                className="glass-panel hide-mobile"
+                className="glass-panel hud-interactive hide-mobile"
                 style={{
-                  padding: '7px 12px',
+                  padding: '6px 11px',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 8,
                   fontSize: '0.74rem',
                   color: isPrepMode ? '#E9D5FF' : gmBypass ? '#FDBA74' : 'var(--gold)',
                   borderColor: isPrepMode
@@ -741,11 +820,32 @@ export default function App() {
                       : undefined,
                 }}
               >
-                {isPrepMode
-                  ? `👁️ แอบจัดฉาก: ${map?.name} (ไม่กระทบจอผู้เล่น)`
-                  : gmBypass
-                    ? '🔓 โหมดจัดฉาก Bypass: ข้ามล็อกเทิร์น/ล็อกขา/กำแพง/ระยะโจมตีชั่วคราว'
-                    : `👑 โหมด GM · ฉาก: ${map?.name || 'ลานคบเพลิงแห่งฮอไรซอน'}${combatPhase === 'idle' ? ' · วางโทเคนอิสระ' : ''}`}
+                <span>
+                  {isPrepMode
+                    ? `👁️ แอบจัดฉาก: ${map?.name} (ไม่กระทบจอผู้เล่น)`
+                    : gmBypass
+                      ? '🔓 โหมดจัดฉาก Bypass: ข้ามล็อกเทิร์น/ล็อกขา/กำแพง/ระยะโจมตีชั่วคราว'
+                      : `👑 โหมด GM · ฉาก: ${map?.name || 'ลานคบเพลิงแห่งฮอไรซอน'}${combatPhase === 'idle' ? ' · วางโทเคนอิสระ' : ''}`}
+                </span>
+                {!isPrepMode && (
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => socketActions.restParty(room.code, 'short')}
+                    style={{
+                      padding: '3px 8px',
+                      fontSize: '0.7rem',
+                      color: '#FDBA74',
+                      borderColor: 'rgba(251, 146, 60, 0.45)',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 4,
+                    }}
+                    title="พักผ่อนระยะสั้น (ฟื้นพลังงานเต็ม + รีเซ็ตสกิลพักสั้น เช่น Blink Step)"
+                  >
+                    <Flame size={12} /> พักสั้น
+                  </button>
+                )}
               </div>
             )}
 
@@ -795,6 +895,7 @@ export default function App() {
                       setSelectedPortalId(null);
                     }}
                     style={{
+                      minHeight: 34,
                       padding: '6px 11px',
                       fontSize: '0.74rem',
                       fontWeight: 800,
@@ -815,6 +916,7 @@ export default function App() {
                       setSelectedPortalId(null);
                     }}
                     style={{
+                      minHeight: 34,
                       padding: '6px 9px',
                       fontSize: '0.73rem',
                       color: '#E9D5FF',
@@ -835,6 +937,7 @@ export default function App() {
                       setSelectedPortalId(null);
                     }}
                     style={{
+                      minHeight: 34,
                       padding: '6px 9px',
                       fontSize: '0.73rem',
                       color: '#FDA4AF',
@@ -849,9 +952,9 @@ export default function App() {
               </div>
             )}
 
-            {selectedToken && (
+            {selectedToken && !isPlayerReactionOpen && (
               <div
-                className="glass-panel hud-interactive"
+                className="glass-panel hud-interactive selected-token-card"
                 style={{
                   padding: '9px 12px',
                   display: 'flex',
@@ -928,7 +1031,8 @@ export default function App() {
 
                       <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
                         HP {selectedToken.hp}/{selectedToken.maxHp}
-                        {(selectedToken.shield || 0) > 0 && ` · 🛡️${selectedToken.shield}`}
+                        {(selectedToken.shield || 0) > 0 &&
+                          ` · 🛡️${selectedToken.shield}${selectedSingleHitShield ? '×1' : ''}`}
                         {selectedToken.role === 'hero' &&
                           ` · ⚡${selectedToken.energy ?? 0}/${selectedToken.maxEnergy ?? 6} · ★${selectedToken.burstGauge ?? 0}%`}
                         {isGM && ` · AC ${selectedToken.ac}`} · {selectedToken.speedFt} ft
@@ -1046,7 +1150,6 @@ export default function App() {
                   </div>
                 </div>
 
-                {/* ปุ่มลัดสั่งพูดทันทีสำหรับ GM เมื่อตัวละครมีสคริปต์บทสนทนาเตรียมไว้แล้ว */}
                 {isGM && selectedScriptLines.length > 0 && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                     <button
@@ -1067,6 +1170,7 @@ export default function App() {
                         })
                       }
                       style={{
+                        minHeight: 34,
                         padding: '5px 10px',
                         fontSize: '0.73rem',
                         fontWeight: 800,
@@ -1088,7 +1192,7 @@ export default function App() {
                           isNarrator: false,
                         })
                       }
-                      style={{ padding: '5px 9px', fontSize: '0.71rem', color: '#E2E8F0' }}
+                      style={{ minHeight: 34, padding: '5px 9px', fontSize: '0.71rem', color: '#E2E8F0' }}
                     >
                       ปรับคำพูดก่อนส่ง
                     </button>
@@ -1192,10 +1296,11 @@ export default function App() {
                       !isPrepMode &&
                       !selectedDead &&
                       selectedEscapeStatuses.map((st) => {
+                        // เช็ก lockAction ให้ตรงกับ combatSocket.js (FE#36)
                         const escapeDisabled =
                           !gmBypass &&
                           combatPhase === 'active' &&
-                          (!isSelectedTurn || selectedActionUsed);
+                          (!isSelectedTurn || selectedActionUsed || Boolean(selectedActionLock));
                         return (
                           <button
                             key={`esc-${st.id}`}
@@ -1211,6 +1316,7 @@ export default function App() {
                               })
                             }
                             style={{
+                              minHeight: 30,
                               padding: '4px 8px',
                               fontSize: '0.72rem',
                               display: 'inline-flex',
@@ -1233,7 +1339,7 @@ export default function App() {
                           onClick={() =>
                             socketActions.gmAdjustToken({ roomCode: room.code, tokenId: selectedToken.id, hpDelta: -5 })
                           }
-                          style={{ padding: '4px 8px', fontSize: '0.72rem', color: '#FB7185' }}
+                          style={{ minHeight: 30, padding: '4px 8px', fontSize: '0.72rem', color: '#FB7185' }}
                         >
                           -5 HP
                         </button>
@@ -1243,7 +1349,7 @@ export default function App() {
                           onClick={() =>
                             socketActions.gmAdjustToken({ roomCode: room.code, tokenId: selectedToken.id, hpDelta: 5 })
                           }
-                          style={{ padding: '4px 8px', fontSize: '0.72rem', color: '#6EE7B7' }}
+                          style={{ minHeight: 30, padding: '4px 8px', fontSize: '0.72rem', color: '#6EE7B7' }}
                         >
                           +5 HP
                         </button>
@@ -1258,6 +1364,7 @@ export default function App() {
                               })
                             }
                             style={{
+                              minHeight: 30,
                               padding: '4px 8px',
                               fontSize: '0.72rem',
                               color: selectedToken.hideName ? '#E9D5FF' : 'var(--text-muted)',
@@ -1280,6 +1387,7 @@ export default function App() {
                           className="btn-ghost"
                           onClick={() => handleCycleTokenLight(selectedToken)}
                           style={{
+                            minHeight: 30,
                             padding: '4px 8px',
                             fontSize: '0.72rem',
                             color: (selectedToken.lightRadiusFt || 0) > 0 ? '#FDBA74' : 'var(--text-muted)',
@@ -1302,6 +1410,7 @@ export default function App() {
                           className="btn-ghost"
                           onClick={() => handleCycleTokenDarkvision(selectedToken)}
                           style={{
+                            minHeight: 30,
                             padding: '4px 8px',
                             fontSize: '0.72rem',
                             color: (selectedToken.darkvisionFt || 0) > 0 ? '#E9D5FF' : 'var(--text-muted)',
@@ -1331,7 +1440,7 @@ export default function App() {
                                   energyDelta: -1,
                                 })
                               }
-                              style={{ padding: '4px 8px', fontSize: '0.72rem', color: '#94A3B8' }}
+                              style={{ minHeight: 30, padding: '4px 8px', fontSize: '0.72rem', color: '#94A3B8' }}
                               title="ลดพลังงาน 1 ช่อง"
                             >
                               -1 ⚡
@@ -1346,7 +1455,7 @@ export default function App() {
                                   energyDelta: 1,
                                 })
                               }
-                              style={{ padding: '4px 8px', fontSize: '0.72rem', color: '#38BDF8' }}
+                              style={{ minHeight: 30, padding: '4px 8px', fontSize: '0.72rem', color: '#38BDF8' }}
                               title="เติมพลังงาน +1 ช่อง"
                             >
                               +1 ⚡
@@ -1361,7 +1470,7 @@ export default function App() {
                                   burstDelta: 25,
                                 })
                               }
-                              style={{ padding: '4px 8px', fontSize: '0.72rem', color: '#E879F9' }}
+                              style={{ minHeight: 30, padding: '4px 8px', fontSize: '0.72rem', color: '#E879F9' }}
                               title="เพิ่มเกจ Burst +25%"
                             >
                               +25% ★
@@ -1377,6 +1486,7 @@ export default function App() {
                                 })
                               }
                               style={{
+                                minHeight: 30,
                                 padding: '4px 8px',
                                 fontSize: '0.72rem',
                                 display: 'inline-flex',
@@ -1401,7 +1511,7 @@ export default function App() {
                                 clearStatuses: true,
                               })
                             }
-                            style={{ padding: '4px 8px', fontSize: '0.72rem', color: '#FDE68A' }}
+                            style={{ minHeight: 30, padding: '4px 8px', fontSize: '0.72rem', color: '#FDE68A' }}
                             title="ล้างสถานะและโล่ทั้งหมดบนโทเคนนี้"
                           >
                             ล้างสถานะ
@@ -1435,6 +1545,7 @@ export default function App() {
                           className="btn-ghost"
                           onClick={() => setMonsterAttackMode('melee')}
                           style={{
+                            minHeight: 30,
                             padding: '3px 9px',
                             fontSize: '0.72rem',
                             fontWeight: 700,
@@ -1459,6 +1570,7 @@ export default function App() {
                           className="btn-ghost"
                           onClick={() => setMonsterAttackMode('ranged')}
                           style={{
+                            minHeight: 30,
                             padding: '3px 9px',
                             fontSize: '0.72rem',
                             fontWeight: 700,
@@ -1478,7 +1590,41 @@ export default function App() {
                         >
                           <Flame size={12} /> ยิงพลัง (5ft)
                         </button>
+
+                        {/* สลับโหมดทอย ปกติ / AVS / DIS ของมอนสเตอร์ (FE#36) */}
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          onClick={handleCycleMonsterRollMode}
+                          style={{
+                            minHeight: 30,
+                            padding: '3px 9px',
+                            fontSize: '0.71rem',
+                            fontWeight: 700,
+                            color:
+                              monsterRollMode === 'avs'
+                                ? '#6EE7B7'
+                                : monsterRollMode === 'dis'
+                                  ? '#FB7185'
+                                  : 'var(--text-muted)',
+                            borderColor:
+                              monsterRollMode === 'avs'
+                                ? '#6EE7B7'
+                                : monsterRollMode === 'dis'
+                                  ? '#FB7185'
+                                  : 'rgba(255, 255, 255, 0.14)',
+                          }}
+                          title="สลับโหมดทอยโจมตีของมอนสเตอร์ (ปกติ / AVS / DIS)"
+                        >
+                          ทอย: {monsterRollMode === 'normal' ? 'ปกติ' : monsterRollMode.toUpperCase()}
+                        </button>
                       </div>
+
+                      {isPendingAttackActive && (
+                        <div style={{ fontSize: '0.71rem', color: '#FDBA74', fontWeight: 600 }}>
+                          ⏳ กำลังรอผู้เล่นตัดสินใจ Reaction (กดปุ่ม &quot;ปล่อยโจมตีทันที&quot; ด้านบนได้)
+                        </div>
+                      )}
 
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                         {livingHeroes.map((hero) => {
@@ -1499,11 +1645,13 @@ export default function App() {
                                   casterTokenId: selectedToken.id,
                                   targetTokenId: hero.id,
                                   customAbility: activeMonsterAbility,
+                                  rollMode: monsterRollMode,
                                   gmBypass,
                                 })
                               }
                               style={{
-                                padding: '4px 8px',
+                                minHeight: 34,
+                                padding: '5px 9px',
                                 fontSize: '0.72rem',
                                 opacity: disabled ? 0.38 : 1,
                                 background: isRanged
