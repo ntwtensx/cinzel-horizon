@@ -370,7 +370,7 @@ export const PIXI_NADIA_HANDLERS = {
   },
 
   // ==================== 2. พิโรธแห่งพงไพร (Nature's Wrath) ====================
-  // คงวงแหวนชาร์จบุปผา (muzzleGroup) ก่อนยิงไว้ครบ + ปรับลำแสงให้คมเพรียว พุ่งจากต้นไปปลายพร้อมเกลียวคู่ & ระเบิดแฉกบุปผา
+  // วงแหวนธรรมดาใต้เท้า + ประตูวงรีบุปผาตั้งฉากหน้าผู้ร่าย + ลำแสงเวทพฤกษาคมเพรียว
   natures_wrath(fx, { fxOrigin, fxCenter, hitPoints }) {
     fx.setDuration(2360);
     const p1 = fxOrigin;
@@ -386,39 +386,59 @@ export const PIXI_NADIA_HANDLERS = {
     const fireAt = 240;
     const impactAt = 480;
     const beamTravel = impactAt - fireAt;
-    const muzzlePt = { x: p1.x + ux * Math.min(26, len * 0.25), y: p1.y + uy * Math.min(26, len * 0.25) };
+    const muzzlePt = { x: p1.x + ux * Math.min(34, len * 0.3), y: p1.y + uy * Math.min(34, len * 0.3) };
     const beamDist = Math.hypot(p2.x - muzzlePt.x, p2.y - muzzlePt.y) || 1;
 
     addGroveBackdrop(fx, p2.x, p2.y, 210, { delay: impactAt - 80, dur: 1640, peak: 0.72, variant: 'blossom', rotSpeed: -0.22 });
 
+    // วงแหวนธรรมดาเส้นเรียบใต้เท้าผู้ร่าย
+    const footRingG = new Graphics();
+    footRingG.blendMode = 'add';
     const darkBeamG = new Graphics();
     const beamG = new Graphics();
     beamG.blendMode = 'add';
-    fx.addChild(darkBeamG, beamG);
+    fx.addChild(footRingG, darkBeamG, beamG);
 
-    // วงแหวนชาร์จบุปผาปากกระบอกก่อนยิง (คงเอกลักษณ์เดิม + เสริมแฟลชตอนปล่อยลำแสง)
-    const muzzleGroup = new Container();
-    muzzleGroup.position.set(muzzlePt.x, muzzlePt.y);
+    // ประตูวงแหวนบุปผาเปิดเป็นวงรีตั้งฉากหน้าผู้ร่าย (Perpendicular 3D Floral Gate)
+    const muzzleGate = new Container();
+    muzzleGate.position.set(muzzlePt.x, muzzlePt.y);
+    muzzleGate.rotation = rad;
+    muzzleGate.alpha = 0;
+
+    const muzzleSquash = new Container();
     const muzzleMandala = new Sprite(getSylvanMandalaTexture('blossom'));
     muzzleMandala.anchor.set(0.5);
-    muzzleMandala.width = muzzleMandala.height = 104;
+    muzzleMandala.width = muzzleMandala.height = 128;
     muzzleMandala.blendMode = 'add';
-    const muzzleGlow = new Sprite(getGlowTexture(EMERALD));
-    muzzleGlow.anchor.set(0.5);
-    muzzleGlow.width = muzzleGlow.height = 96;
-    muzzleGlow.blendMode = 'add';
-    muzzleGroup.addChild(muzzleMandala, muzzleGlow);
+
+    const muzzleInnerCircle = new Sprite(getGrandMagicCircleTexture('inner'));
+    muzzleInnerCircle.anchor.set(0.5);
+    muzzleInnerCircle.width = muzzleInnerCircle.height = 96;
+    muzzleInnerCircle.blendMode = 'add';
 
     const muzzlePetals = Array.from({ length: 8 }).map((_, i) => {
       const sp = new Sprite(getPetalTexture(SPRING_PALETTE[i % SPRING_PALETTE.length], PEARL));
       sp.anchor.set(0.2, 0.5);
-      sp.width = 32;
-      sp.height = 18;
+      sp.width = 30;
+      sp.height = 17;
       sp.blendMode = 'add';
-      muzzleGroup.addChild(sp);
+      muzzleSquash.addChild(sp);
       return { node: sp, baseAng: (i / 8) * Math.PI * 2 };
     });
-    fx.addChild(muzzleGroup);
+
+    muzzleSquash.addChild(muzzleMandala, muzzleInnerCircle);
+
+    const muzzleGlow = new Sprite(getGlowTexture(EMERALD));
+    muzzleGlow.anchor.set(0.5);
+    muzzleGlow.width = 58;
+    muzzleGlow.height = 116;
+    muzzleGlow.blendMode = 'add';
+
+    const gateRimG = new Graphics();
+    gateRimG.blendMode = 'add';
+
+    muzzleGate.addChild(muzzleGlow, muzzleSquash, gateRimG);
+    fx.addChild(muzzleGate);
 
     // หัวลำแสงบุปผานำปลายลำแสงพุ่งจากต้นไปปลายอย่างชัดเจน
     const tipFlare = new Sprite(getBloomFlareTexture(EMERALD, PEARL));
@@ -509,39 +529,80 @@ export const PIXI_NADIA_HANDLERS = {
     const impactRayAngles = Array.from({ length: 8 }, (_, k) => (k / 8) * Math.PI * 2 + rad);
 
     fx.addUpdater((mt) => {
+      footRingG.clear();
+      gateRimG.clear();
       darkBeamG.clear();
       beamG.clear();
 
-      // 1. วงแหวนชาร์จบุปผาหน้าตัวนาเดียก่อนยิงและคงจังหวะหมุนสวยตอนปล่อยลำแสง
-      if (mt < 860) {
+      // 1. วงแหวนธรรมดาเส้นเรียบใต้เท้าผู้ร่าย
+      if (mt < 1050) {
+        const footFade = mt < 140 ? mt / 140 : mt < 620 ? 1 : Math.max(0, 1 - (mt - 620) / 430);
+        const r = 36 + (mt >= fireAt && mt < fireAt + 200 ? Math.sin(((mt - fireAt) / 200) * Math.PI) * 3 : 0);
+        footRingG.circle(p1.x, p1.y, r).stroke({ width: 4.0, color: hexToInt(EMERALD), alpha: footFade * 0.2 });
+        footRingG.circle(p1.x, p1.y, r).stroke({ width: 1.6, color: hexToInt(EMERALD), alpha: footFade * 0.85 });
+        footRingG.circle(p1.x, p1.y, r * 0.84).stroke({ width: 0.95, color: hexToInt(GOLD), alpha: footFade * 0.5 });
+      }
+
+      // 2. วงแหวนบุปผาเปิดวงรีตั้งฉากหน้าผู้ร่าย (Perpendicular 3D Floral Gate)
+      if (mt < 1040) {
         const charging = mt < fireAt;
-        const p = charging ? easeOutCubic(mt / fireAt) : (mt - fireAt) / 620;
-        const fade = charging ? Math.min(1, p * 1.2) : Math.max(0, 1 - p);
-        muzzleGroup.alpha = 1;
-        muzzleMandala.alpha = fade * 0.92;
-        muzzleMandala.rotation = mt * 0.0072;
-        muzzleMandala.scale.set(charging ? 0.36 + p * 0.76 : 1.12 + easeOutExpo(p) * 0.34);
-        muzzleGlow.alpha = fade * 0.88;
-        muzzleGlow.scale.set(charging ? 0.45 + p * 0.8 : 1.25 + p * 0.4);
+        const p = charging ? easeOutCubic(mt / fireAt) : (mt - fireAt) / 800;
+        const gateFade = charging ? Math.min(1, p * 1.35) : p < 0.45 ? 1 : Math.max(0, 1 - (p - 0.45) / 0.55);
+        const openScale = charging ? 0.25 + p * 0.85 : 1.1 + easeOutExpo(Math.min(1, p * 1.4)) * 0.16;
+        const breathe = 1 + Math.sin(mt * 0.025) * 0.04;
+
+        muzzleGate.alpha = 1;
+        muzzleSquash.scale.set(0.38 * openScale * breathe, openScale * breathe);
+
+        muzzleMandala.alpha = gateFade * 0.94;
+        muzzleMandala.rotation = mt * 0.0068;
+
+        muzzleInnerCircle.alpha = gateFade * 0.88;
+        muzzleInnerCircle.rotation = -mt * 0.0095;
+
+        muzzleGlow.alpha = gateFade * (charging ? 0.65 : 0.84);
+        muzzleGlow.scale.set(openScale * breathe);
+
         for (const mp of muzzlePetals) {
-          const r = charging ? 40 * (1 - p * 0.68) : 13 + easeOutExpo(p) * 38;
-          const a = mp.baseAng + (charging ? p * 2.2 : 2.2 + p * 1.35);
+          const r = charging ? 56 * (1 - p * 0.52) : 26 + easeOutExpo(p) * 36;
+          const a = mp.baseAng + (charging ? p * 2.2 : 2.2 + p * 1.6);
           mp.node.position.set(Math.cos(a) * r, Math.sin(a) * r);
           mp.node.rotation = charging ? a + Math.PI : a;
-          mp.node.alpha = Math.min(0.95, fade * (charging ? 1.4 : 0.92));
+          mp.node.alpha = Math.min(0.95, gateFade * (charging ? 1.4 : 0.92));
         }
 
-        // เส้นเล็งแสงบางเฉียบโผล่ช่วงปลายชาร์จก่อนยิง
+        // เส้นขอบวงรีตั้งฉากคมกริบ + วงรีชั้นที่ 2 ล้ำหน้าสร้างมิติลึก (Perspective Tunnel)
+        const gateRy = 64 * openScale * breathe;
+        const gateRx = gateRy * 0.38;
+        gateRimG.ellipse(0, 0, gateRx, gateRy).stroke({
+          width: 2.2,
+          color: hexToInt(EMERALD),
+          alpha: gateFade * 0.92,
+        });
+        gateRimG.ellipse(0, 0, gateRx * 0.78, gateRy * 0.82).stroke({
+          width: 1.5,
+          color: hexToInt(GOLD),
+          alpha: gateFade * 0.9,
+        });
+        gateRimG.ellipse(18 * openScale, 0, gateRx * 0.56, gateRy * 0.58).stroke({
+          width: 1.35,
+          color: hexToInt(BLUSH),
+          alpha: gateFade * 0.8,
+        });
+        gateRimG.moveTo(0, -gateRy * 0.84).lineTo(0, -gateRy * 1.18);
+        gateRimG.moveTo(0, gateRy * 0.84).lineTo(0, gateRy * 1.18);
+        gateRimG.stroke({ width: 1.6, color: hexToInt(PEARL), alpha: gateFade * 0.86, cap: 'round' });
+
         if (charging && mt > fireAt * 0.45) {
           const aimP = (mt - fireAt * 0.45) / (fireAt * 0.55);
           beamG.moveTo(muzzlePt.x, muzzlePt.y).lineTo(p2.x, p2.y);
           beamG.stroke({ width: 1.5 + aimP * 2.2, color: hexToInt(GOLD), alpha: aimP * 0.55, cap: 'round' });
         }
       } else {
-        muzzleGroup.alpha = 0;
+        muzzleGate.alpha = 0;
       }
 
-      // 2. ลำแสงเวทพฤกษาแบบคมเพรียว + เกลียวคู่ชมพูซากุระ & ทอง
+      // 3. ลำแสงเวทพฤกษาแบบคมเพรียว + เกลียวคู่ชมพูซากุระ & ทอง
       if (mt >= fireAt) {
         const bt = mt - fireAt;
         const reach = easeOutCubic(Math.min(1, bt / beamTravel));
@@ -552,7 +613,6 @@ export const PIXI_NADIA_HANDLERS = {
         if (fade > 0.01) {
           const wScale = (1 + Math.sin(bt * 0.042) * 0.09) * (0.42 + fade * 0.58);
 
-          // เงาตัดขอบบางๆ ไม่ทึบบังกระดาน
           darkBeamG.moveTo(muzzlePt.x, muzzlePt.y).lineTo(tip.x, tip.y).stroke({
             width: 34 * wScale,
             color: hexToInt(DEEP_FOREST),
@@ -560,7 +620,6 @@ export const PIXI_NADIA_HANDLERS = {
             cap: 'round',
           });
 
-          // ลำแสงหลักคมเพรียวไล่เฉดพาสเทล -> แกนขาวคมกริบ
           for (const [w, hex, a] of [
             [30 * wScale, AMETHYST, 0.24],
             [22 * wScale, EMERALD, 0.48],
@@ -576,7 +635,6 @@ export const PIXI_NADIA_HANDLERS = {
             });
           }
 
-          // เส้นขอบ Hairline ขนาน 2 ข้างลำแสง
           const edgeOff = 16.5 * wScale;
           for (const side of [-1, 1]) {
             const ox = nx * edgeOff * side;
@@ -595,7 +653,6 @@ export const PIXI_NADIA_HANDLERS = {
             });
           }
 
-          // เกลียวคู่พฤกษาคมชัด 2 เส้น (ซากุระชมพู + ทองสว่าง) พันหมุนตามแนวยาวลำแสง
           const cycles = Math.max(2.2, curLen / 72);
           const amp = 18.5 * (0.58 + fade * 0.42);
           const phase = -bt * 0.036;
@@ -609,7 +666,6 @@ export const PIXI_NADIA_HANDLERS = {
           drawStrokePath(beamG, helixGold, { colorHex: GOLD, width: 4.4 * fade, alpha: fade * 0.32 });
           drawStrokePath(beamG, helixGold, { colorHex: GOLD, width: 2.1 * fade, alpha: fade * 0.92 });
 
-          // ดอกแสงนำปลายลำแสง (Tip Flare)
           const tipSz = (reach < 1 ? 82 : 104) * (0.65 + fade * 0.42);
           tipFlare.position.set(tip.x, tip.y);
           tipFlare.width = tipFlare.height = tipSz;
@@ -619,7 +675,6 @@ export const PIXI_NADIA_HANDLERS = {
           tipFlare.alpha = 0;
         }
 
-        // แฉกรัศมีบุปผา 8 ทิศคมๆ พุ่งกระจายตอนลำแสงกระทบเป้าหมาย
         const impT = mt - impactAt;
         if (impT >= 0 && impT <= 520) {
           const ip = impT / 520;
@@ -1015,7 +1070,6 @@ export const PIXI_NADIA_HANDLERS = {
 
     addGroveBackdrop(fx, fxCenter.x, fxCenter.y, areaR * 2.8, { dur: 3900, peak: 0.74, variant: 'amethyst', rotSpeed: 0.11 });
 
-    // ช่วง 1: วงแหวนเวทมนตร์ 3 ชั้นหมุนซ้อน + ดอกไม้จิ๋ว 14 ดอก & ผีเสื้อ 6 ตัวบินประดับขอบวงเวท
     const magicCircles = [
       { kind: 'inner', startMs: 0, openDur: 220, diameter: areaR * 1.24, rotSpeed: 0.85, peakAlpha: 0.86 },
       { kind: 'mid', startMs: 80, openDur: 240, diameter: areaR * 1.88, rotSpeed: -0.56, peakAlpha: 0.84 },
@@ -1084,7 +1138,6 @@ export const PIXI_NADIA_HANDLERS = {
     fx.addShockwave(fxCenter.x, fxCenter.y, GOLD, 16, areaR * 1.12, 260, 500, 0.62);
     fx.addGlowBurst(fxCenter.x, fxCenter.y, AMETHYST, 28, areaR * 1.48, 280, 460, 0.46);
 
-    // ช่วง 4: ทุ่งดอกไม้ 52 ดอกคละขนาด บานกระเพื่อมเป็นน้ำ -> สลายเป็นละอองแสง 44 ดวง
     const waterRippleG = new Graphics();
     waterRippleG.blendMode = 'add';
     const meadowContainer = new Container();
@@ -1127,7 +1180,6 @@ export const PIXI_NADIA_HANDLERS = {
       }
     }
 
-    // ช่วง 2: ดอกไม้เวทมนตร์ 3 ชั้น สร้างกลีบขึ้นมาทีละกลีบอย่างชัดเจน
     const blossomRoot = new Container();
     blossomRoot.position.set(fxCenter.x, fxCenter.y);
     fx.addChild(blossomRoot);
@@ -1167,7 +1219,6 @@ export const PIXI_NADIA_HANDLERS = {
     magicHeart.blendMode = 'add';
     blossomRoot.addChild(magicHeart);
 
-    // กลีบดอกไม้ 36 กลีบ ลอยหมุนวนเป็นวงโคจรรอบกลีบดอกไม้ใหญ่ -> ดูดเข้าศูนย์กลางตอนหุบ -> แตกกระจายตอนระเบิด
     const swirlPetalPalette = [BLUSH, SAKURA, AMETHYST, GOLD, MAGENTA, EMERALD, PEARL];
     const blossomSwirlPetals = Array.from({ length: 36 }).map((_, i) => {
       const hex = swirlPetalPalette[i % swirlPetalPalette.length];
@@ -1290,12 +1341,10 @@ export const PIXI_NADIA_HANDLERS = {
         rm.node.alpha = Math.sin(p * Math.PI) * 0.92;
       }
 
-      // ดอกไม้ 3 ชั้น: สร้างขึ้นทีละกลีบ -> หุบรวมพลัง -> ระเบิดสลาย
       const closeP = mt < closeStart ? 0 : mt < climaxAt ? easeInOutCubic(Math.min(1, (mt - closeStart) / closeDur)) : 1;
       const burstP = mt < climaxAt ? 0 : Math.min(1, (mt - climaxAt) / 190);
       const blossomAlpha = mt < climaxAt ? 1 : Math.pow(1 - burstP, 1.3);
 
-      // อัปเดตกลีบดอกไม้ 36 กลีบ ลอยหมุนวนรอบกลีบดอกไม้ใหญ่ -> ดูดรวมพลัง -> แตกกระจายออกตอนระเบิด
       const swirlBurstDur = 520;
       for (const sp of blossomSwirlPetals) {
         const lt = mt - sp.delay;
@@ -1306,7 +1355,6 @@ export const PIXI_NADIA_HANDLERS = {
         const enterP = easeOutCubic(Math.min(1, lt / 240));
         const afterClimax = mt >= climaxAt ? (mt - climaxAt) / swirlBurstDur : 0;
 
-        // เร่งความเร็วหมุนวนตอนดอกไม้หุบรวมพลัง แล้วสาดกระจายออกตอนระเบิด
         const ang =
           sp.ang0 +
           (lt / 1000) * sp.orbitSpeed +
