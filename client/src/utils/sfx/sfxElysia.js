@@ -1,315 +1,264 @@
 import {
   playAirWhoosh,
+  playCosmosPad,
   playCrystalChime,
   playFMVoice,
+  playGlassHarmonica,
   playPunchBoom,
-  playSoftHarp,
   playSparkleScatter,
   playVacuumSuck,
-  playVibratoPad,
 } from './sfxCore.js';
 
-const STAR_SCALE = [1046.5, 1174.66, 1318.51, 1567.98, 1760.0, 2093.0, 2349.32];
+// สเกล E Lydian (E, F#, G#, A#, B, C#, D#) — ลึกลับ กว้างใหญ่ หลุดโลกสไตล์ดาราจักร
+const LYDIAN_MID = [329.63, 369.99, 415.3, 466.16, 493.88, 554.37, 622.25];
+const LYDIAN_HIGH = [659.25, 739.99, 830.61, 932.33, 987.77, 1108.73, 1244.51, 1318.51, 1479.98];
 
 export const SFX_ELYSIA_HANDLERS = {
-  // 1. ศรดาราโปรยปราย: ดาวตก 11 ลูกแหวกอากาศวิ้วๆ ร่วงลงพื้นถี่ๆ + นัดปิดท้ายระเบิดแสง Cross-Flare ที่ 0.52s
+  // 1. ศรดาราโปรยปราย: พื้นมืดอวกาศ + ดาวตก 11 ลูกแหวกฟ้าวิ้วใส -> ระเบิด Cross-Flare ที่ 0.52s
   starfall_bolts(engine) {
-    // 9 ลูกร่วงโปรยถี่ๆ ไล่แพนซ้าย-ขวา (ซิงค์กับ hitAt = 145 + idx * 38ms)
+    // ปูพื้นอวกาศมืดใต้ศัตรูด้วย Space Pad ต่ำบางๆ
+    playCosmosPad(engine, { freq: 164.81, start: 0, duration: 1.25, attack: 0.14, gain: 0.075, wet: 0.88 });
+
+    // 9 ลูกร่วงโปรยถี่ๆ ไล่แพนซ้าย-ขวา (ซิงค์ hitAt = 145 + idx * 38ms)
     for (let i = 0; i < 9; i++) {
       const hitT = 0.145 + i * 0.038;
-      const flyT = Math.max(0, hitT - 0.14);
-      const pan = Math.sin(i * 1.4) * 0.55;
+      const flyT = Math.max(0, hitT - 0.15);
+      const pan = Math.sin(i * 1.45) * 0.6;
+      const starF = LYDIAN_HIGH[i % LYDIAN_HIGH.length];
 
-      // เสียงดาวตกฝ่าอากาศวิ้วลงพื้น
-      playAirWhoosh(engine, {
+      // เสียงดาวตกพุ่งลงพื้น (Resonant Celestial Whistle)
+      playFMVoice(engine, {
+        freq: starF * 1.8,
+        endFreq: starF * 0.72,
+        ratio: 2.0,
+        modIndex: 90,
+        modDecay: 0.12,
         start: flyT,
-        duration: 0.15,
-        startFreq: 2600 + i * 160,
-        peakFreq: 1600,
-        endFreq: 520,
-        q: 2.2,
-        gain: 0.1,
-        soft: true,
-        wet: 0.55,
-        panStart: pan - 0.2,
-        panEnd: pan,
-      });
-
-      // เสียงแตกประกายดาวบนพื้น
-      playCrystalChime(engine, {
-        freq: STAR_SCALE[i % STAR_SCALE.length],
-        start: hitT,
-        duration: 0.34,
+        duration: 0.16,
+        attack: 0.015,
         gain: 0.055,
-        shimmer: false,
         wet: 0.78,
         pan,
       });
+
+      // เสียงแตกประกายแก้วดาราบนพื้น
+      playCrystalChime(engine, {
+        freq: starF,
+        start: hitT,
+        duration: 0.36,
+        gain: 0.052,
+        shimmer: false,
+        wet: 0.84,
+        pan,
+      });
       if (i % 2 === 0) {
-        playPunchBoom(engine, {
-          start: hitT,
-          startFreq: 128,
-          endFreq: 54,
-          duration: 0.16,
-          gain: 0.14,
-          bodyGain: 0.06,
-          wet: 0.35,
-          pan,
-        });
+        playPunchBoom(engine, { start: hitT, startFreq: 132, endFreq: 52, duration: 0.16, gain: 0.13, bodyGain: 0.06, wet: 0.4, pan });
       }
     }
 
-    // 2 นัดใหญ่ปิดท้าย (0.485s และ 0.52s) — ตุ้มแน่น + ระเบิดแสง + ประกายดาวประปราย
+    // 2 นัดใหญ่ปิดฉากลงกลางเป้า (0.485s และ 0.52s)
     playAirWhoosh(engine, {
-      start: 0.32,
-      duration: 0.21,
-      startFreq: 3200,
-      peakFreq: 1900,
-      endFreq: 420,
-      q: 1.7,
-      gain: 0.22,
-      soft: true,
-      wet: 0.65,
-    });
-    playPunchBoom(engine, { start: 0.51, startFreq: 152, endFreq: 42, duration: 0.44, gain: 0.34, bodyGain: 0.18, wet: 0.55 });
-    playCrystalChime(engine, { freq: 1318.51, start: 0.52, duration: 0.85, gain: 0.09, wet: 0.88 });
-    playCrystalChime(engine, { freq: 1975.53, start: 0.54, duration: 0.75, gain: 0.075, wet: 0.88 });
-    playSparkleScatter(engine, {
-      start: 0.56,
-      span: 0.78,
-      count: 11,
-      notes: STAR_SCALE,
-      gain: 0.042,
-      style: 'chime',
-    });
-  },
-
-  // 2. ม่านดารากาลพิทักษ์: ประกอบโครงแปดเหลี่ยม + วงโคจรดาราศาสตร์กังวานใส (0.48s)
-  celestial_aegis_dome(engine) {
-    [523.25, 659.25, 783.99, 1046.5, 1318.51].forEach((f, i) => {
-      playCrystalChime(engine, {
-        freq: f,
-        start: i * 0.072,
-        duration: 1.05,
-        gain: 0.078,
-        wet: 0.88,
-        pan: (i - 2) * 0.22,
-      });
-    });
-    playAirWhoosh(engine, {
-      start: 0.32,
-      duration: 0.42,
-      startFreq: 460,
+      start: 0.31,
+      duration: 0.22,
+      startFreq: 3600,
       peakFreq: 2100,
-      endFreq: 680,
-      gain: 0.16,
+      endFreq: 480,
+      q: 1.9,
+      gain: 0.21,
       soft: true,
-      wet: 0.78,
-    });
-    playPunchBoom(engine, { start: 0.47, startFreq: 118, endFreq: 54, duration: 0.46, gain: 0.24, bodyGain: 0.1, wet: 0.65 });
-    playSparkleScatter(engine, {
-      start: 0.52,
-      span: 0.9,
-      count: 10,
-      notes: STAR_SCALE,
-      gain: 0.04,
-      style: 'chime',
-    });
-  },
-
-  // 3. มหานวดาราปะทุ: รวมแสงสุดอลัง (0-0.50s) -> จังหวะ "วูบ—" ดูดหลุมดำ (0.50-0.63s) -> "ตู้ม!" ระเบิด + กาแล็กซี่ลอยวน (0.64s+)
-  supernova_detonation(engine) {
-    // องก์ 1 (0–0.50s): รวมแสง 3 แกนไล่ความถี่สูงขึ้นเรื่อยๆ
-    playVibratoPad(engine, {
-      freq: 220,
-      endFreq: 740,
-      type: 'triangle',
-      start: 0,
-      duration: 0.49,
-      gain: 0.11,
-      vibHz: 14,
-      vibDepth: 18,
       wet: 0.72,
     });
+    playPunchBoom(engine, { start: 0.51, startFreq: 158, endFreq: 38, duration: 0.48, gain: 0.35, bodyGain: 0.18, wet: 0.62 });
+    playGlassHarmonica(engine, { freq: 932.33, start: 0.5, duration: 0.95, attack: 0.04, gain: 0.075, wet: 0.9, pan: -0.25 });
+    playGlassHarmonica(engine, { freq: 1318.51, start: 0.52, duration: 1.0, attack: 0.04, gain: 0.075, wet: 0.92, pan: 0.25 });
+    playSparkleScatter(engine, { start: 0.56, span: 0.82, count: 10, notes: LYDIAN_HIGH, gain: 0.04, style: 'glass' });
+  },
+
+  // 2. ม่านดารากาลพิทักษ์: วงโคจรดาราศาสตร์ + คอร์ดแก้วคริสตัล E Lydian ลอยก้อง (0.48s)
+  celestial_aegis_dome(engine) {
+    playCosmosPad(engine, { freq: 164.81, endFreq: 246.94, start: 0, duration: 1.45, attack: 0.2, gain: 0.095, wet: 0.92 });
+    [659.25, 932.33, 987.77, 1479.98].forEach((f, i) => {
+      playGlassHarmonica(engine, {
+        freq: f,
+        start: 0.06 + i * 0.085,
+        duration: 1.25,
+        attack: 0.12,
+        gain: 0.068,
+        wet: 0.92,
+        pan: (i - 1.5) * 0.28,
+      });
+    });
+    playPunchBoom(engine, { start: 0.47, startFreq: 120, endFreq: 50, duration: 0.48, gain: 0.24, bodyGain: 0.1, wet: 0.68 });
+    playSparkleScatter(engine, { start: 0.5, span: 0.95, count: 9, notes: LYDIAN_HIGH, gain: 0.036, style: 'chime' });
+  },
+
+  // 3. มหานวดาราปะทุ: รวมแสงอวกาศ (0-0.50s) -> "วูบ—" ยุบหลุมดำ (0.50-0.635s) -> "ตู้ม!" + หมู่ดาวกาแล็กซี่ลอยวน (0.64s+)
+  supernova_detonation(engine) {
+    // องก์ 1 (0–0.50s): Space Pad เร่งพิตช์ขึ้น + แก้วคริสตัลบีบความตึงเครียด
+    playCosmosPad(engine, { freq: 164.81, endFreq: 493.88, start: 0, duration: 0.49, attack: 0.1, gain: 0.12, wet: 0.85 });
+    playGlassHarmonica(engine, { freq: 932.33, start: 0.04, duration: 0.45, attack: 0.12, gain: 0.075, wet: 0.88 });
     playAirWhoosh(engine, {
       start: 0.02,
       duration: 0.47,
-      startFreq: 360,
-      peakFreq: 2600,
-      endFreq: 3200,
-      q: 2.0,
+      startFreq: 380,
+      peakFreq: 2800,
+      endFreq: 3400,
+      q: 2.2,
       gain: 0.18,
       soft: true,
-      wet: 0.68,
-    });
-    playSparkleScatter(engine, {
-      start: 0.04,
-      span: 0.4,
-      count: 7,
-      notes: [783.99, 987.77, 1174.66, 1318.51, 1567.98],
-      gain: 0.042,
-      duration: 0.3,
-      style: 'chime',
+      wet: 0.7,
     });
 
-    // องก์ 2 (0.50–0.635s): "วูบ—" ดูดเสียงและอากาศยุบลงหลุมดำจุดเดียว
-    playVacuumSuck(engine, { start: 0.5, duration: 0.135, startFreq: 2600, endFreq: 110, gain: 0.28, wet: 0.18 });
+    // องก์ 2 (0.50–0.635s): "วูบ—" ดูดเสียงและอากาศยุบเข้าหลุมดำจุดเดียว
+    playVacuumSuck(engine, { start: 0.5, duration: 0.135, startFreq: 2900, endFreq: 95, gain: 0.3, wet: 0.16 });
 
-    // องก์ 3 (0.64s): "ตู้ม!" มหานวดาราระเบิดอัดเต็มแรง + เสียงหมู่ดาวกาแล็กซี่ลอยวนระยิบระยับ
-    playPunchBoom(engine, { start: 0.64, startFreq: 175, endFreq: 24, duration: 0.95, gain: 0.48, bodyGain: 0.28, wet: 0.72 });
+    // องก์ 3 (0.64s): "ตู้ม!" มหานวดารา + แขนกังหันกาแล็กซี่และหมู่ดาว 40 ดวงลอยวน
+    playPunchBoom(engine, { start: 0.64, startFreq: 182, endFreq: 22, duration: 1.05, gain: 0.5, bodyGain: 0.3, wet: 0.76 });
     playAirWhoosh(engine, {
       start: 0.64,
-      duration: 0.72,
-      startFreq: 2800,
+      duration: 0.78,
+      startFreq: 3000,
       peakFreq: 1600,
-      endFreq: 180,
-      q: 0.9,
+      endFreq: 170,
+      q: 0.85,
       gain: 0.3,
       soft: true,
-      wet: 0.82,
+      wet: 0.86,
     });
-    [523.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => {
-      playCrystalChime(engine, {
+    playCosmosPad(engine, { freq: 246.94, endFreq: 164.81, start: 0.66, duration: 1.65, attack: 0.16, gain: 0.1, wet: 0.94 });
+    [659.25, 932.33, 1244.51, 1479.98].forEach((f, i) => {
+      playGlassHarmonica(engine, {
         freq: f,
-        start: 0.65 + i * 0.032,
-        duration: 1.25,
-        gain: 0.072,
-        wet: 0.9,
-        pan: (i - 2) * 0.28,
+        start: 0.66 + i * 0.045,
+        duration: 1.45,
+        attack: 0.08,
+        gain: 0.068,
+        wet: 0.94,
+        pan: (i - 1.5) * 0.32,
       });
     });
 
-    // ละอองดาวกาแล็กซี่ 40 ดวงลอยวนระยิบหลังระเบิด (0.85–2.1s)
+    // หมู่ดาวกาแล็กซี่ลอยวนระยิบหลังระเบิด (0.85–2.15s)
     playSparkleScatter(engine, {
-      start: 0.84,
-      span: 1.25,
+      start: 0.85,
+      span: 1.3,
       count: 16,
-      notes: STAR_SCALE,
-      gain: 0.038,
-      duration: 0.65,
+      notes: LYDIAN_HIGH,
+      gain: 0.036,
+      duration: 0.68,
       style: 'chime',
     });
   },
 
-  // 4. หยาดแสงดารา: เกลียวแสงคู่ลอยขึ้นนุ่มใส + กระดิ่งคริสตัลเยียวยา
+  // 4. หยาดแสงดารา: เกลียวแก้วคริสตัลคู่ลอยขึ้นแนวตั้งในสเกล Lydian
   starlight_mend(engine) {
-    playAirWhoosh(engine, {
-      start: 0.02,
-      duration: 0.52,
-      startFreq: 540,
-      peakFreq: 2200,
-      endFreq: 1400,
-      q: 1.6,
-      gain: 0.1,
-      soft: true,
-      wet: 0.82,
-    });
-    [783.99, 987.77, 1174.66, 1567.98, 1975.53].forEach((f, i) => {
-      playCrystalChime(engine, { freq: f, start: i * 0.068, duration: 0.88, gain: 0.072, wet: 0.88, pan: (i - 2) * 0.2 });
-    });
-    playSparkleScatter(engine, { start: 0.34, span: 0.65, count: 8, notes: STAR_SCALE, gain: 0.034, style: 'chime' });
+    playGlassHarmonica(engine, { freq: 659.25, start: 0, duration: 1.05, attack: 0.12, gain: 0.075, wet: 0.9, pan: -0.35 });
+    playGlassHarmonica(engine, { freq: 987.77, start: 0.08, duration: 1.05, attack: 0.12, gain: 0.075, wet: 0.9, pan: 0.35 });
+    playGlassHarmonica(engine, { freq: 1479.98, start: 0.22, duration: 0.95, attack: 0.1, gain: 0.065, wet: 0.92, pan: 0 });
+    playSparkleScatter(engine, { start: 0.3, span: 0.72, count: 8, notes: LYDIAN_HIGH, gain: 0.034, style: 'chime' });
   },
 
-  // 5. ตราตรึงห้วงดารา: เข็มนาฬิกาหมุนเร็ว (ติ๊ก-ติ๊ก-ติ๊ก) -> "กึก!" หยุดเวลา (0.42s) + ระฆังดาราก้อง
+  // 5. ตราตรึงห้วงดารา: เข็มนาฬิกาแก้วเดิน 5 จังหวะ -> "กึก!" หยุดเวลา (0.42s) + คอร์ดแก้วค้างในห้วงมิติ
   astral_stasis(engine) {
-    // เสียงเข็มนาฬิกาหมุนเร่งแล้วชะลอก่อนล็อก
     [0.03, 0.1, 0.17, 0.25, 0.33].forEach((t, i) => {
       playCrystalChime(engine, {
-        freq: 1760 + i * 110,
+        freq: 1864.66 + i * 95,
         start: t,
-        duration: 0.09,
+        duration: 0.085,
         gain: 0.065,
         shimmer: false,
-        wet: 0.5,
+        wet: 0.52,
       });
     });
 
-    // จังหวะ "กึก!" หยุดเวลาที่ 0.42s
-    playPunchBoom(engine, { start: 0.42, startFreq: 134, endFreq: 28, duration: 0.72, gain: 0.36, bodyGain: 0.15, wet: 0.72 });
-    playCrystalChime(engine, { freq: 1567.98, start: 0.42, duration: 1.35, gain: 0.105, shimmer: true, wet: 0.92 });
-    playCrystalChime(engine, { freq: 783.99, start: 0.44, duration: 1.25, gain: 0.085, shimmer: false, wet: 0.9 });
+    // จังหวะ "กึก!" หยุดห้วงเวลาที่ 0.42s
+    playPunchBoom(engine, { start: 0.42, startFreq: 138, endFreq: 26, duration: 0.78, gain: 0.36, bodyGain: 0.16, wet: 0.76 });
+    playCosmosPad(engine, { freq: 164.81, start: 0.42, duration: 1.25, attack: 0.08, gain: 0.09, wet: 0.92 });
+    [659.25, 932.33, 1244.51].forEach((f, i) => {
+      playGlassHarmonica(engine, { freq: f, start: 0.42 + i * 0.02, duration: 1.35, attack: 0.04, gain: 0.075, wet: 0.94, pan: (i - 1) * 0.3 });
+    });
   },
 
-  // 6. ★ BURST ลมหายใจมังกรดารา: เปิดประตูวงรี (0-0.55s) -> ชาร์จพลังดารา (0.55-1.18s) -> วูบ (1.18-1.30s) -> ลำแสงมังกรคำรามฝ่าอากาศ! (1.30s)
+  // 6. ★ BURST ลมหายใจมังกรดารา: เปิดประตูวงรีอวกาศ (0-0.55s) -> ชาร์จพลังดารา (0.55-1.18s) -> วูบ (1.18-1.30s) -> ลำแสงมังกรอวกาศ! (1.30s)
   astral_dragons_breath(engine) {
-    // องก์ 1: เปิดประตูวงรีหน้าเอลิเซีย
-    [523.25, 659.25, 783.99, 1046.5, 1318.51, 1567.98].forEach((f, i) => {
-      playCrystalChime(engine, {
-        freq: f,
-        start: i * 0.075,
-        duration: 0.85,
-        gain: 0.072,
-        wet: 0.86,
-        pan: (i - 2.5) * 0.2,
+    // องก์ 1: ประตูวงรีตั้งฉากเปิดพร้อม Space Pad และ Glass Harmonica
+    playCosmosPad(engine, { freq: 164.81, endFreq: 246.94, start: 0, duration: 1.2, attack: 0.18, gain: 0.11, wet: 0.92 });
+    LYDIAN_MID.slice(0, 5).forEach((f, i) => {
+      playGlassHarmonica(engine, {
+        freq: f * 2,
+        start: i * 0.095,
+        duration: 0.95,
+        attack: 0.1,
+        gain: 0.062,
+        wet: 0.9,
+        pan: (i - 2) * 0.25,
       });
     });
 
     // องก์ 2: ชาร์จรวมพลังเป็นดวงดาว 4 แฉก
-    playVibratoPad(engine, {
-      freq: 196,
-      endFreq: 660,
-      type: 'triangle',
-      start: 0.48,
-      duration: 0.7,
-      gain: 0.12,
-      vibHz: 15,
-      vibDepth: 20,
-      wet: 0.74,
-    });
     playAirWhoosh(engine, {
       start: 0.52,
       duration: 0.66,
       startFreq: 380,
-      peakFreq: 2800,
-      endFreq: 3400,
-      q: 1.8,
-      gain: 0.18,
+      peakFreq: 2900,
+      endFreq: 3600,
+      q: 2.0,
+      gain: 0.19,
       soft: true,
-      wet: 0.72,
+      wet: 0.74,
     });
 
-    // จังหวะ "วูบ—" สั้นๆ ก่อนปลดปล่อย (1.18–1.30s)
-    playVacuumSuck(engine, { start: 1.18, duration: 0.12, startFreq: 2800, endFreq: 140, gain: 0.24, wet: 0.2 });
+    // วูบดูดอากาศสั้นๆ ก่อนยิง (1.18–1.30s)
+    playVacuumSuck(engine, { start: 1.18, duration: 0.12, startFreq: 3000, endFreq: 120, gain: 0.26, wet: 0.18 });
 
-    // องก์ 3 (1.30s): ลำแสงมังกรดาราพุ่งสุดขอบแมพ — ตุ้มหนัก + เสียงแหวกอากาศยาว + เสียงคำรามดารา + พรายดาวลอยตาม
-    playPunchBoom(engine, { start: 1.3, startFreq: 168, endFreq: 22, duration: 1.35, gain: 0.5, bodyGain: 0.3, wet: 0.74 });
+    // องก์ 3 (1.30s): ลำแสงมังกรดาราพุ่งสุดขอบแมพ + พรายดาวลอยตาม
+    playPunchBoom(engine, { start: 1.3, startFreq: 176, endFreq: 22, duration: 1.4, gain: 0.52, bodyGain: 0.32, wet: 0.78 });
     playAirWhoosh(engine, {
       start: 1.3,
-      duration: 1.15,
-      startFreq: 3400,
-      peakFreq: 1800,
-      endFreq: 240,
-      q: 0.9,
+      duration: 1.18,
+      startFreq: 3600,
+      peakFreq: 1900,
+      endFreq: 220,
+      q: 0.85,
       gain: 0.34,
       soft: true,
-      wet: 0.82,
-      panStart: -0.45,
-      panEnd: 0.45,
+      wet: 0.86,
+      panStart: -0.5,
+      panEnd: 0.5,
     });
+    // เสียงคำรามห้วงดาราลึกกังวาน
     playFMVoice(engine, {
-      freq: 220,
-      endFreq: 92,
-      ratio: 2.0,
-      modIndex: 320,
-      modDecay: 0.9,
+      freq: 207.65,
+      endFreq: 82.41,
+      ratio: 1.98,
+      modIndex: 280,
+      modDecay: 0.95,
       type: 'sawtooth',
       start: 1.3,
-      duration: 1.18,
+      duration: 1.25,
       gain: 0.13,
-      wet: 0.78,
+      wet: 0.82,
     });
-    [783.99, 1046.5, 1318.51, 1567.98, 2093.0].forEach((f, i) => {
-      playSoftHarp(engine, { freq: f, start: 1.32 + i * 0.045, duration: 1.2, gain: 0.075, wet: 0.88 });
+    [659.25, 932.33, 1244.51, 1479.98].forEach((f, i) => {
+      playGlassHarmonica(engine, {
+        freq: f,
+        start: 1.32 + i * 0.05,
+        duration: 1.55,
+        attack: 0.06,
+        gain: 0.07,
+        wet: 0.94,
+        pan: (i - 1.5) * 0.3,
+      });
     });
 
-    // พรายดาวลอยตามลำแสงจางช้าๆ (1.65–2.95s)
+    // พรายดาวลอยตามลำแสง (1.65–2.95s)
     playSparkleScatter(engine, {
       start: 1.65,
-      span: 1.3,
+      span: 1.32,
       count: 16,
-      notes: STAR_SCALE,
+      notes: LYDIAN_HIGH,
       gain: 0.036,
-      duration: 0.65,
+      duration: 0.68,
       style: 'chime',
     });
   },

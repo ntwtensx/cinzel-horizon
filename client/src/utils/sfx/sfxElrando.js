@@ -1,190 +1,246 @@
 import {
   playAirWhoosh,
-  playCrystalChime,
   playElectricCrack,
   playFMVoice,
   playPunchBoom,
   playSparkleScatter,
+  playTeslaBuzz,
   playUfoSpinHum,
   playVacuumSuck,
-  playVibratoPad,
 } from './sfxCore.js';
 
 export const SFX_ELRANDO_HANDLERS = {
-  // 1. กระสุนแห่งแสง: บอลหมุนเข้าที่ (0-0.23s) -> หยุดนิ่งล็อกเป้า (0.23-0.32s) -> แปลงเป็นลูกศรแหลม (0.32-0.45s) -> ปา 1, 2, 3 (0.47 / 0.64 / 0.81s)
+  // 1. กระสุนแห่งแสง: บอลประจุหมุนเข้าแถว (0-0.23s) -> หยุดล็อกชาร์จ (0.23-0.32s) -> แปลงเป็นลูกศรไฟฟ้า (0.32-0.45s) -> ปา 1-2-3 (0.47 / 0.64 / 0.81s)
   luminous_bolt(engine) {
-    // บอล 3 ลูกหมุนเข้าประจำจุด
-    playUfoSpinHum(engine, { start: 0, duration: 0.24, startFreq: 280, endFreq: 420, spinHz: 12, gain: 0.085, wet: 0.55 });
-
-    // เสียง "กริ๊ง-วิ้ว" ตอนบีบแปลงร่างจากบอลกลมเป็นลูกศรคม (0.32–0.44s)
-    playCrystalChime(engine, { freq: 1318.51, start: 0.32, duration: 0.2, gain: 0.07, shimmer: false, wet: 0.6 });
-    playFMVoice(engine, {
-      freq: 520,
-      endFreq: 1680,
-      ratio: 2.5,
-      modIndex: 220,
-      start: 0.32,
-      duration: 0.13,
+    // บอลสายฟ้า 3 ลูกหมุนเข้าประจำจุด
+    playUfoSpinHum(engine, {
+      start: 0,
+      duration: 0.24,
+      startFreq: 210,
+      endFreq: 360,
+      spinHz: 14,
       gain: 0.095,
-      wet: 0.52,
+      wet: 0.35,
+    });
+    playTeslaBuzz(engine, {
+      start: 0.22,
+      duration: 0.12,
+      startFreq: 115,
+      endFreq: 135,
+      chopHz: 48,
+      gain: 0.085,
+      wet: 0.28,
     });
 
-    // ปาออกไปทีละดอก 1 → 2 → 3 (กระทบเป้าที่ 0.64s, 0.81s, 0.98s ตรง impactMs = 980ms)
+    // จังหวะบีบแปลงร่างจากบอล -> ลูกศรปลายแหลม (Capacitor Whine คมดิบไร้เสียงกระดิ่ง)
+    playFMVoice(engine, {
+      freq: 420,
+      endFreq: 1950,
+      ratio: 3.15,
+      modIndex: 360,
+      modDecay: 0.12,
+      type: 'sawtooth',
+      start: 0.32,
+      duration: 0.13,
+      attack: 0.006,
+      gain: 0.095,
+      wet: 0.35,
+    });
+    playSparkleScatter(engine, { start: 0.34, span: 0.11, count: 3, gain: 0.11, style: 'crackle' });
+
+    // ปาออกไปทีละดอก 1 -> 2 -> 3 (กระทบเป้า 0.64s, 0.81s, 0.98s ตรง impactMs = 980ms)
     [0.47, 0.64, 0.81].forEach((fireT, i) => {
       const hitT = fireT + 0.17;
       const pitch = 1 + i * 0.14;
-      const pan = (i - 1) * 0.3;
+      const pan = (i - 1) * 0.32;
 
-      // เสียงปาลูกศรแหวกอากาศคมกริบ
+      // ลูกศรไฟฟ้าฉีกอากาศพุ่งออก
       playAirWhoosh(engine, {
         start: fireT,
-        duration: 0.16,
-        startFreq: 950 * pitch,
-        peakFreq: 3800 * pitch,
-        endFreq: 1100,
-        q: 2.2,
-        gain: 0.2,
+        duration: 0.15,
+        startFreq: 1100 * pitch,
+        peakFreq: 4200 * pitch,
+        endFreq: 1200,
+        q: 2.3,
+        gain: 0.21,
         soft: false,
-        wet: 0.45,
-        panStart: pan - 0.2,
-        panEnd: pan + 0.2,
+        wet: 0.35,
+        panStart: pan - 0.22,
+        panEnd: pan + 0.22,
       });
       playFMVoice(engine, {
-        freq: 1450 * pitch,
-        endFreq: 420 * pitch,
-        ratio: 2.4,
-        modIndex: 320,
+        freq: 1480 * pitch,
+        endFreq: 380 * pitch,
+        ratio: 3.4,
+        modIndex: 420,
+        type: 'sawtooth',
         start: fireT,
-        duration: 0.15,
-        gain: 0.1,
-        wet: 0.48,
+        duration: 0.14,
+        attack: 0.003,
+        gain: 0.09,
+        wet: 0.36,
         pan,
       });
 
-      // ปะทะเป้าหมายทีละนัด (นัดที่ 3 หนักสุดพร้อมแฟลร์ปิดท้าย)
+      // ปะทะเป้าหมายทีละนัด (นัดที่ 3 หนักสุด + ช็อตเปรี๊ยะตามหลัง)
       playPunchBoom(engine, {
         start: hitT,
-        startFreq: 142 + i * 16,
-        endFreq: 44,
-        duration: i === 2 ? 0.42 : 0.2,
-        gain: i === 2 ? 0.34 : 0.2,
-        bodyGain: i === 2 ? 0.16 : 0.09,
-        wet: 0.45,
+        startFreq: 146 + i * 16,
+        endFreq: 42,
+        duration: i === 2 ? 0.44 : 0.2,
+        gain: i === 2 ? 0.36 : 0.22,
+        bodyGain: i === 2 ? 0.18 : 0.09,
+        wet: 0.38,
         pan,
       });
       playElectricCrack(engine, {
         start: hitT,
-        duration: i === 2 ? 0.38 : 0.18,
-        gain: i === 2 ? 0.24 : 0.15,
+        duration: i === 2 ? 0.42 : 0.18,
+        gain: i === 2 ? 0.28 : 0.17,
         pitch,
         withThunder: false,
+        wet: 0.45,
         pan,
       });
     });
   },
 
-  // 2. ง่ามสายฟ้า: ควบแน่นหอก (0-0.32s) -> ซัดแหวกอากาศ (0.32-0.58s) -> เสียบปะทุ (0.58s) -> สายฟ้าชิ่งทีละทอด
+  // 2. ง่ามสายฟ้า: ควบแน่นหอกด้วยขดลวดเทสลา (0-0.32s) -> ซัดแหวกอากาศ (0.32-0.58s) -> เสียบปะทุ + สายฟ้าชิ่งแรงสูง
   forked_lightning(engine) {
-    playVibratoPad(engine, { freq: 240, endFreq: 580, type: 'sawtooth', start: 0, duration: 0.3, gain: 0.085, vibHz: 28, vibDepth: 22, wet: 0.5 });
-    playSparkleScatter(engine, { start: 0.04, span: 0.24, count: 4, gain: 0.09, style: 'crackle' });
+    playTeslaBuzz(engine, {
+      start: 0,
+      duration: 0.31,
+      startFreq: 110,
+      endFreq: 185,
+      chopHz: 46,
+      gain: 0.13,
+      wet: 0.34,
+    });
+    playSparkleScatter(engine, { start: 0.03, span: 0.26, count: 5, gain: 0.1, style: 'crackle' });
 
     // ซัดหอกสายฟ้าฝ่าอากาศ
     playAirWhoosh(engine, {
       start: 0.32,
-      duration: 0.26,
-      startFreq: 680,
-      peakFreq: 3600,
-      endFreq: 900,
-      q: 1.8,
+      duration: 0.25,
+      startFreq: 760,
+      peakFreq: 3900,
+      endFreq: 960,
+      q: 1.9,
       gain: 0.26,
       soft: false,
-      wet: 0.52,
+      wet: 0.42,
       panStart: -0.35,
       panEnd: 0.35,
     });
 
     // ปะทุเป้าแรก (0.58s) + สายฟ้าชิ่งต่อเป็นทอดๆ (0.68s, 0.81s)
-    playElectricCrack(engine, { start: 0.58, duration: 0.48, gain: 0.3, pitch: 1.0, withThunder: true });
+    playElectricCrack(engine, { start: 0.58, duration: 0.5, gain: 0.32, pitch: 1.0, withThunder: true });
     [0.68, 0.81].forEach((t, i) => {
       playElectricCrack(engine, {
         start: t,
-        duration: 0.26,
-        gain: 0.22 - i * 0.03,
-        pitch: 1.18 + i * 0.16,
+        duration: 0.28,
+        gain: 0.24 - i * 0.03,
+        pitch: 1.2 + i * 0.16,
         withThunder: false,
-        pan: i % 2 === 0 ? 0.4 : -0.4,
+        pan: i % 2 === 0 ? 0.42 : -0.42,
       });
     });
   },
 
-  // 3. อัสนีจองจำ: จานบินหมุนฮัมลอยนิ่งไปหาศัตรู (0-0.68s) -> กางวงเวท (0.68s) -> ซี่กรงสายฟ้า 6 เสาพุ่งขึ้น + ปิดล็อกกรง (0.76-1.00s)
+  // 3. อัสนีจองจำ: จานบินหมุนฮัม (0-0.68s) -> กางวงเวทไฟฟ้า (0.68s) -> เสาซี่กรง 6 ต้นพุ่งขึ้น (0.76-0.96s) -> ปิดล็อกกรงช็อตแรงสูง (0.97s+)
   lightning_shackles(engine) {
-    // เฟส 1: เสียงจานบินหมุนลอยนิ่ง (UFO Spin Hum) + ลมไฟฟ้าเบาๆ
+    // เฟส 1: เสียงจานบินหมุนลอยนิ่ง + กระแสไฟแรงสูงอ่อนๆ
     playUfoSpinHum(engine, {
       start: 0,
       duration: 0.67,
-      startFreq: 220,
-      endFreq: 490,
+      startFreq: 205,
+      endFreq: 480,
       spinHz: 11,
-      gain: 0.12,
-      wet: 0.62,
+      gain: 0.13,
+      wet: 0.46,
     });
-    playAirWhoosh(engine, {
-      start: 0.24,
-      duration: 0.42,
-      startFreq: 420,
-      peakFreq: 1650,
-      endFreq: 840,
-      q: 2.0,
-      gain: 0.14,
-      soft: true,
-      wet: 0.55,
-      panStart: -0.35,
-      panEnd: 0.35,
+    playTeslaBuzz(engine, {
+      start: 0.04,
+      duration: 0.62,
+      startFreq: 108,
+      endFreq: 142,
+      chopHz: 32,
+      gain: 0.075,
+      wet: 0.32,
     });
 
-    // เฟส 2 (0.68s): จานบินกางวงเวทออกใต้เท้าศัตรู
-    playPunchBoom(engine, { start: 0.68, startFreq: 148, endFreq: 42, duration: 0.42, gain: 0.32, bodyGain: 0.16, wet: 0.55 });
-    playCrystalChime(engine, { freq: 880, start: 0.68, duration: 0.55, gain: 0.08, wet: 0.78 });
+    // เฟส 2 (0.68s): จานบินแตกตัวกางวงเวทใต้เท้าศัตรู (ตุ้ม + ช็อตไฟฟ้า ไม่มีเสียงกระดิ่ง)
+    playPunchBoom(engine, { start: 0.68, startFreq: 152, endFreq: 38, duration: 0.42, gain: 0.34, bodyGain: 0.18, wet: 0.48 });
+    playElectricCrack(engine, { start: 0.68, duration: 0.24, gain: 0.22, pitch: 1.05, withThunder: false });
 
-    // เฟส 3 (0.76–0.96s): ซี่กรงสายฟ้า 6 เสาพุ่งขึ้นไล่จังหวะ + "แกร๊ก-เปรี้ยง!" ปิดวงแหวนล็อกด้านบน (0.97s)
-    [0.76, 0.81, 0.86, 0.91].forEach((t, i) => {
-      playFMVoice(engine, {
-        freq: 460 + i * 160,
-        endFreq: 980 + i * 180,
-        ratio: 2.8,
-        modIndex: 260,
+    // เฟส 3 (0.76–0.94s): เสาซี่กรงสายฟ้าพุ่งขึ้นทีละคู่ด้วยเสียง Tesla Pulse
+    [0.76, 0.82, 0.88, 0.93].forEach((t, i) => {
+      playTeslaBuzz(engine, {
         start: t,
-        duration: 0.11,
-        gain: 0.075,
-        wet: 0.52,
-        pan: (i - 1.5) * 0.3,
+        duration: 0.09,
+        startFreq: 145 + i * 32,
+        endFreq: 220 + i * 40,
+        chopHz: 54,
+        gain: 0.1,
+        wet: 0.34,
+        pan: (i - 1.5) * 0.35,
       });
     });
-    playElectricCrack(engine, { start: 0.97, duration: 0.45, gain: 0.26, pitch: 1.15, withThunder: false });
-    playSparkleScatter(engine, { start: 1.04, span: 0.68, count: 8, gain: 0.1, style: 'crackle' });
+
+    // ปิดวงแหวนล็อกกรงด้านบน (0.97s) + เสียงกรงไฟฟ้าแรงสูงทำงานต่อเนื่อง
+    playElectricCrack(engine, { start: 0.97, duration: 0.46, gain: 0.28, pitch: 1.18, withThunder: false });
+    playTeslaBuzz(engine, {
+      start: 1.0,
+      duration: 0.72,
+      startFreq: 120,
+      endFreq: 112,
+      chopHz: 60,
+      gain: 0.095,
+      wet: 0.38,
+    });
+    playSparkleScatter(engine, { start: 1.05, span: 0.72, count: 9, gain: 0.11, style: 'crackle' });
   },
 
-  // 4. โทสะของสายฟ้า: เป้าเล็งชาร์จเร็ว -> วูบสั้น -> เปรี้ยง! ฟ้าผ่าฉีกอากาศ + ฟ้าร้องคำรามต่ำ
+  // 4. โทสะของสายฟ้า: ประจุชาร์จแหลมเร็ว -> วูบสั้น -> เปรี้ยง! ฟ้าผ่าฉีกอากาศ + ฟ้าร้องคำรามต่ำ + ไฟค้างบนพื้น
   wrath_of_lightning(engine) {
-    playFMVoice(engine, { freq: 720, endFreq: 1680, ratio: 2.4, modIndex: 180, start: 0, duration: 0.2, gain: 0.085, wet: 0.55 });
-    playVacuumSuck(engine, { start: 0.19, duration: 0.07, startFreq: 2000, endFreq: 180, gain: 0.18, wet: 0.15 });
-    playElectricCrack(engine, { start: 0.26, duration: 0.62, gain: 0.36, pitch: 0.95, withThunder: true });
-    playCrystalChime(engine, { freq: 1174.66, start: 0.27, duration: 0.68, gain: 0.06, wet: 0.8 });
+    playFMVoice(engine, {
+      freq: 520,
+      endFreq: 2200,
+      ratio: 3.3,
+      modIndex: 310,
+      type: 'sawtooth',
+      start: 0,
+      duration: 0.2,
+      attack: 0.005,
+      gain: 0.085,
+      wet: 0.38,
+    });
+    playVacuumSuck(engine, { start: 0.19, duration: 0.07, startFreq: 2200, endFreq: 160, gain: 0.2, wet: 0.12 });
+    playElectricCrack(engine, { start: 0.26, duration: 0.65, gain: 0.38, pitch: 0.94, withThunder: true });
+    playTeslaBuzz(engine, {
+      start: 0.32,
+      duration: 0.56,
+      startFreq: 126,
+      endFreq: 96,
+      chopHz: 52,
+      gain: 0.09,
+      wet: 0.42,
+    });
   },
 
-  // 5. ★ BURST อัสนีบาตทลายนภา: กางพายุ (0-0.5s) -> ฟ้าผ่าเสาเทสลา 6 มุม (0.51-1.15s) -> "วูบ—" (1.23-1.35s) -> มหาอัสนีทลายกระดาน! (1.35s)
+  // 5. ★ BURST อัสนีบาตทลายนภา: พายุตั้งเค้า + เสาเทสลา 6 มุม (0.51-1.09s) -> "วูบ—" (1.23-1.345s) -> มหาอัสนีทลายกระดาน! (1.35s)
   cataclysmic_horizon(engine) {
-    // องก์ 1: ลมพายุและฟ้าร้องคำรามต่ำปูบรรยากาศ
-    playPunchBoom(engine, { start: 0, startFreq: 92, endFreq: 32, duration: 0.65, gain: 0.3, bodyGain: 0.2, wet: 0.72 });
-    playAirWhoosh(engine, { start: 0.05, duration: 0.65, startFreq: 220, peakFreq: 1100, endFreq: 420, gain: 0.2, soft: true, wet: 0.75 });
+    // องก์ 1: ลมพายุคำราม + สนามแม่เหล็กไฟฟ้าตั้งเค้า
+    playPunchBoom(engine, { start: 0, startFreq: 92, endFreq: 30, duration: 0.65, gain: 0.32, bodyGain: 0.22, wet: 0.68 });
+    playTeslaBuzz(engine, { start: 0.08, duration: 0.46, startFreq: 98, endFreq: 145, chopHz: 38, gain: 0.11, wet: 0.46 });
+    playAirWhoosh(engine, { start: 0.05, duration: 0.65, startFreq: 200, peakFreq: 1100, endFreq: 420, gain: 0.2, soft: true, wet: 0.72 });
 
     // องก์ 2: ฟ้าผ่าลงเสาเทสลา 6 มุมไล่รอบวง
     [0.51, 0.626, 0.742, 0.858, 0.974, 1.09].forEach((t, i) => {
       playElectricCrack(engine, {
         start: t,
         duration: 0.24,
-        gain: 0.2 + i * 0.015,
+        gain: 0.22 + i * 0.015,
         pitch: 0.95 + i * 0.09,
         withThunder: false,
         pan: Math.sin((i / 6) * Math.PI * 2) * 0.65,
@@ -192,21 +248,22 @@ export const SFX_ELRANDO_HANDLERS = {
     });
 
     // จังหวะ "วูบ—" บีบอัดดวงตาพายุกดเงียบก่อนมหาอัสนีฟาด (1.23–1.345s)
-    playVacuumSuck(engine, { start: 1.23, duration: 0.115, startFreq: 2600, endFreq: 105, gain: 0.28, wet: 0.15 });
+    playVacuumSuck(engine, { start: 1.23, duration: 0.115, startFreq: 2800, endFreq: 98, gain: 0.3, wet: 0.14 });
 
-    // องก์ 3 (1.35s): มหาอัสนีบาตฟาดเต็มกำลัง!
-    playElectricCrack(engine, { start: 1.35, duration: 0.85, gain: 0.42, pitch: 0.88, withThunder: true });
+    // องก์ 3 (1.35s): มหาอัสนีบาตฟาดเต็มกำลัง + สนามไฟแรงสูงแผ่ทั่วกระดาน
+    playElectricCrack(engine, { start: 1.35, duration: 0.88, gain: 0.44, pitch: 0.86, withThunder: true });
+    playTeslaBuzz(engine, { start: 1.36, duration: 0.95, startFreq: 138, endFreq: 86, chopHz: 58, gain: 0.13, wet: 0.56 });
     playAirWhoosh(engine, {
       start: 1.35,
-      duration: 0.85,
-      startFreq: 3200,
-      peakFreq: 1400,
-      endFreq: 140,
+      duration: 0.88,
+      startFreq: 3400,
+      peakFreq: 1450,
+      endFreq: 130,
       q: 0.8,
       gain: 0.32,
       soft: true,
-      wet: 0.84,
+      wet: 0.8,
     });
-    playSparkleScatter(engine, { start: 1.55, span: 1.15, count: 14, gain: 0.12, style: 'crackle' });
+    playSparkleScatter(engine, { start: 1.55, span: 1.2, count: 16, gain: 0.13, style: 'crackle' });
   },
 };
