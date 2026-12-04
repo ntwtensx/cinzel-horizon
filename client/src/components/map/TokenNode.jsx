@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Group, Circle, Text, Rect, Line, Image as KonvaImage } from 'react-konva';
+import { Group, Circle, Text, Rect, Line, Star, Image as KonvaImage } from 'react-konva';
 import Konva from 'konva';
 import {
   BOARD_CONFIG,
@@ -9,6 +9,7 @@ import {
 } from '@shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
 import { getDisplayTokenName } from '@shared/tokenForge.js';
+import { getTokenLootSummary } from '@shared/inventory.js';
 import {
   easeOutExpo,
   getGlowSprite,
@@ -244,6 +245,94 @@ function FloatingTurnArrow({ baseY, color }) {
   );
 }
 
+// ประกายถุงทองวิบวับบนศพมอนสเตอร์ที่ยังมีไอเทมหรือซินคอยน์ให้สืบค้น
+function LootSparkleBadge({ outerRadius, isBoss }) {
+  const groupRef = useRef(null);
+  const ringRef = useRef(null);
+  const star1Ref = useRef(null);
+  const star2Ref = useRef(null);
+
+  const bx = outerRadius * 0.62;
+  const by = -outerRadius * 0.56;
+
+  useEffect(() => {
+    const g = groupRef.current;
+    if (!g) return;
+    const layer = g.getLayer();
+    return subscribeLayerAnimation(layer, (frame) => {
+      const t = frame.time;
+      g.y(by + Math.sin(t * 0.0046) * 2.8);
+      if (ringRef.current) {
+        const p = (t % 1600) / 1600;
+        ringRef.current.radius((isBoss ? 14 : 11) + p * 11);
+        ringRef.current.opacity((1 - p) * 0.85);
+      }
+      if (star1Ref.current) {
+        star1Ref.current.rotation(t * 0.09);
+        const s1 = 0.65 + (Math.sin(t * 0.007) + 1) * 0.35;
+        star1Ref.current.scale({ x: s1, y: s1 });
+      }
+      if (star2Ref.current) {
+        star2Ref.current.rotation(-t * 0.11);
+        const s2 = 0.6 + (Math.cos(t * 0.0085) + 1) * 0.35;
+        star2Ref.current.scale({ x: s2, y: s2 });
+      }
+    });
+  }, [by, isBoss]);
+
+  return (
+    <Group ref={groupRef} x={bx} y={by} listening={false}>
+      <Circle
+        ref={ringRef}
+        radius={isBoss ? 14 : 11}
+        stroke="#FACC15"
+        strokeWidth={1.8}
+        opacity={0.7}
+        globalCompositeOperation="lighter"
+        perfectDrawEnabled={false}
+      />
+      <Circle
+        radius={isBoss ? 14 : 11.5}
+        fill="#1E1608"
+        stroke="#FACC15"
+        strokeWidth={1.8}
+        perfectDrawEnabled={false}
+      />
+      <Text
+        text="💰"
+        x={isBoss ? -11 : -9}
+        y={isBoss ? -8 : -7}
+        width={isBoss ? 22 : 18}
+        align="center"
+        fontSize={isBoss ? 14 : 11.5}
+        perfectDrawEnabled={false}
+      />
+      <Star
+        ref={star1Ref}
+        x={isBoss ? 12 : 9.5}
+        y={isBoss ? -10 : -8.5}
+        numPoints={4}
+        innerRadius={1.4}
+        outerRadius={4.6}
+        fill="#FEF08A"
+        globalCompositeOperation="lighter"
+        perfectDrawEnabled={false}
+      />
+      <Star
+        ref={star2Ref}
+        x={isBoss ? -11 : -9}
+        y={isBoss ? 10 : 8.5}
+        numPoints={4}
+        innerRadius={1.2}
+        outerRadius={3.8}
+        fill="#FFFBEB"
+        globalCompositeOperation="lighter"
+        perfectDrawEnabled={false}
+      />
+    </Group>
+  );
+}
+
 function LiveStatusAura({ statusKey, radius, isDead }) {
   const rootRef = useRef(null);
 
@@ -445,7 +534,6 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       }
     }
 
-    // ออร่าเงาเลือนหลบหลีก (Shadow Evasion — ม่านลมสีฟ้าเงินหมุนเร็วรอบตัว)
     if (isShadowEvade) {
       const evadeRing = new Konva.Circle({
         radius: radius + 5,
@@ -475,7 +563,6 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       });
     }
 
-    // ออร่าตราตรึงห้วงดารา (Astral Stasis — วงผนึกกาลเวลา 2 ชั้น + ดาว 4 ทิศ)
     if (isAstralStasis) {
       const outerSeal = new Konva.Circle({
         radius: radius + 6,
@@ -625,6 +712,10 @@ export default function TokenNode({
   const isDead = hp <= 0;
   const hasLight = Number(token.lightRadiusFt || 0) > 0 && !isDead;
 
+  const lootSummary = getTokenLootSummary(token);
+  const showLootSparkle = isDead && token.role !== 'hero' && lootSummary.hasLoot;
+  const showMerchantBadge = !isDead && token.role === 'npc' && Boolean(token.isMerchant);
+
   const wasAliveRef = useRef(hp > 0);
 
   const palette = useMemo(() => {
@@ -679,7 +770,6 @@ export default function TokenNode({
     node.position(basePos);
   }, [basePos.x, basePos.y, positionSyncNonce, dragPreview]);
 
-  // อนิเมชั่น Defeat Dissolve เมื่อ HP ลดจาก > 0 เหลือ 0 ตรงจังหวะปะทะ
   useEffect(() => {
     const prevAlive = wasAliveRef.current;
     const nowDead = hp <= 0;
@@ -825,7 +915,6 @@ export default function TokenNode({
     };
   }, [hp, outerRadius, isBoss]);
 
-  // แรงกระตุกและแฟลชเมื่อโดนดาเมจหรือรับการรักษา
   useEffect(() => {
     if (!hitEvent?.id) return;
     const recoilNode = recoilRef.current;
@@ -1206,6 +1295,27 @@ export default function TokenNode({
           </Group>
         )}
 
+        {showMerchantBadge && (
+          <Group x={outerRadius * 0.72} y={outerRadius * 0.62} listening={false}>
+            <Circle
+              radius={isBoss ? 12 : 10}
+              fill="#0B221E"
+              stroke="#FACC15"
+              strokeWidth={1.6}
+              perfectDrawEnabled={false}
+            />
+            <Text
+              text="🏪"
+              x={isBoss ? -9 : -7.5}
+              y={isBoss ? -7 : -6}
+              width={isBoss ? 18 : 15}
+              align="center"
+              fontSize={isBoss ? 11.5 : 10}
+              perfectDrawEnabled={false}
+            />
+          </Group>
+        )}
+
         <Circle
           ref={flashRef}
           radius={outerRadius + 1}
@@ -1232,6 +1342,11 @@ export default function TokenNode({
           perfectDrawEnabled={false}
         />
       </Group>
+
+      {/* วางสัญลักษณ์ Loot นอก recoilRef เพื่อให้สว่างโดดเด่นชัดบนศพ */}
+      {showLootSparkle && (
+        <LootSparkleBadge outerRadius={outerRadius} isBoss={isBoss} />
+      )}
 
       <Group ref={defeatFxRef} listening={false} />
     </Group>

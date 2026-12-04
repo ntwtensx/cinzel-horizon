@@ -18,6 +18,11 @@ import {
   parseDialogueScript,
 } from '../../shared/tokenForge.js';
 import {
+  createItemId,
+  sanitizeGold,
+  sanitizeInventoryList,
+} from '../../shared/inventory.js';
+import {
   computeMergedExploredTiles,
   findNearestFreeFootprint,
 } from '../../shared/visionEngine.js';
@@ -62,6 +67,23 @@ export function validateAvatarUrl(rawUrl) {
   };
 }
 
+function sanitizeStatMods(raw) {
+  if (!raw || typeof raw !== 'object') return null;
+  const keys = ['STR', 'DEX', 'CON', 'INT', 'WIS', 'CHA'];
+  const out = {};
+  let hasAny = false;
+  for (const k of keys) {
+    if (raw[k] !== undefined && raw[k] !== null && raw[k] !== '') {
+      const n = Math.round(Number(raw[k]));
+      if (Number.isFinite(n)) {
+        out[k] = Math.max(-5, Math.min(12, n));
+        hasAny = true;
+      }
+    }
+  }
+  return hasAny ? out : null;
+}
+
 function sanitizeTokenForgeInput(raw = {}, fallbackRole = 'monster') {
   const role = raw.role === 'npc' ? 'npc' : raw.role === 'monster' ? 'monster' : fallbackRole;
   const maxHp = Math.max(1, Math.min(999, Math.round(Number(raw.maxHp ?? raw.hp ?? (role === 'npc' ? 12 : 24)))));
@@ -83,6 +105,7 @@ function sanitizeTokenForgeInput(raw = {}, fallbackRole = 'monster') {
     ac: Math.max(1, Math.min(35, Math.round(Number(raw.ac ?? (role === 'npc' ? 10 : 13))))),
     speedFt: Math.max(1, Math.min(20, Math.round(Number(raw.speedFt ?? BOARD_CONFIG.DEFAULT_SPEED_FT)))),
     dexMod: Math.max(-5, Math.min(12, Math.round(Number(raw.dexMod ?? 1)))),
+    statMods: sanitizeStatMods(raw.statMods),
     lightRadiusFt: Math.max(0, Math.min(12, Math.round(Number(raw.lightRadiusFt ?? 0)))),
     lightColor: /^#[0-9a-fA-F]{3,8}$/.test(String(raw.lightColor || '').trim())
       ? String(raw.lightColor).trim()
@@ -94,6 +117,12 @@ function sanitizeTokenForgeInput(raw = {}, fallbackRole = 'monster') {
       0,
       TOKEN_FORGE_LIMITS.MAX_DIALOGUE_SCRIPT_LENGTH
     ),
+    // Inventory & Economy
+    gold: sanitizeGold(raw.gold),
+    inventory: sanitizeInventoryList(raw.inventory),
+    isMerchant: role === 'npc' ? Boolean(raw.isMerchant) : false,
+    merchantTitle: role === 'npc' ? String(raw.merchantTitle || '').trim().slice(0, 48) : '',
+    shopStock: role === 'npc' ? sanitizeInventoryList(raw.shopStock) : [],
   };
 }
 
@@ -207,6 +236,9 @@ export function registerTokenForgeSocket(io, socket) {
         if (patch.dexMod !== undefined && !Number.isNaN(Number(patch.dexMod))) {
           token.dexMod = Math.max(-5, Math.min(12, Math.round(Number(patch.dexMod))));
         }
+        if (patch.statMods !== undefined) {
+          token.statMods = sanitizeStatMods(patch.statMods);
+        }
         if (patch.lightRadiusFt !== undefined && !Number.isNaN(Number(patch.lightRadiusFt))) {
           token.lightRadiusFt = Math.max(0, Math.min(12, Math.round(Number(patch.lightRadiusFt))));
         }
@@ -227,6 +259,25 @@ export function registerTokenForgeSocket(io, socket) {
             0,
             TOKEN_FORGE_LIMITS.MAX_DIALOGUE_SCRIPT_LENGTH
           );
+        }
+
+        // Inventory & Economy fields
+        if (patch.gold !== undefined) {
+          token.gold = sanitizeGold(patch.gold);
+        }
+        if (patch.inventory !== undefined) {
+          token.inventory = sanitizeInventoryList(patch.inventory);
+        }
+        if (patch.isMerchant !== undefined && token.role === 'npc') {
+          token.isMerchant = Boolean(patch.isMerchant);
+        } else if (token.role !== 'npc') {
+          token.isMerchant = false;
+        }
+        if (patch.merchantTitle !== undefined) {
+          token.merchantTitle = String(patch.merchantTitle || '').trim().slice(0, 48);
+        }
+        if (patch.shopStock !== undefined && token.role === 'npc') {
+          token.shopStock = sanitizeInventoryList(patch.shopStock);
         }
 
         let exploredChanged = false;
@@ -260,7 +311,7 @@ export function registerTokenForgeSocket(io, socket) {
     }
   );
 
-  // 1B. ตั้งหรือลบข้อความกล่องความคิด / บริบทลอยบนหัวโทเคน (ผู้เล่นแก้เฉพาะตัวละครตัวเอง / GM แก้ได้ทุกตัว)
+  // 1B. ตั้งหรือลบข้อความกล่องความคิด / บริบทลอยบนหัวโทเคน
   socket.on(
     TOKEN_FORGE_EVENTS.TOKEN_THOUGHT_SET,
     async ({ roomCode, tokenId, thoughtText = '', thoughtType = 'thought' } = {}) => {
@@ -391,7 +442,7 @@ export function registerTokenForgeSocket(io, socket) {
     }
   });
 
-  // 4. GM เสกแม่แบบ (หรือข้อมูลสร้างใหม่สด) ลงกระดานฉากที่กำลังดูอยู่ (รองรับบอส 2×2)
+  // 4. GM เสกแม่แบบ (หรือข้อมูลสร้างใหม่สด) ลงกระดานฉากที่กำลังดูอยู่ (รองรับบอส 2×2 + Loot + พ่อค้า)
   socket.on(
     TOKEN_FORGE_EVENTS.PRESET_SPAWN,
     async ({ roomCode, presetId, customToken, col, row } = {}) => {
@@ -463,6 +514,7 @@ export function registerTokenForgeSocket(io, socket) {
           ac: clean.ac,
           speedFt: clean.speedFt,
           dexMod: clean.dexMod,
+          statMods: clean.statMods,
           energy: 6,
           maxEnergy: 6,
           burstGauge: 0,
@@ -474,6 +526,11 @@ export function registerTokenForgeSocket(io, socket) {
           statuses: [],
           usesRemaining: {},
           ownerName: socket.data.playerName || 'Game Master',
+          gold: clean.gold,
+          inventory: clean.inventory.map((it) => ({ ...it, id: createItemId('itm') })),
+          isMerchant: clean.isMerchant,
+          merchantTitle: clean.merchantTitle,
+          shopStock: clean.shopStock.map((it) => ({ ...it, id: createItemId('itm') })),
         };
 
         targetScene.tokens.push(newToken);

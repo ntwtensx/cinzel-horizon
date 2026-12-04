@@ -17,6 +17,7 @@ import {
   MessageSquare,
   Cloud,
   Package,
+  Search,
 } from 'lucide-react';
 import {
   BOARD_CONFIG,
@@ -35,7 +36,13 @@ import {
 } from '@shared/tokenForge.js';
 import { computeSceneVisibility } from '@shared/visionEngine.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
-import { formatCincoin } from '@shared/inventory.js';
+import {
+  INTERACT_RANGE_TILES,
+  formatCincoin,
+  getTokenLootSummary,
+  getTokenTileDistance,
+  isWithinInteractRange,
+} from '@shared/inventory.js';
 import { socket } from './services/socket.js';
 import { useAuthStore } from './store/useAuthStore.js';
 import { useRoomStore } from './store/useRoomStore.js';
@@ -71,6 +78,7 @@ import GmToolsPopover from './components/hud/GmToolsPopover.jsx';
 import GmMapToolbar from './components/hud/GmMapToolbar.jsx';
 import InventoryModal from './components/inventory/InventoryModal.jsx';
 import ItemForgeModal from './components/inventory/ItemForgeModal.jsx';
+import LootModal from './components/inventory/LootModal.jsx';
 import EconomyOverlays from './components/inventory/EconomyOverlays.jsx';
 
 const GM_QUICK_SPAWNS = [
@@ -194,6 +202,7 @@ export default function App() {
 
   const itemTemplates = useInventoryStore((s) => s.templates);
   const openBag = useInventoryStore((s) => s.openBag);
+  const openLoot = useInventoryStore((s) => s.openLoot);
   const setGmMasterBagOpen = useInventoryStore((s) => s.setGmMasterBagOpen);
   const setForgeOpen = useInventoryStore((s) => s.setForgeOpen);
 
@@ -370,6 +379,25 @@ export default function App() {
     selectedToken?.shieldBreakOnHit || selectedToken?.shieldCharges === 1
   );
 
+  // ข้อมูล Loot & ระยะเข้าใกล้สำหรับปุ่ม "🔍 สืบค้น"
+  const selectedLootSummary = getTokenLootSummary(selectedToken);
+  const selectedDistTiles =
+    myToken && selectedToken ? getTokenTileDistance(myToken, selectedToken) : Infinity;
+  const selectedInInteractRange =
+    isGM ||
+    Boolean(
+      myToken &&
+        (myToken.hp ?? 0) > 0 &&
+        selectedToken &&
+        isWithinInteractRange(myToken, selectedToken, INTERACT_RANGE_TILES)
+    );
+  const showSearchCorpseBtn = Boolean(
+    selectedToken && selectedToken.role !== 'hero' && selectedDead
+  );
+  const showGmQuickLootBtn = Boolean(
+    isGM && selectedToken && selectedToken.role !== 'hero' && !selectedDead
+  );
+
   const activeMonsterAbility =
     monsterAttackMode === 'ranged' ? MONSTER_BLAST : MONSTER_STRIKE;
 
@@ -531,6 +559,8 @@ export default function App() {
       <EconomyOverlays />
 
       <InventoryModal />
+
+      <LootModal />
 
       {isGM && <ItemForgeModal />}
 
@@ -1026,6 +1056,20 @@ export default function App() {
                             2×2
                           </span>
                         )}
+                        {!selectedDead && selectedToken.role === 'npc' && selectedToken.isMerchant && (
+                          <span
+                            className="badge-pill"
+                            style={{
+                              padding: '0 7px',
+                              fontSize: '0.64rem',
+                              color: '#A7F3D0',
+                              borderColor: 'rgba(52, 211, 153, 0.55)',
+                              background: 'rgba(16, 185, 129, 0.2)',
+                            }}
+                          >
+                            🏪 {selectedToken.merchantTitle || 'พ่อค้า'}
+                          </span>
+                        )}
                         {isGM && selectedToken.hideName && (
                           <span style={{ fontSize: '0.66rem', color: '#C084FC' }}>
                             (ซ่อนเป็น "{selectedToken.hiddenName || '???'}")
@@ -1159,7 +1203,7 @@ export default function App() {
                               initialTab: 'forge',
                             })
                           }
-                          title="แก้ไขรูป, ขนาด 2×2, ค่าพลัง และบทพูด"
+                          title="แก้ไขรูป, ขนาด 2×2, ค่าพลัง, ของดรอป และบทพูด"
                           style={{ color: '#7DD3FC' }}
                         >
                           <Edit3 size={14} />
@@ -1191,6 +1235,85 @@ export default function App() {
                     </button>
                   </div>
                 </div>
+
+                {/* ปุ่ม "🔍 สืบค้น" สำหรับศพมอนสเตอร์/ศัตรู (เช็กระยะไม่เกิน 2 ช่องสำหรับผู้เล่น) */}
+                {showSearchCorpseBtn && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className={selectedLootSummary.hasLoot ? 'btn-gold' : 'btn-ghost'}
+                      disabled={!selectedInInteractRange}
+                      onClick={() => openLoot(selectedToken.id)}
+                      style={{
+                        minHeight: 36,
+                        padding: '6px 12px',
+                        fontSize: '0.76rem',
+                        fontWeight: 800,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 6,
+                        opacity: selectedInInteractRange ? 1 : 0.48,
+                        borderColor: !selectedLootSummary.hasLoot
+                          ? 'rgba(244, 221, 167, 0.38)'
+                          : undefined,
+                      }}
+                      title={
+                        selectedInInteractRange
+                          ? 'เปิดหน้าต่างสืบค้นสิ่งของและซินคอยน์ร่วมกัน'
+                          : `ต้องเดินเข้าใกล้ไม่เกิน ${INTERACT_RANGE_TILES} ช่องจึงจะสืบค้นได้`
+                      }
+                    >
+                      <Search size={14} />
+                      <span>
+                        {selectedInInteractRange
+                          ? selectedLootSummary.hasLoot
+                            ? 'สืบค้น (พบสมบัติ!)'
+                            : 'สืบค้นศพ'
+                          : `เข้าใกล้ ≤${INTERACT_RANGE_TILES} ช่องเพื่อสืบค้น (${Number.isFinite(selectedDistTiles) ? `${selectedDistTiles} ช่อง` : 'ยังไม่ได้ลงแมพ'})`}
+                      </span>
+                    </button>
+
+                    {selectedLootSummary.hasLoot && (
+                      <span style={{ fontSize: '0.72rem', color: '#FEF08A', fontWeight: 700 }}>
+                        {selectedLootSummary.gold > 0 && `🪙 ${formatCincoin(selectedLootSummary.gold)}`}
+                        {selectedLootSummary.gold > 0 && selectedLootSummary.itemCount > 0 && ' · '}
+                        {selectedLootSummary.itemCount > 0 && `🎒 ${selectedLootSummary.itemCount} ชิ้น`}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* ปุ่มลัดสำหรับ GM ใส่/ดูของดรอปสดได้แม้ศัตรูยังมีชีวิต */}
+                {showGmQuickLootBtn && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() => openLoot(selectedToken.id)}
+                      style={{
+                        minHeight: 32,
+                        padding: '4px 10px',
+                        fontSize: '0.72rem',
+                        fontWeight: 700,
+                        color: '#FEF08A',
+                        borderColor: 'rgba(250, 204, 21, 0.42)',
+                        background: 'rgba(250, 204, 21, 0.1)',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 5,
+                      }}
+                    >
+                      <Package size={13} color="#FACC15" />
+                      <span>
+                        ของดรอป/ติดตัว (
+                        {selectedLootSummary.hasLoot
+                          ? `${selectedLootSummary.gold > 0 ? `🪙${formatCincoin(selectedLootSummary.gold)}` : ''}${selectedLootSummary.gold > 0 && selectedLootSummary.itemCount > 0 ? ' · ' : ''}${selectedLootSummary.itemCount > 0 ? `${selectedLootSummary.itemCount} ชิ้น` : ''}`
+                          : 'ว่าง'}
+                        )
+                      </span>
+                    </button>
+                  </div>
+                )}
 
                 {isGM && selectedScriptLines.length > 0 && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
