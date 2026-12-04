@@ -370,8 +370,9 @@ export const PIXI_NADIA_HANDLERS = {
   },
 
   // ==================== 2. พิโรธแห่งพงไพร (Nature's Wrath) ====================
+  // คงวงแหวนชาร์จบุปผา (muzzleGroup) ก่อนยิงไว้ครบ + ปรับลำแสงให้คมเพรียว พุ่งจากต้นไปปลายพร้อมเกลียวคู่ & ระเบิดแฉกบุปผา
   natures_wrath(fx, { fxOrigin, fxCenter, hitPoints }) {
-    fx.setDuration(2340);
+    fx.setDuration(2360);
     const p1 = fxOrigin;
     const p2 = hitPoints[0] || fxCenter;
     const dx = p2.x - p1.x;
@@ -388,22 +389,23 @@ export const PIXI_NADIA_HANDLERS = {
     const muzzlePt = { x: p1.x + ux * Math.min(26, len * 0.25), y: p1.y + uy * Math.min(26, len * 0.25) };
     const beamDist = Math.hypot(p2.x - muzzlePt.x, p2.y - muzzlePt.y) || 1;
 
-    addGroveBackdrop(fx, p2.x, p2.y, 224, { delay: impactAt - 80, dur: 1680, peak: 0.84, variant: 'blossom', rotSpeed: -0.24 });
+    addGroveBackdrop(fx, p2.x, p2.y, 210, { delay: impactAt - 80, dur: 1640, peak: 0.72, variant: 'blossom', rotSpeed: -0.22 });
 
     const darkBeamG = new Graphics();
     const beamG = new Graphics();
     beamG.blendMode = 'add';
     fx.addChild(darkBeamG, beamG);
 
+    // วงแหวนชาร์จบุปผาปากกระบอกก่อนยิง (คงเอกลักษณ์เดิม + เสริมแฟลชตอนปล่อยลำแสง)
     const muzzleGroup = new Container();
     muzzleGroup.position.set(muzzlePt.x, muzzlePt.y);
     const muzzleMandala = new Sprite(getSylvanMandalaTexture('blossom'));
     muzzleMandala.anchor.set(0.5);
-    muzzleMandala.width = muzzleMandala.height = 96;
+    muzzleMandala.width = muzzleMandala.height = 104;
     muzzleMandala.blendMode = 'add';
     const muzzleGlow = new Sprite(getGlowTexture(EMERALD));
     muzzleGlow.anchor.set(0.5);
-    muzzleGlow.width = muzzleGlow.height = 92;
+    muzzleGlow.width = muzzleGlow.height = 96;
     muzzleGlow.blendMode = 'add';
     muzzleGroup.addChild(muzzleMandala, muzzleGlow);
 
@@ -418,38 +420,53 @@ export const PIXI_NADIA_HANDLERS = {
     });
     fx.addChild(muzzleGroup);
 
-    const spineCount = Math.max(5, Math.min(9, Math.round(beamDist / 60)));
+    // หัวลำแสงบุปผานำปลายลำแสงพุ่งจากต้นไปปลายอย่างชัดเจน
+    const tipFlare = new Sprite(getBloomFlareTexture(EMERALD, PEARL));
+    tipFlare.anchor.set(0.5);
+    tipFlare.alpha = 0;
+    tipFlare.blendMode = 'add';
+    fx.addChild(tipFlare);
+
+    const spineCount = Math.max(5, Math.min(8, Math.round(beamDist / 68)));
     const spineBlooms = Array.from({ length: spineCount }).map((_, i) => {
       const sp = new Sprite(getBloomFlareTexture(SPRING_PALETTE[i % SPRING_PALETTE.length], GOLD));
       sp.anchor.set(0.5);
       sp.alpha = 0;
       sp.blendMode = 'add';
       fx.addChild(sp);
-      return { node: sp, dist: ((i + 0.5) / spineCount) * beamDist, perp: (i % 2 === 0 ? 1 : -1) * rand(2, 12), baseSz: i % 2 === 0 ? rand(72, 88) : rand(54, 68), spawnAt: null, phase: rand(0, Math.PI * 2), rotSpd: (i % 2 === 0 ? 1 : -1) * rand(0.0025, 0.005) };
+      return {
+        node: sp,
+        dist: ((i + 0.5) / spineCount) * beamDist,
+        perp: (i % 2 === 0 ? 1 : -1) * rand(2, 10),
+        baseSz: i % 2 === 0 ? rand(56, 70) : rand(42, 54),
+        spawnAt: null,
+        phase: rand(0, Math.PI * 2),
+        rotSpd: (i % 2 === 0 ? 1 : -1) * rand(0.0028, 0.0052),
+      };
     });
 
     const streamNodes = Array.from({ length: 28 }).map((_, i) => {
       const hex = SPRING_PALETTE[i % SPRING_PALETTE.length];
-      const isPetal = i % 5 !== 4;
-      const sz = isPetal ? rand(17, 29) : rand(14, 24);
+      const isPetal = i % 4 !== 3;
+      const sz = isPetal ? rand(15, 25) : rand(13, 22);
       const sp = new Sprite(isPetal ? getPetalTexture(hex, PEARL) : getSparkTexture(hex));
       sp.anchor.set(0.5);
-      sp.width = isPetal ? sz * 1.38 : sz * 1.65;
-      sp.height = isPetal ? sz * 0.8 : sz * 0.44;
+      sp.width = isPetal ? sz * 1.38 : sz * 1.8;
+      sp.height = isPetal ? sz * 0.78 : sz * 0.34;
       sp.alpha = 0;
       sp.blendMode = 'add';
       fx.addChild(sp);
-      return { node: sp, isPetal, delay: fireAt + i * 20, dur: rand(340, 540), swirlAmp: rand(14, 34), swirlPhase: rand(0, Math.PI * 2), driftEnd: rand(-26, 26) };
+      return { node: sp, isPetal, delay: fireAt + i * 19, dur: rand(320, 520), swirlAmp: rand(12, 28), swirlPhase: rand(0, Math.PI * 2), driftEnd: rand(-22, 22) };
     });
 
-    const beamButterflies = Array.from({ length: 7 }).map((_, i) => {
-      const sc = rand(0.92, 1.28);
+    const beamButterflies = Array.from({ length: 6 }).map((_, i) => {
+      const sc = rand(0.88, 1.22);
       const bf = fx.addChild(createPixiButterfly(SPRING_PALETTE[i % SPRING_PALETTE.length], PEARL, sc));
       bf.alpha = 0;
-      return { node: bf, sc, delay: fireAt + i * 52, life: rand(880, 1160), swirlAmp: rand(18, 36) * (i % 2 === 0 ? 1 : -1), swirlCycles: rand(1.4, 2.2), phase: rand(0, Math.PI * 2), scatterX: rand(-46, 46), scatterY: rand(-66, -22) };
+      return { node: bf, sc, delay: fireAt + i * 56, life: rand(880, 1160), swirlAmp: rand(16, 32) * (i % 2 === 0 ? 1 : -1), swirlCycles: rand(1.4, 2.2), phase: rand(0, Math.PI * 2), scatterX: rand(-42, 42), scatterY: rand(-62, -20) };
     });
 
-    const scatterButterflies = Array.from({ length: 16 }).map((_, i) => {
+    const scatterButterflies = Array.from({ length: 14 }).map((_, i) => {
       const pal = MULTICOLOR_BUTTERFLIES[i % MULTICOLOR_BUTTERFLIES.length];
       const sp = new Sprite(getCrispButterflyTexture(pal.outer, pal.inner, pal.rim));
       sp.anchor.set(0.5);
@@ -457,9 +474,9 @@ export const PIXI_NADIA_HANDLERS = {
       sp.blendMode = 'normal';
       fx.addChild(sp);
 
-      const tFrac = 0.08 + (i / 15) * 0.84 + rand(-0.03, 0.03);
+      const tFrac = 0.08 + (i / 13) * 0.84 + rand(-0.03, 0.03);
       const side = i % 2 === 0 ? 1 : -1;
-      const baseW = rand(15, 23);
+      const baseW = rand(15, 22);
       return {
         node: sp,
         baseW,
@@ -467,11 +484,11 @@ export const PIXI_NADIA_HANDLERS = {
         sx: muzzlePt.x + (p2.x - muzzlePt.x) * tFrac,
         sy: muzzlePt.y + (p2.y - muzzlePt.y) * tFrac,
         side,
-        outDist: rand(58, 136),
-        alongDrift: rand(16, 56),
-        climb: rand(18, 50),
-        delay: fireAt + tFrac * beamTravel + rand(10, 290),
-        life: rand(860, 1340),
+        outDist: rand(52, 124),
+        alongDrift: rand(16, 52),
+        climb: rand(18, 46),
+        delay: fireAt + tFrac * beamTravel + rand(10, 260),
+        life: rand(860, 1320),
         phase: rand(0, Math.PI * 2),
         flapRate: rand(0.028, 0.038),
       };
@@ -479,7 +496,7 @@ export const PIXI_NADIA_HANDLERS = {
 
     const lance = new Container();
     lance.rotation = rad;
-    for (const [hex, core, w, h] of [[EMERALD, PEARL, 114, 42], [BLUSH, '#FFFFFF', 78, 24]]) {
+    for (const [hex, core, w, h] of [[EMERALD, PEARL, 96, 26], [BLUSH, '#FFFFFF', 68, 14]]) {
       const sp = new Sprite(getTaperedCutTexture(hex, core));
       sp.anchor.set(0.5);
       sp.width = w;
@@ -489,75 +506,138 @@ export const PIXI_NADIA_HANDLERS = {
     }
     fx.addProjectile(lance, muzzlePt, p2, beamTravel, fireAt);
 
+    const impactRayAngles = Array.from({ length: 8 }, (_, k) => (k / 8) * Math.PI * 2 + rad);
+
     fx.addUpdater((mt) => {
       darkBeamG.clear();
       beamG.clear();
 
-      if (mt < 720) {
+      // 1. วงแหวนชาร์จบุปผาหน้าตัวนาเดียก่อนยิงและคงจังหวะหมุนสวยตอนปล่อยลำแสง
+      if (mt < 860) {
         const charging = mt < fireAt;
-        const p = charging ? easeOutCubic(mt / fireAt) : (mt - fireAt) / 480;
-        const fade = charging ? p : Math.max(0, 1 - p);
+        const p = charging ? easeOutCubic(mt / fireAt) : (mt - fireAt) / 620;
+        const fade = charging ? Math.min(1, p * 1.2) : Math.max(0, 1 - p);
         muzzleGroup.alpha = 1;
-        muzzleMandala.alpha = fade * 0.84;
-        muzzleMandala.rotation = mt * 0.007;
-        muzzleMandala.scale.set(charging ? 0.4 + p * 0.7 : 1.1 + p * 0.45);
-        muzzleGlow.alpha = fade * 0.84;
-        muzzleGlow.scale.set(charging ? 0.5 + p * 0.75 : 1.25 + p * 0.5);
+        muzzleMandala.alpha = fade * 0.92;
+        muzzleMandala.rotation = mt * 0.0072;
+        muzzleMandala.scale.set(charging ? 0.36 + p * 0.76 : 1.12 + easeOutExpo(p) * 0.34);
+        muzzleGlow.alpha = fade * 0.88;
+        muzzleGlow.scale.set(charging ? 0.45 + p * 0.8 : 1.25 + p * 0.4);
         for (const mp of muzzlePetals) {
-          const r = charging ? 38 * (1 - p * 0.65) : 13 + easeOutExpo(p) * 34;
-          const a = mp.baseAng + (charging ? p * 2.1 : 2.1 + p * 1.2);
+          const r = charging ? 40 * (1 - p * 0.68) : 13 + easeOutExpo(p) * 38;
+          const a = mp.baseAng + (charging ? p * 2.2 : 2.2 + p * 1.35);
           mp.node.position.set(Math.cos(a) * r, Math.sin(a) * r);
           mp.node.rotation = charging ? a + Math.PI : a;
-          mp.node.alpha = Math.min(0.92, fade * (charging ? 1.4 : 0.9));
+          mp.node.alpha = Math.min(0.95, fade * (charging ? 1.4 : 0.92));
+        }
+
+        // เส้นเล็งแสงบางเฉียบโผล่ช่วงปลายชาร์จก่อนยิง
+        if (charging && mt > fireAt * 0.45) {
+          const aimP = (mt - fireAt * 0.45) / (fireAt * 0.55);
+          beamG.moveTo(muzzlePt.x, muzzlePt.y).lineTo(p2.x, p2.y);
+          beamG.stroke({ width: 1.5 + aimP * 2.2, color: hexToInt(GOLD), alpha: aimP * 0.55, cap: 'round' });
         }
       } else {
         muzzleGroup.alpha = 0;
       }
 
+      // 2. ลำแสงเวทพฤกษาแบบคมเพรียว + เกลียวคู่ชมพูซากุระ & ทอง
       if (mt >= fireAt) {
         const bt = mt - fireAt;
-        const reach = easeOutExpo(Math.min(1, bt / beamTravel));
+        const reach = easeOutCubic(Math.min(1, bt / beamTravel));
         const curLen = beamDist * reach;
         const tip = { x: muzzlePt.x + (p2.x - muzzlePt.x) * reach, y: muzzlePt.y + (p2.y - muzzlePt.y) * reach };
-        const fade = bt < 560 ? 1 : Math.max(0, 1 - (bt - 560) / 560);
+        const fade = bt < 540 ? 1 : Math.max(0, 1 - (bt - 540) / 560);
 
         if (fade > 0.01) {
-          const wScale = (1 + Math.sin(bt * 0.042) * 0.12) * (0.48 + fade * 0.52);
+          const wScale = (1 + Math.sin(bt * 0.042) * 0.09) * (0.42 + fade * 0.58);
 
-          darkBeamG.moveTo(muzzlePt.x, muzzlePt.y).lineTo(tip.x, tip.y).stroke({ width: 58 * wScale, color: hexToInt(DEEP_FOREST), alpha: fade * 0.62, cap: 'round' });
+          // เงาตัดขอบบางๆ ไม่ทึบบังกระดาน
+          darkBeamG.moveTo(muzzlePt.x, muzzlePt.y).lineTo(tip.x, tip.y).stroke({
+            width: 34 * wScale,
+            color: hexToInt(DEEP_FOREST),
+            alpha: fade * 0.34,
+            cap: 'round',
+          });
+
+          // ลำแสงหลักคมเพรียวไล่เฉดพาสเทล -> แกนขาวคมกริบ
           for (const [w, hex, a] of [
-            [48 * wScale, AMETHYST, 0.24],
-            [38 * wScale, EMERALD, 0.44],
-            [22 * wScale, SAGE, 0.82],
-            [11.5 * wScale, GOLD, 0.88],
-            [5.6 * fade, '#FFFFFF', 0.96],
+            [30 * wScale, AMETHYST, 0.24],
+            [22 * wScale, EMERALD, 0.48],
+            [13 * wScale, SAGE, 0.78],
+            [7.2 * wScale, GOLD, 0.92],
+            [3.2 * fade, '#FFFFFF', 0.98],
           ]) {
-            beamG.moveTo(muzzlePt.x, muzzlePt.y).lineTo(tip.x, tip.y).stroke({ width: w, color: hexToInt(hex), alpha: fade * a, cap: 'round' });
+            beamG.moveTo(muzzlePt.x, muzzlePt.y).lineTo(tip.x, tip.y).stroke({
+              width: w,
+              color: hexToInt(hex),
+              alpha: fade * a,
+              cap: 'round',
+            });
           }
 
-          const edgeOff = 25 * wScale;
+          // เส้นขอบ Hairline ขนาน 2 ข้างลำแสง
+          const edgeOff = 16.5 * wScale;
           for (const side of [-1, 1]) {
             const ox = nx * edgeOff * side;
             const oy = ny * edgeOff * side;
             beamG.moveTo(muzzlePt.x + ox, muzzlePt.y + oy).lineTo(tip.x + ox, tip.y + oy).stroke({
-              width: 5.0 * fade,
+              width: 3.2 * fade,
               color: hexToInt(side > 0 ? BLUSH : EMERALD),
-              alpha: fade * 0.34,
+              alpha: fade * 0.36,
               cap: 'round',
             });
             beamG.moveTo(muzzlePt.x + ox, muzzlePt.y + oy).lineTo(tip.x + ox, tip.y + oy).stroke({
-              width: 1.65 * fade,
+              width: 1.15 * fade,
               color: hexToInt(PEARL),
-              alpha: fade * 0.84,
+              alpha: fade * 0.88,
               cap: 'round',
             });
           }
 
-          const cycles = Math.max(2.6, len / 74);
-          const amp = 24 * (0.55 + fade * 0.45);
+          // เกลียวคู่พฤกษาคมชัด 2 เส้น (ซากุระชมพู + ทองสว่าง) พันหมุนตามแนวยาวลำแสง
+          const cycles = Math.max(2.2, curLen / 72);
+          const amp = 18.5 * (0.58 + fade * 0.42);
           const phase = -bt * 0.036;
-          for (const [hex, w, pOff, aMult] of [[BLUSH, 5.2, 0, 1], [AMETHYST, 4.6, (Math.PI * 2) / 3, 0.9], [GOLD, 4.2, (Math.PI * 4) / 3, 0.85]]) {
-            drawStrokePath(beamG, sampleSineWavePath(muzzlePt, tip, cycles, amp * aMult, phase + pOff, 26), { colorHex: hex, width: w, alpha: fade * 0.86 });
+          const helixBlush = sampleSineWavePath(muzzlePt, tip, cycles, amp, phase, 32);
+          const helixGold = sampleSineWavePath(muzzlePt, tip, cycles, amp * 0.92, phase + Math.PI, 32);
+
+          drawStrokePath(beamG, helixBlush, { colorHex: BLUSH, width: 5.4 * fade, alpha: fade * 0.34 });
+          drawStrokePath(beamG, helixBlush, { colorHex: BLUSH, width: 2.6 * fade, alpha: fade * 0.94 });
+          drawStrokePath(beamG, helixBlush, { colorHex: '#FFFFFF', width: 1.0 * fade, alpha: fade * 0.88 });
+
+          drawStrokePath(beamG, helixGold, { colorHex: GOLD, width: 4.4 * fade, alpha: fade * 0.32 });
+          drawStrokePath(beamG, helixGold, { colorHex: GOLD, width: 2.1 * fade, alpha: fade * 0.92 });
+
+          // ดอกแสงนำปลายลำแสง (Tip Flare)
+          const tipSz = (reach < 1 ? 82 : 104) * (0.65 + fade * 0.42);
+          tipFlare.position.set(tip.x, tip.y);
+          tipFlare.width = tipFlare.height = tipSz;
+          tipFlare.rotation = bt * 0.01;
+          tipFlare.alpha = Math.min(1, fade * 1.1);
+        } else {
+          tipFlare.alpha = 0;
+        }
+
+        // แฉกรัศมีบุปผา 8 ทิศคมๆ พุ่งกระจายตอนลำแสงกระทบเป้าหมาย
+        const impT = mt - impactAt;
+        if (impT >= 0 && impT <= 520) {
+          const ip = impT / 520;
+          const iFade = Math.pow(1 - ip, 1.45);
+          const rIn = 10 + easeOutCubic(ip) * 24;
+          const rOut = 22 + easeOutExpo(ip) * 96;
+          for (let k = 0; k < impactRayAngles.length; k++) {
+            const a = impactRayAngles[k];
+            const mul = k % 2 === 0 ? 1 : 0.72;
+            beamG
+              .moveTo(p2.x + Math.cos(a) * rIn, p2.y + Math.sin(a) * rIn)
+              .lineTo(p2.x + Math.cos(a) * (rOut * mul), p2.y + Math.sin(a) * (rOut * mul));
+            beamG.stroke({
+              width: Math.max(0.8, (k % 2 === 0 ? 2.4 : 1.4) * iFade),
+              color: k % 2 === 0 ? 0xffffff : hexToInt(k % 4 === 1 ? BLUSH : EMERALD),
+              alpha: 0.9 * iFade,
+              cap: 'round',
+            });
           }
         }
 
@@ -565,13 +645,15 @@ export const PIXI_NADIA_HANDLERS = {
           if (curLen < sb.dist || fade <= 0.01) { sb.node.alpha = 0; continue; }
           if (sb.spawnAt === null) sb.spawnAt = bt;
           const age = bt - sb.spawnAt;
-          const pop = age < 110 ? 0.35 + easeOutExpo(age / 110) * 0.92 : 1.27 - Math.min(0.24, ((age - 110) / 260) * 0.24);
-          const sz = sb.baseSz * pop * (0.88 + Math.sin(age * 0.022 + sb.phase) * 0.2) * (0.55 + fade * 0.45);
+          const pop = age < 110 ? 0.35 + easeOutExpo(age / 110) * 0.9 : 1.25 - Math.min(0.24, ((age - 110) / 260) * 0.24);
+          const sz = sb.baseSz * pop * (0.88 + Math.sin(age * 0.022 + sb.phase) * 0.18) * (0.55 + fade * 0.45);
           sb.node.position.set(muzzlePt.x + ux * sb.dist + nx * sb.perp, muzzlePt.y + uy * sb.dist + ny * sb.perp);
           sb.node.width = sb.node.height = sz;
           sb.node.rotation = age * sb.rotSpd + sb.phase;
-          sb.node.alpha = Math.min(0.96, fade * 1.05);
+          sb.node.alpha = Math.min(0.92, fade * 1.0);
         }
+      } else {
+        tipFlare.alpha = 0;
       }
 
       for (const st of streamNodes) {
@@ -628,15 +710,15 @@ export const PIXI_NADIA_HANDLERS = {
 
     addOrbitButterflies(fx, p2.x, p2.y, 4, { rStart: 16, rGrow: 70, climbMin: 56, climbMax: 96, delayBase: impactAt, delayStep: 48, lifeMin: 1320, lifeMax: 1420 });
     fx.addGlowBurst(muzzlePt.x, muzzlePt.y, EMERALD, 24, 152, fireAt, 520, 0.9);
-    fx.addGlowBurst(p2.x, p2.y, PEARL, 40, 218, impactAt, 640, 0.92);
-    fx.addGlowBurst(p2.x, p2.y, BLUSH, 30, 194, impactAt + 30, 700, 0.84);
-    fx.addShockwave(muzzlePt.x, muzzlePt.y, GOLD, 10, 68, fireAt, 480, 0.88);
-    addWaveStack(fx, p2.x, p2.y, [[EMERALD, 16, 108, impactAt, 740, 0.92], [BLUSH, 14, 92, impactAt + 55, 700, 0.86], [GOLD, 12, 78, impactAt + 110, 660, 0.84]]);
-    fx.addBloom(createPixiFlower(p2.x, p2.y, BLUSH, PEARL, 1.65, 6), impactAt, 1.3, 1.2);
-    fx.addBloom(createPixiFlower(p2.x, p2.y, EMERALD, GOLD, 1.26, 6), impactAt + 35, 1.24, -1.4);
-    fx.addBloom(createPixiFlower(p2.x, p2.y, AMETHYST, '#FFFFFF', 0.94, 5), impactAt + 70, 1.18, 1.6);
-    fx.spawnParticles(p2.x, p2.y, 48, SPRING_PALETTE, { kind: 'petal', delayBase: impactAt - 10, speedMin: 75, speedMax: 280, upDraft: 42, lifeMin: 720, lifeMax: 1450, sizeMin: 16, sizeMax: 30 });
-    fx.spawnParticles(p2.x, p2.y, 24, [GOLD, SAGE, BLUSH, PEARL], { kind: 'star', delayBase: impactAt, speedMin: 60, speedMax: 230, sizeMin: 14, sizeMax: 26 });
+    fx.addGlowBurst(p2.x, p2.y, PEARL, 34, 198, impactAt, 580, 0.92);
+    fx.addGlowBurst(p2.x, p2.y, BLUSH, 26, 178, impactAt + 30, 660, 0.8);
+    fx.addShockwave(muzzlePt.x, muzzlePt.y, GOLD, 10, 74, fireAt, 480, 0.9);
+    addWaveStack(fx, p2.x, p2.y, [[EMERALD, 14, 104, impactAt, 700, 0.92], [BLUSH, 12, 88, impactAt + 55, 680, 0.86], [GOLD, 10, 74, impactAt + 110, 640, 0.84]]);
+    fx.addBloom(createPixiFlower(p2.x, p2.y, BLUSH, PEARL, 1.55, 6), impactAt, 1.25, 1.15);
+    fx.addBloom(createPixiFlower(p2.x, p2.y, EMERALD, GOLD, 1.18, 6), impactAt + 35, 1.2, -1.35);
+    fx.addBloom(createPixiFlower(p2.x, p2.y, AMETHYST, '#FFFFFF', 0.88, 5), impactAt + 70, 1.15, 1.55);
+    fx.spawnParticles(p2.x, p2.y, 48, SPRING_PALETTE, { kind: 'petal', delayBase: impactAt - 10, speedMin: 75, speedMax: 275, upDraft: 42, lifeMin: 720, lifeMax: 1450, sizeMin: 15, sizeMax: 28 });
+    fx.spawnParticles(p2.x, p2.y, 24, [GOLD, SAGE, BLUSH, PEARL], { kind: 'star', delayBase: impactAt, speedMin: 60, speedMax: 230, sizeMin: 13, sizeMax: 24 });
   },
 
   // ==================== 3. เถาวัลย์พันธนาการ (Vine Ensnarement) ====================
@@ -922,7 +1004,7 @@ export const PIXI_NADIA_HANDLERS = {
     fx.spawnParticles(fxCenter.x, fxCenter.y, 32, [GOLD, BLUSH, EMERALD, AMETHYST, PEARL], { kind: 'star', delayBase: 140, speedMin: 18, speedMax: 78, upDraft: 84, spread: areaR * 0.72, lifeMin: 950, lifeMax: 1750, sizeMin: 14, sizeMax: 28 });
   },
 
-  // ==================== 6. BURST: วงแหวน 3 ชั้น+ดอกไม้ผีเสื้อขอบวง -> กลีบดอกไม้ 3 ชั้นสร้างทีละกลีบ -> หุบระเบิดแสง -> ทุ่งดอกไม้กระเพื่อมน้ำ ====================
+  // ==================== 6. BURST: วงแหวน 3 ชั้น -> กลีบดอกไม้ใหญ่ 3 ชั้น + กลีบดอกไม้ 36 กลีบลอยวนรอบๆ -> หุบระเบิดแสง -> ทุ่งดอกไม้กระเพื่อมน้ำ ====================
   wrath_of_the_ancient_tree(fx, { fxCenter, areaR }) {
     fx.setDuration(4000);
     const closeStart = 1190;
@@ -948,7 +1030,6 @@ export const PIXI_NADIA_HANDLERS = {
       return { ...spec, node: sp };
     });
 
-    // ดอกไม้พาสเทลเล็กๆ 14 ดอกผลิบานเรียงรอบขอบวงเวท (อารมณ์ระยิบระยับเหมือนประกายดาวเอลิเซีย)
     const rimSmallFlowers = Array.from({ length: 14 }).map((_, i) => {
       const pal = MEADOW_PALETTES[i % MEADOW_PALETTES.length];
       const sp = new Sprite(getTranslucentMeadowFlowerTexture(pal.outer, pal.inner, pal.core, pal.kind));
@@ -968,7 +1049,6 @@ export const PIXI_NADIA_HANDLERS = {
       };
     });
 
-    // ผีเสื้อพาสเทล 6 ตัวบินวนประดับขอบวงเวทตั้งแต่ช่วงเปิดวงแหวน
     const rimOrbitButterflies = Array.from({ length: 6 }).map((_, i) => {
       const pal = MULTICOLOR_BUTTERFLIES[i % MULTICOLOR_BUTTERFLIES.length];
       const sp = new Sprite(getCrispButterflyTexture(pal.outer, pal.inner, pal.rim));
@@ -1047,7 +1127,7 @@ export const PIXI_NADIA_HANDLERS = {
       }
     }
 
-    // ช่วง 2: ดอกไม้เวทมนตร์ 3 ชั้น สร้างกลีบขึ้นมาทีละกลีบอย่างชัดเจน (4 นอก -> 4 กลางขวาง -> 5 ซากุระใน)
+    // ช่วง 2: ดอกไม้เวทมนตร์ 3 ชั้น สร้างกลีบขึ้นมาทีละกลีบอย่างชัดเจน
     const blossomRoot = new Container();
     blossomRoot.position.set(fxCenter.x, fxCenter.y);
     fx.addChild(blossomRoot);
@@ -1064,7 +1144,6 @@ export const PIXI_NADIA_HANDLERS = {
         sp.alpha = 0;
         group.addChild(sp);
 
-        // ประกายแวบเล็กๆ ประจำแต่ละกลีบ ตอนกลีบนั้นถูกสร้างขึ้นมาทีละกลีบ
         const glint = new Sprite(getStarTexture(PEARL));
         glint.anchor.set(0.5);
         glint.alpha = 0;
@@ -1088,6 +1167,37 @@ export const PIXI_NADIA_HANDLERS = {
     magicHeart.blendMode = 'add';
     blossomRoot.addChild(magicHeart);
 
+    // กลีบดอกไม้ 36 กลีบ ลอยหมุนวนเป็นวงโคจรรอบกลีบดอกไม้ใหญ่ -> ดูดเข้าศูนย์กลางตอนหุบ -> แตกกระจายตอนระเบิด
+    const swirlPetalPalette = [BLUSH, SAKURA, AMETHYST, GOLD, MAGENTA, EMERALD, PEARL];
+    const blossomSwirlPetals = Array.from({ length: 36 }).map((_, i) => {
+      const hex = swirlPetalPalette[i % swirlPetalPalette.length];
+      const sp = new Sprite(getPetalTexture(hex, PEARL));
+      sp.anchor.set(0.5);
+      const baseSz = rand(14, 26);
+      sp.width = baseSz * 1.38;
+      sp.height = baseSz * 0.78;
+      sp.alpha = 0;
+      sp.blendMode = 'add';
+      fx.addChild(sp);
+
+      const isOuterBand = i % 2 === 0;
+      return {
+        node: sp,
+        baseW: baseSz * 1.38,
+        baseH: baseSz * 0.78,
+        ang0: (i / 36) * Math.PI * 2 + rand(-0.18, 0.18),
+        rBase: areaR * (isOuterBand ? rand(0.94, 1.34) : rand(0.58, 0.92)),
+        orbitRatio: rand(0.72, 0.96),
+        tilt: rand(-0.34, 0.34),
+        orbitSpeed: (isOuterBand ? 1 : -1) * rand(1.15, 2.05),
+        bobAmp: rand(6, 15),
+        delay: 180 + (i % 18) * 34,
+        phase: rand(0, Math.PI * 2),
+        flutterRate: rand(0.007, 0.014),
+        burstOut: areaR * rand(0.85, 1.48),
+      };
+    });
+
     const energyFxG = new Graphics();
     energyFxG.blendMode = 'add';
     fx.addChild(energyFxG);
@@ -1103,7 +1213,6 @@ export const PIXI_NADIA_HANDLERS = {
       return { node: sp, baseSz: 84, delay: climaxAt + i * 35, phase: rand(0, Math.PI * 2) };
     });
 
-    // ผีเสื้อหลากสี 18 ตัวบินทะยานออกตอนระเบิดแสง
     addOrbitButterflies(fx, fxCenter.x, fxCenter.y, 18, {
       rStart: 12, rGrow: areaR * 1.38, climbMin: 78, climbMax: 175,
       delayBase: climaxAt - 40, delayStep: 42, lifeMin: 1620, lifeMax: 2150,
@@ -1134,7 +1243,6 @@ export const PIXI_NADIA_HANDLERS = {
         mc.node.alpha = Math.min(1, openP * 1.6) * mc.peakAlpha * meadowDim * circlesFade;
       }
 
-      // อัปเดตดอกไม้จิ๋ว 14 ดอกที่ประดับรอบขอบวงเวท
       for (const rf of rimSmallFlowers) {
         const lt = mt - rf.delay;
         if (lt <= 0 || circlesFade <= 0.01) { rf.node.alpha = 0; continue; }
@@ -1149,7 +1257,6 @@ export const PIXI_NADIA_HANDLERS = {
         rf.node.alpha = Math.min(1, p * 1.8) * 0.92 * circlesFade;
       }
 
-      // อัปเดตผีเสื้อพาสเทล 6 ตัวที่บินวนประดับขอบวงเวท
       for (const rb of rimOrbitButterflies) {
         const lt = mt - rb.delay;
         if (lt <= 0 || circlesFade <= 0.01) { rb.node.alpha = 0; continue; }
@@ -1188,6 +1295,52 @@ export const PIXI_NADIA_HANDLERS = {
       const burstP = mt < climaxAt ? 0 : Math.min(1, (mt - climaxAt) / 190);
       const blossomAlpha = mt < climaxAt ? 1 : Math.pow(1 - burstP, 1.3);
 
+      // อัปเดตกลีบดอกไม้ 36 กลีบ ลอยหมุนวนรอบกลีบดอกไม้ใหญ่ -> ดูดรวมพลัง -> แตกกระจายออกตอนระเบิด
+      const swirlBurstDur = 520;
+      for (const sp of blossomSwirlPetals) {
+        const lt = mt - sp.delay;
+        if (lt <= 0 || mt > climaxAt + swirlBurstDur) {
+          sp.node.alpha = 0;
+          continue;
+        }
+        const enterP = easeOutCubic(Math.min(1, lt / 240));
+        const afterClimax = mt >= climaxAt ? (mt - climaxAt) / swirlBurstDur : 0;
+
+        // เร่งความเร็วหมุนวนตอนดอกไม้หุบรวมพลัง แล้วสาดกระจายออกตอนระเบิด
+        const ang =
+          sp.ang0 +
+          (lt / 1000) * sp.orbitSpeed +
+          closeP * Math.sign(sp.orbitSpeed) * 1.45 +
+          afterClimax * Math.sign(sp.orbitSpeed) * 0.95;
+
+        const baseRadius =
+          sp.rBase * (0.68 + enterP * 0.32) +
+          Math.sin(sec * 3.2 + sp.phase) * sp.bobAmp;
+        const rCur =
+          mt < climaxAt
+            ? baseRadius * (1 - closeP * 0.68)
+            : baseRadius * 0.32 + easeOutExpo(afterClimax) * sp.burstOut;
+
+        const lx = Math.cos(ang) * rCur;
+        const ly = Math.sin(ang) * rCur * sp.orbitRatio;
+        const cosT = Math.cos(sp.tilt);
+        const sinT = Math.sin(sp.tilt);
+
+        sp.node.position.set(
+          fxCenter.x + lx * cosT - ly * sinT,
+          fxCenter.y + lx * sinT + ly * cosT
+        );
+
+        const flutter = 0.68 + Math.abs(Math.sin(mt * sp.flutterRate + sp.phase)) * 0.42;
+        const sc = (0.55 + enterP * 0.45) * (1 - afterClimax * 0.3);
+        sp.node.width = Math.max(1, sp.baseW * sc);
+        sp.node.height = Math.max(1, sp.baseH * sc * flutter);
+        sp.node.rotation = ang + Math.PI * 0.5 + Math.sin(mt * sp.flutterRate + sp.phase) * 0.55;
+
+        const fadeOut = afterClimax > 0 ? Math.pow(1 - afterClimax, 1.35) : 1;
+        sp.node.alpha = enterP * 0.92 * fadeOut;
+      }
+
       if (blossomAlpha > 0.01) {
         const lenMult = mt < climaxAt ? 1 - closeP * 0.62 : 0.38 + easeOutExpo(burstP) * 1.12;
         const widMult = mt < climaxAt ? 1 - closeP * 0.5 : 0.5 + easeOutExpo(burstP) * 0.65;
@@ -1212,11 +1365,10 @@ export const PIXI_NADIA_HANDLERS = {
             p.node.rotation = curAng;
             p.node.alpha = Math.min(1, openP * 2.2) * tier.maxAlpha * blossomAlpha;
 
-            // ประกายดาวแวบที่ปลายกลีบช่วงกลีบนั้นกำลังถูกสร้างขึ้นมา (0–180ms แรกของแต่ละกลีบ)
             if (lt < 180) {
               const gp = lt / 180;
               const gDist = tier.petalW * (0.32 + easeOutExpo(gp) * 0.46) * lenMult;
-              const gSz = (16 + Math.sin(gp * Math.PI) * 28);
+              const gSz = 16 + Math.sin(gp * Math.PI) * 28;
               p.glint.position.set(Math.cos(curAng) * gDist, Math.sin(curAng) * gDist);
               p.glint.width = p.glint.height = gSz;
               p.glint.rotation = gp * 2.2;
