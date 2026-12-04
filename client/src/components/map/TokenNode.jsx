@@ -1305,7 +1305,7 @@ export default function TokenNode({
               perfectDrawEnabled={false}
             />
             <Text
-              text="🏪"
+              text="🏷️"
               x={isBoss ? -9 : -7.5}
               y={isBoss ? -7 : -6}
               width={isBoss ? 18 : 15}
