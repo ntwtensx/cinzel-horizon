@@ -1,4 +1,14 @@
 import { useEffect, useMemo, useState } from 'react';
+import {
+  Backpack,
+  Eye,
+  Hammer,
+  Pencil,
+  Plus,
+  Send,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { CURRENCY, sanitizeGold } from '@shared/inventory.js';
 import { useAuthStore } from '../../store/useAuthStore.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
@@ -30,7 +40,6 @@ export default function InventoryModal() {
     [tokens]
   );
 
-  // ถ้า GM เปิดศูนย์จัดการกระเป๋าแต่ยังไม่ได้เลือกตัว ให้เลือกฮีโร่ตัวแรกอัตโนมัติ
   const activeToken = useMemo(() => {
     if (!isOpen) return null;
     if (bagTokenId) {
@@ -141,32 +150,49 @@ export default function InventoryModal() {
     <>
       <div className="inv-overlay" onClick={handleClose}>
         <div
-          className="inv-modal inv-modal--wide"
+          className="inv-modal inv-modal--bag inv-modal--wide"
           onClick={(e) => e.stopPropagation()}
         >
           <div className="inv-header">
-            <div>
-              <h3 className="inv-title">
-                🎒 กระเป๋าของ {activeToken ? `${activeToken.icon || '🛡️'} ${activeToken.name}` : 'ปาร์ตี้'}
-              </h3>
-              <p className="inv-subtitle">
-                {isGM
-                  ? 'สิทธิ์ GM: เพิ่ม แก้ไข ลบไอเทม และปรับยอดซินคอยน์ของฮีโร่ทุกคนได้ทันที'
-                  : 'ตรวจสอบสิ่งของ เงินซินคอยน์ โชว์ไอเทม หรือส่งต่อให้เพื่อนร่วมปาร์ตี้'}
-              </p>
+            <div className="inv-header-main">
+              <div
+                className="inv-header-icon"
+                style={{
+                  background: 'rgba(180, 120, 72, 0.24)',
+                  borderColor: 'rgba(214, 168, 122, 0.45)',
+                  color: '#fde68a',
+                }}
+              >
+                <Backpack size={18} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <h3 className="inv-title">
+                  กระเป๋า {activeToken ? activeToken.name : 'ปาร์ตี้'}
+                </h3>
+                {activeToken && (
+                  <p className="inv-subtitle">
+                    สิ่งของทั้งหมด {items.length} รายการ
+                  </p>
+                )}
+              </div>
             </div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
               {activeToken && <CincoinBadge amount={activeToken.gold} large />}
-              <button type="button" className="inv-btn inv-btn--sm" onClick={handleClose}>
-                ✕
+              <button
+                type="button"
+                className="inv-btn inv-btn--icon"
+                onClick={handleClose}
+                aria-label="ปิดหน้าต่าง"
+              >
+                <X size={16} />
               </button>
             </div>
           </div>
 
           <div className="inv-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {/* แท็บสลับดูฮีโร่ทุกคน (เฉพาะ GM) */}
             {isGM && heroTokens.length > 0 && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
                 {heroTokens.map((h) => {
                   const isActive = h.id === activeToken?.id;
                   return (
@@ -176,9 +202,8 @@ export default function InventoryModal() {
                       className={`inv-btn inv-btn--sm ${isActive ? 'inv-btn--gold' : ''}`}
                       onClick={() => openBag(h.id)}
                     >
-                      <span>{h.icon || '🛡️'}</span>
                       <span>{h.name}</span>
-                      <span style={{ opacity: 0.78 }}>({sanitizeGold(h.gold)})</span>
+                      <span style={{ opacity: 0.78 }}>{sanitizeGold(h.gold)}</span>
                     </button>
                   );
                 })}
@@ -188,32 +213,20 @@ export default function InventoryModal() {
                   style={{ marginLeft: 'auto' }}
                   onClick={() => setForgeOpen(true)}
                 >
-                  ⚒️ เปิดคลังแม่แบบ
+                  <Hammer size={13} /> คลังแม่แบบ
                 </button>
               </div>
             )}
 
             {!activeToken ? (
-              <div className="inv-empty">ยังไม่พบโทเคนตัวละครบนกระดานฉากนี้</div>
+              <div className="inv-empty">ยังไม่พบตัวละครในฉากนี้</div>
             ) : (
               <>
-                {/* แถบจัดการเงิน & เครื่องมือด่วน */}
-                <div
-                  style={{
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    alignItems: 'center',
-                    gap: 8,
-                    padding: '10px 12px',
-                    borderRadius: 12,
-                    background: 'rgba(12, 18, 34, 0.72)',
-                    border: '1px solid rgba(244, 221, 167, 0.16)',
-                  }}
-                >
+                <div className="inv-toolbar">
                   <input
                     className="inv-input"
                     style={{ flex: '1 1 180px' }}
-                    placeholder="ค้นหาของในกระเป๋า..."
+                    placeholder="ค้นหาสิ่งของในกระเป๋า"
                     value={query}
                     onChange={(e) => setQuery(e.target.value)}
                   />
@@ -238,11 +251,11 @@ export default function InventoryModal() {
                           setComposerOpen(true);
                         }}
                       >
-                        + เพิ่มไอเทม
+                        <Plus size={14} /> เพิ่มไอเทม
                       </button>
                       <form
                         onSubmit={handleGmCommitGold}
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}
                       >
                         <button
                           type="button"
@@ -282,14 +295,13 @@ export default function InventoryModal() {
                   )}
                 </div>
 
-                {/* แถบโอนซินคอยน์ให้เพื่อน */}
                 {sendCoinOpen && otherHeroes.length > 0 && (
                   <div
                     style={{
                       padding: '10px 12px',
                       borderRadius: 12,
                       border: '1px solid rgba(250, 204, 21, 0.4)',
-                      background: 'rgba(113, 63, 18, 0.22)',
+                      background: 'rgba(113, 63, 18, 0.24)',
                       display: 'flex',
                       flexWrap: 'wrap',
                       alignItems: 'center',
@@ -297,7 +309,7 @@ export default function InventoryModal() {
                     }}
                   >
                     <span style={{ fontSize: 12.5, fontWeight: 700, color: '#fef08a' }}>
-                      โอน {CURRENCY.name} จำนวน:
+                      โอน {CURRENCY.name}
                     </span>
                     <input
                       className="inv-input"
@@ -308,7 +320,7 @@ export default function InventoryModal() {
                       onChange={(e) => setSendCoinAmt(e.target.value)}
                       style={{ width: 86, padding: '4px 8px' }}
                     />
-                    <span style={{ fontSize: 12, color: '#cbd5e1' }}>ให้:</span>
+                    <span style={{ fontSize: 12, color: '#e2e8f0' }}>ให้</span>
                     {otherHeroes.map((h) => (
                       <button
                         key={h.id}
@@ -316,19 +328,18 @@ export default function InventoryModal() {
                         className="inv-btn inv-btn--sm inv-btn--gold"
                         onClick={() => handleSendCoin(h.id)}
                       >
-                        {h.icon || '🛡️'} {h.name}
+                        {h.name}
                       </button>
                     ))}
                   </div>
                 )}
 
-                {/* แถบส่งไอเทมให้เพื่อน */}
                 {transferItem && otherHeroes.length > 0 && (
                   <div
                     style={{
                       padding: '10px 12px',
                       borderRadius: 12,
-                      border: '1px solid rgba(56, 189, 248, 0.45)',
+                      border: '1px solid rgba(125, 211, 252, 0.45)',
                       background: 'rgba(12, 74, 110, 0.28)',
                       display: 'flex',
                       flexWrap: 'wrap',
@@ -337,7 +348,7 @@ export default function InventoryModal() {
                     }}
                   >
                     <span style={{ fontSize: 12.5, fontWeight: 700, color: '#bae6fd' }}>
-                      🎁 ส่ง "{transferItem.name}" จำนวน
+                      ส่ง {transferItem.name} จำนวน
                     </span>
                     <input
                       className="inv-input"
@@ -350,8 +361,8 @@ export default function InventoryModal() {
                       }
                       style={{ width: 68, padding: '4px 8px' }}
                     />
-                    <span style={{ fontSize: 12, color: '#cbd5e1' }}>
-                      / {transferItem.qty} ชิ้น ให้:
+                    <span style={{ fontSize: 12, color: '#e2e8f0' }}>
+                      จาก {transferItem.qty} ชิ้น ให้
                     </span>
                     {otherHeroes.map((h) => (
                       <button
@@ -360,7 +371,7 @@ export default function InventoryModal() {
                         className="inv-btn inv-btn--sm inv-btn--emerald"
                         onClick={() => handleGiveItem(h.id)}
                       >
-                        {h.icon || '🛡️'} {h.name}
+                        {h.name}
                       </button>
                     ))}
                     <button
@@ -374,12 +385,9 @@ export default function InventoryModal() {
                   </div>
                 )}
 
-                {/* รายการไอเทมในกระเป๋า */}
                 {items.length === 0 ? (
                   <div className="inv-empty">
-                    {query
-                      ? 'ไม่พบไอเทมที่ตรงกับคำค้นหา'
-                      : 'กระเป๋ายังว่างเปล่า — ออกผจญภัย สืบค้นศัตรู หรือแลกเปลี่ยนกับพ่อค้าเพื่อสะสมไอเทม'}
+                    {query ? 'ไม่พบสิ่งของที่ค้นหา' : 'ยังไม่มีสิ่งของในกระเป๋า'}
                   </div>
                 ) : (
                   <div className="inv-card-grid">
@@ -395,9 +403,9 @@ export default function InventoryModal() {
                               onClick={() =>
                                 socketActions.showcaseItem?.(roomCode, activeToken.id, it.id)
                               }
-                              title="โชว์ไอเทมนี้ให้ทุกคนในห้องดู"
+                              title="แสดงให้ทุกคนดู"
                             >
-                              👁️ โชว์
+                              <Eye size={13} /> โชว์
                             </button>
                             {canOperate && (
                               <button
@@ -406,9 +414,9 @@ export default function InventoryModal() {
                                 onClick={() =>
                                   socketActions.consumeBagItem?.(roomCode, activeToken.id, it.id, 1)
                                 }
-                                title="ใช้ไอเทมนี้ 1 ชิ้น"
+                                title="ใช้งาน 1 ชิ้น"
                               >
-                                ใช้ (-1)
+                                ใช้ 1
                               </button>
                             )}
                             {canOperate && otherHeroes.length > 0 && (
@@ -420,7 +428,7 @@ export default function InventoryModal() {
                                   setTransferQty(1);
                                 }}
                               >
-                                🎁 ส่งต่อ
+                                <Send size={13} /> ส่งต่อ
                               </button>
                             )}
                             {isGM && (
@@ -432,8 +440,9 @@ export default function InventoryModal() {
                                     setEditingItem(it);
                                     setComposerOpen(true);
                                   }}
+                                  aria-label="แก้ไขไอเทม"
                                 >
-                                  ✏️
+                                  <Pencil size={13} />
                                 </button>
                                 <button
                                   type="button"
@@ -441,8 +450,9 @@ export default function InventoryModal() {
                                   onClick={() =>
                                     socketActions.gmRemoveBagItem?.(roomCode, activeToken.id, it.id)
                                   }
+                                  aria-label="ลบไอเทม"
                                 >
-                                  ลบ
+                                  <Trash2 size={13} />
                                 </button>
                               </>
                             )}
@@ -460,14 +470,10 @@ export default function InventoryModal() {
 
       <ItemComposerModal
         open={composerOpen}
-        title={
-          editingItem
-            ? `แก้ไขไอเทมของ ${activeToken?.name || ''}`
-            : `เพิ่มไอเทมให้ ${activeToken?.name || ''}`
-        }
+        title={editingItem ? `แก้ไข ${editingItem.name}` : `เพิ่มไอเทมให้ ${activeToken?.name || ''}`}
         initialItem={editingItem}
         templates={templates}
-        submitLabel={editingItem ? 'บันทึกการแก้ไข' : 'เพิ่มลงกระเป๋า'}
+        submitLabel={editingItem ? 'บันทึก' : 'เพิ่มลงกระเป๋า'}
         onSubmit={handleGmSaveItem}
         onClose={() => {
           setComposerOpen(false);
