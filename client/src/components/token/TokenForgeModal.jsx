@@ -2,27 +2,34 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Wand2,
+  AlertTriangle,
+  ArrowLeftRight,
+  Backpack,
   Bookmark,
-  X,
-  Upload,
-  Link as LinkIcon,
-  Trash2,
-  Plus,
-  Sparkles,
-  EyeOff,
-  MessageSquare,
-  Loader2,
   Check,
-  Edit3,
-  Search,
-  Flame,
-  Eye,
-  Swords,
   ChevronDown,
   ChevronUp,
-  Package,
-  Store,
+  Coins,
+  Crown,
+  Edit3,
+  Eye,
+  EyeOff,
+  Flame,
+  Link as LinkIcon,
+  Loader2,
+  Lock,
+  MessageSquare,
+  Pencil,
+  Plus,
+  Search,
+  Sparkles,
+  Sun,
+  Swords,
+  Trash2,
+  Upload,
+  User,
+  Wand2,
+  X,
 } from 'lucide-react';
 import { LIGHT_PRESETS } from '@shared/mapPresets.js';
 import {
@@ -105,7 +112,6 @@ function createDefaultForm(role = 'monster') {
     hideName: false,
     hiddenName: '???',
     dialogueScript: '',
-    // Inventory & Economy
     gold: '0',
     inventory: [],
     isMerchant: false,
@@ -140,13 +146,19 @@ function formFromSource(src) {
     hideName: Boolean(src.hideName),
     hiddenName: src.hiddenName || '???',
     dialogueScript: src.dialogueScript || '',
-    // Inventory & Economy
     gold: String(sanitizeGold(src.gold)),
     inventory: sanitizeInventoryList(src.inventory),
     isMerchant: src.role === 'npc' ? Boolean(src.isMerchant) : false,
     merchantTitle: src.merchantTitle || '',
     shopStock: src.role === 'npc' ? sanitizeInventoryList(src.shopStock) : [],
   };
+}
+
+function LightOptionIcon({ radiusFt, color }) {
+  if (radiusFt <= 0) return <EyeOff size={12} color={color} />;
+  if (radiusFt <= 3) return <Flame size={12} color={color} />;
+  if (radiusFt <= 4) return <Sparkles size={12} color={color} />;
+  return <Sun size={12} color={color} />;
 }
 
 function AvatarThumb({ src, alt, icon, color, size = 44, fontSize = 20 }) {
@@ -207,14 +219,12 @@ export default function TokenForgeModal({
   const [localError, setLocalError] = useState('');
   const [presetSavedNotice, setPresetSavedNotice] = useState(false);
 
-  // สถานะกล่องเพิ่ม/แก้ไขไอเทม (ใช้ร่วมกันทั้งของดรอปและสต็อกร้านค้า)
   const [itemComposer, setItemComposer] = useState({
     open: false,
-    targetField: 'inventory', // 'inventory' | 'shopStock'
+    targetField: 'inventory',
     editingItem: null,
   });
 
-  // ตัวกรองคลังแม่แบบ
   const [searchText, setSearchText] = useState('');
   const [roleFilter, setRoleFilter] = useState('all');
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
@@ -245,7 +255,7 @@ export default function TokenForgeModal({
       setShowExtraStats(Object.values(nextForm.statMods).some((v) => v !== ''));
       setUploadMeta(
         editingToken.avatarUrl?.startsWith('data:image/')
-          ? `ใช้รูป Portrait ที่อัปโหลดอยู่ (~${Math.max(1, Math.round((editingToken.avatarUrl.length * 3) / 4 / 1024))} KB)`
+          ? `รูปอัปโหลด ${Math.max(1, Math.round((editingToken.avatarUrl.length * 3) / 4 / 1024))} KB`
           : ''
       );
     } else {
@@ -345,9 +355,9 @@ export default function TokenForgeModal({
     try {
       const res = await compressPortraitToWebp(file);
       setForm((prev) => ({ ...prev, avatarUrl: res.dataUrl, urlDraft: '' }));
-      setUploadMeta(`แปลงเป็น ${res.format} (${res.width}×${res.height}px · ${res.approxKb} KB)`);
+      setUploadMeta(`${res.format} ${res.width}×${res.height}px · ${res.approxKb} KB`);
     } catch (err) {
-      setLocalError(err?.message || 'อัปโหลดรูป Portrait ไม่สำเร็จ');
+      setLocalError(err?.message || 'อัปโหลดรูปไม่สำเร็จ');
     } finally {
       setCompressing(false);
     }
@@ -380,7 +390,7 @@ export default function TokenForgeModal({
   const validateBeforeSubmit = () => {
     const cleanName = form.name.trim();
     if (!cleanName) {
-      setLocalError('กรุณาตั้งชื่อมอนสเตอร์หรือ NPC');
+      setLocalError('กรุณาตั้งชื่อตัวละคร');
       return false;
     }
     const trimmedAvatar = form.avatarUrl.trim();
@@ -504,7 +514,7 @@ export default function TokenForgeModal({
     setShowExtraStats(Object.values(nextForm.statMods).some((v) => v !== ''));
     setUploadMeta(
       preset.avatarUrl?.startsWith('data:image/')
-        ? `รูป Portrait WebP (~${Math.max(1, Math.round((preset.avatarUrl.length * 3) / 4 / 1024))} KB)`
+        ? `WebP ${Math.max(1, Math.round((preset.avatarUrl.length * 3) / 4 / 1024))} KB`
         : ''
     );
     setLocalError('');
@@ -545,7 +555,7 @@ export default function TokenForgeModal({
               display: 'flex',
               alignItems: 'center',
               justifyContent: 'center',
-              padding: 'calc(12px + var(--safe-top)) 12px calc(14px + var(--safe-bottom))',
+              padding: 'calc(10px + var(--safe-top)) 10px calc(12px + var(--safe-bottom))',
               background: 'rgba(5, 7, 14, 0.76)',
               backdropFilter: 'blur(6px)',
             }}
@@ -560,18 +570,25 @@ export default function TokenForgeModal({
               style={{
                 width: 'min(640px, 100%)',
                 maxHeight: '90dvh',
-                overflowY: 'auto',
-                WebkitOverflowScrolling: 'touch',
-                padding: '15px 16px calc(18px + var(--safe-bottom))',
-                borderColor: `${form.color}66`,
-                boxShadow: `0 22px 58px rgba(0, 0, 0, 0.8), 0 0 34px ${form.color}22`,
-                display: 'grid',
-                gap: 13,
+                overflow: 'hidden',
+                display: 'flex',
+                flexDirection: 'column',
+                boxShadow: '0 22px 58px rgba(0, 0, 0, 0.8)',
               }}
             >
-              {/* หัวหน้าต่าง */}
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10 }}>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+              {/* หัวหน้าต่างคงที่ */}
+              <div
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: 10,
+                  padding: '13px 16px',
+                  borderBottom: '1px solid rgba(255, 255, 255, 0.09)',
+                  flexShrink: 0,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                   <div
                     style={{
                       width: 34,
@@ -586,1232 +603,1316 @@ export default function TokenForgeModal({
                   >
                     <Wand2 size={17} color={form.color} />
                   </div>
-                  <div style={{ minWidth: 0 }}>
-                    <div style={{ fontSize: '0.94rem', fontWeight: 700, color: '#FFFBEB', lineHeight: 1.3 }}>
-                      {isEditingBoardToken
-                        ? `แก้ไขโทเคน: ${editingToken.name}`
-                        : editingPresetId
-                          ? 'แก้ไขแม่แบบในคลัง (Token Forge)'
-                          : 'โรงหลอมมอนสเตอร์ & NPC (Token Forge)'}
-                    </div>
-                    <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)', lineHeight: 1.35 }}>
-                      ตั้งค่ารูป Portrait, บอส 2×2, ของดรอป/ซินคอยน์, โหมดพ่อค้า NPC และบทสนทนา
-                    </div>
+                  <div
+                    style={{
+                      fontSize: '0.96rem',
+                      fontWeight: 700,
+                      color: '#FFFBEB',
+                      lineHeight: 1.3,
+                      overflow: 'hidden',
+                      textOverflow: 'ellipsis',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {isEditingBoardToken
+                      ? `แก้ไข ${editingToken.name}`
+                      : editingPresetId
+                        ? 'แก้ไขแม่แบบ'
+                        : 'โรงหลอมโทเคน'}
                   </div>
                 </div>
                 <button
                   type="button"
                   className="btn-ghost hud-icon-btn"
                   onClick={onClose}
-                  style={{ padding: 6, flexShrink: 0 }}
+                  style={{ width: 32, height: 32, minWidth: 32, minHeight: 32, padding: 0, flexShrink: 0 }}
                   aria-label="ปิดหน้าต่าง"
                 >
                   <X size={16} />
                 </button>
               </div>
 
-              {/* แถบสลับแท็บ */}
-              {!isEditingBoardToken && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                  <button
-                    type="button"
-                    className={tab === 'forge' ? 'btn-gold' : 'btn-ghost'}
-                    onClick={() => setTab('forge')}
-                    style={{
-                      minHeight: 38,
-                      padding: '8px 10px',
-                      fontSize: '0.76rem',
-                      fontWeight: 700,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 6,
-                    }}
-                  >
-                    <Wand2 size={14} />
-                    <span>{editingPresetId ? 'แก้ไขแม่แบบ' : 'สร้างใหม่'}</span>
-                  </button>
-
-                  <button
-                    type="button"
-                    className={tab === 'presets' ? 'btn-gold' : 'btn-ghost'}
-                    onClick={() => setTab('presets')}
-                    style={{
-                      minHeight: 38,
-                      padding: '8px 10px',
-                      fontSize: '0.76rem',
-                      fontWeight: 700,
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: 6,
-                    }}
-                  >
-                    <Bookmark size={14} />
-                    <span>คลังแม่แบบ ({presets.length}/{TOKEN_FORGE_LIMITS.MAX_PRESETS_PER_ROOM})</span>
-                  </button>
-                </div>
-              )}
-
-              {/* แท็บที่ 1: ฟอร์มสร้าง / แก้ไขโทเคน */}
-              {tab === 'forge' && (
-                <form
-                  onSubmit={
-                    isEditingBoardToken
-                      ? handleSaveBoardToken
-                      : (e) => {
-                          e.preventDefault();
-                          handleSpawnOnly();
-                        }
-                  }
-                  style={{ display: 'grid', gap: 12 }}
-                >
-                  {/* ส่วนพรีวิวรูป Portrait + ประเภท + ขนาด 1×1 / 2×2 */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      gap: 12,
-                      alignItems: 'center',
-                      flexWrap: 'wrap',
-                      padding: '10px 12px',
-                      borderRadius: 12,
-                      background: 'rgba(10, 12, 22, 0.74)',
-                      border: `1px solid ${form.color}44`,
-                    }}
-                  >
-                    <div style={{ position: 'relative', flexShrink: 0 }}>
-                      <AvatarThumb
-                        src={form.avatarUrl}
-                        alt="Portrait"
-                        icon={form.icon}
-                        color={form.color}
-                        size={66}
-                        fontSize={30}
-                      />
-                      <span
-                        className="font-display"
-                        style={{
-                          position: 'absolute',
-                          bottom: -4,
-                          right: -4,
-                          padding: '1px 6px',
-                          borderRadius: 999,
-                          fontSize: '0.62rem',
-                          fontWeight: 800,
-                          background: form.size === 2 ? '#F59E0B' : '#1E2438',
-                          color: form.size === 2 ? '#0D101B' : '#E2E8F0',
-                          border: `1px solid ${form.size === 2 ? '#FDE68A' : 'rgba(255,255,255,0.22)'}`,
-                        }}
-                      >
-                        {form.size === 2 ? '2×2' : '1×1'}
-                      </span>
-                    </div>
-
-                    <div style={{ flex: '1 1 220px', display: 'grid', gap: 7 }}>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                        {!isEditingHero && (
-                          <div style={{ display: 'inline-flex', gap: 4 }}>
-                            <button
-                              type="button"
-                              className="btn-ghost"
-                              onClick={() => handleRoleSwitch('monster')}
-                              style={{
-                                minHeight: 34,
-                                padding: '5px 10px',
-                                fontSize: '0.73rem',
-                                fontWeight: 700,
-                                color: form.role === 'monster' ? '#FFE4E6' : 'var(--text-muted)',
-                                borderColor: form.role === 'monster' ? '#FB7185' : 'var(--border-subtle)',
-                                background: form.role === 'monster' ? 'rgba(225, 29, 72, 0.28)' : 'transparent',
-                              }}
-                            >
-                              🐉 มอนสเตอร์
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-ghost"
-                              onClick={() => handleRoleSwitch('npc')}
-                              style={{
-                                minHeight: 34,
-                                padding: '5px 10px',
-                                fontSize: '0.73rem',
-                                fontWeight: 700,
-                                color: form.role === 'npc' ? '#D1FAE5' : 'var(--text-muted)',
-                                borderColor: form.role === 'npc' ? '#6EE7B7' : 'var(--border-subtle)',
-                                background: form.role === 'npc' ? 'rgba(16, 185, 129, 0.24)' : 'transparent',
-                              }}
-                            >
-                              🏮 NPC
-                            </button>
-                          </div>
-                        )}
-
-                        <div style={{ display: 'inline-flex', gap: 4, marginLeft: 'auto' }}>
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            onClick={() => updateField('size', 1)}
-                            style={{
-                              minHeight: 34,
-                              padding: '5px 9px',
-                              fontSize: '0.72rem',
-                              fontWeight: 700,
-                              color: form.size === 1 ? '#FFFBEB' : 'var(--text-muted)',
-                              borderColor: form.size === 1 ? 'var(--gold)' : 'var(--border-subtle)',
-                              background: form.size === 1 ? 'rgba(242, 198, 121, 0.18)' : 'transparent',
-                            }}
-                          >
-                            1×1 ปกติ
-                          </button>
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            onClick={() => updateField('size', 2)}
-                            style={{
-                              minHeight: 34,
-                              padding: '5px 9px',
-                              fontSize: '0.72rem',
-                              fontWeight: 700,
-                              color: form.size === 2 ? '#FEF3C7' : 'var(--text-muted)',
-                              borderColor: form.size === 2 ? '#F59E0B' : 'var(--border-subtle)',
-                              background: form.size === 2 ? 'rgba(245, 158, 11, 0.26)' : 'transparent',
-                            }}
-                          >
-                            👑 2×2 บอส
-                          </button>
-                        </div>
-                      </div>
-
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        <div style={{ position: 'relative', flex: '1 1 170px', display: 'flex', alignItems: 'center' }}>
-                          <LinkIcon size={13} color="var(--text-muted)" style={{ position: 'absolute', left: 9, pointerEvents: 'none' }} />
-                          <input
-                            className="input-cozy"
-                            value={form.urlDraft}
-                            onChange={(e) => handleAvatarUrlChange(e.target.value)}
-                            placeholder="ลิงก์รูป Portrait https://..."
-                            style={{ padding: '7px 9px 7px 27px', fontSize: '0.8rem', width: '100%' }}
-                          />
-                        </div>
-                        <input
-                          ref={fileInputRef}
-                          type="file"
-                          accept="image/webp,image/png,image/jpeg,image/*"
-                          onChange={handleFileSelected}
-                          style={{ display: 'none' }}
-                        />
-                        <button
-                          type="button"
-                          className="btn-gold"
-                          disabled={compressing}
-                          onClick={() => fileInputRef.current?.click()}
-                          style={{
-                            minHeight: 36,
-                            padding: '6px 11px',
-                            fontSize: '0.74rem',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                          }}
-                        >
-                          {compressing ? <Loader2 size={13} className="dice-orb-spinning" /> : <Upload size={13} />}
-                          <span>{compressing ? 'แปลง WebP...' : 'อัปโหลดรูป'}</span>
-                        </button>
-                        {form.avatarUrl && (
-                          <button
-                            type="button"
-                            className="btn-ghost"
-                            onClick={() => {
-                              setForm((prev) => ({ ...prev, avatarUrl: '', urlDraft: '' }));
-                              setUploadMeta('');
-                            }}
-                            title="ลบรูป Portrait"
-                            style={{ minHeight: 36, minWidth: 36, padding: '6px 8px', color: '#FDA4AF' }}
-                          >
-                            <Trash2 size={14} />
-                          </button>
-                        )}
-                      </div>
-
-                      {uploadMeta && (
-                        <div style={{ fontSize: '0.68rem', color: '#4ADE80' }}>✓ {uploadMeta}</div>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* ชื่อ + บทบาท/ตำแหน่ง */}
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
-                    <div style={{ display: 'grid', gap: 4 }}>
-                      <label style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--gold)' }}>
-                        ชื่อตัวละคร *
-                      </label>
-                      <input
-                        className="input-cozy"
-                        value={form.name}
-                        onChange={(e) => updateField('name', e.target.value)}
-                        maxLength={36}
-                        placeholder="เช่น เอเลน่า, ราชากอบลิน..."
-                        style={{ padding: '8px 10px', fontSize: '0.85rem' }}
-                      />
-                    </div>
-                    <div style={{ display: 'grid', gap: 4 }}>
-                      <label style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-                        ตำแหน่ง / บทบาท (โชว์ใต้ชื่อในบทสนทนา)
-                      </label>
-                      <input
-                        className="input-cozy"
-                        value={form.title}
-                        onChange={(e) => updateField('title', e.target.value)}
-                        maxLength={48}
-                        placeholder="เช่น พนักงานกิลด์นักผจญภัย..."
-                        style={{ padding: '8px 10px', fontSize: '0.85rem' }}
-                      />
-                    </div>
-                  </div>
-
-                  {/* สวิตช์ซ่อนชื่อจริงจากผู้เล่น */}
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                      flexWrap: 'wrap',
-                      padding: '8px 11px',
-                      borderRadius: 10,
-                      background: 'rgba(10, 12, 22, 0.65)',
-                      border: `1px solid ${form.hideName ? 'rgba(192, 132, 252, 0.5)' : 'var(--border-subtle)'}`,
-                    }}
-                  >
+              {/* พื้นที่เนื้อหาเลื่อนด้านใน */}
+              <div
+                style={{
+                  flex: 1,
+                  overflowY: 'auto',
+                  WebkitOverflowScrolling: 'touch',
+                  padding: '14px 16px calc(16px + var(--safe-bottom))',
+                  display: 'grid',
+                  gap: 12,
+                  alignContent: 'start',
+                }}
+              >
+                {!isEditingBoardToken && (
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                     <button
                       type="button"
-                      onClick={() => updateField('hideName', !form.hideName)}
+                      className={tab === 'forge' ? 'btn-gold' : 'btn-ghost'}
+                      onClick={() => setTab('forge')}
                       style={{
+                        minHeight: 38,
+                        padding: '8px 10px',
+                        fontSize: '0.77rem',
+                        fontWeight: 700,
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: 7,
-                        minHeight: 32,
-                        background: 'transparent',
-                        border: 'none',
-                        padding: 0,
-                        cursor: 'pointer',
-                        color: form.hideName ? '#E9D5FF' : 'var(--text-muted)',
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        textAlign: 'left',
+                        justifyContent: 'center',
+                        gap: 6,
                       }}
                     >
-                      <span
-                        style={{
-                          width: 18,
-                          height: 18,
-                          borderRadius: 5,
-                          flexShrink: 0,
-                          display: 'grid',
-                          placeItems: 'center',
-                          background: form.hideName ? '#C084FC' : 'rgba(255,255,255,0.08)',
-                          border: `1.5px solid ${form.hideName ? '#C084FC' : 'rgba(255,255,255,0.22)'}`,
-                          color: '#0D101B',
-                        }}
-                      >
-                        {form.hideName && <Check size={12} strokeWidth={3} />}
-                      </span>
-                      <EyeOff size={14} style={{ flexShrink: 0 }} />
-                      <span>ซ่อนชื่อจริงจากผู้เล่น (GM ยังเห็นชื่อจริง)</span>
+                      <Wand2 size={14} />
+                      <span>{editingPresetId ? 'แก้ไขแม่แบบ' : 'สร้างใหม่'}</span>
                     </button>
 
-                    {form.hideName && (
-                      <input
-                        className="input-cozy"
-                        value={form.hiddenName}
-                        onChange={(e) => updateField('hiddenName', e.target.value)}
-                        maxLength={32}
-                        placeholder="ชื่อที่ให้ผู้เล่นเห็น เช่น ???"
-                        style={{ padding: '6px 9px', fontSize: '0.8rem', width: 'min(180px, 100%)' }}
-                      />
-                    )}
-                  </div>
-
-                  {/* ไอคอนสำรอง + สีกรอบ */}
-                  <div style={{ display: 'grid', gap: 6 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>ไอคอน & สีประจำโทเคน</span>
-                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                        {TOKEN_COLOR_CHOICES.map((hex) => (
-                          <button
-                            key={hex}
-                            type="button"
-                            onClick={() => updateField('color', hex)}
-                            style={{
-                              width: 24,
-                              height: 24,
-                              borderRadius: '50%',
-                              background: hex,
-                              border:
-                                form.color.toLowerCase() === hex.toLowerCase()
-                                  ? '2.5px solid #FFFBEB'
-                                  : '1.5px solid rgba(255,255,255,0.25)',
-                              boxShadow:
-                                form.color.toLowerCase() === hex.toLowerCase()
-                                  ? `0 0 8px ${hex}`
-                                  : 'none',
-                              cursor: 'pointer',
-                            }}
-                          />
-                        ))}
-                      </div>
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                      {TOKEN_ICON_CHOICES.map((ic) => (
-                        <button
-                          key={ic}
-                          type="button"
-                          className="btn-ghost"
-                          onClick={() => updateField('icon', ic)}
-                          style={{
-                            width: 34,
-                            height: 34,
-                            padding: 0,
-                            fontSize: '1rem',
-                            borderColor: form.icon === ic ? form.color : 'rgba(255,255,255,0.1)',
-                            background: form.icon === ic ? `${form.color}28` : 'rgba(12,14,24,0.65)',
-                          }}
-                        >
-                          {ic}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* ค่าพลังการต่อสู้ & แสงสว่าง */}
-                  <div
-                    style={{
-                      display: 'grid',
-                      gap: 9,
-                      padding: '10px 12px',
-                      borderRadius: 12,
-                      background: 'rgba(10, 12, 22, 0.72)',
-                      border: '1px solid var(--border-subtle)',
-                    }}
-                  >
-                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(105px, 1fr))', gap: 7 }}>
-                      <label style={{ display: 'grid', gap: 3, fontSize: '0.7rem', color: '#6EE7B7', fontWeight: 700 }}>
-                        <span>Max HP</span>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          className="input-cozy font-display"
-                          value={form.maxHp}
-                          onChange={(e) => {
-                            const v = sanitizeIntDraft(e.target.value, false);
-                            setForm((prev) => ({
-                              ...prev,
-                              maxHp: v,
-                              hp: isEditingBoardToken ? prev.hp : v,
-                            }));
-                          }}
-                          style={{ padding: '7px 8px', fontSize: '0.88rem', textAlign: 'center' }}
-                        />
-                      </label>
-                      {isEditingBoardToken && (
-                        <label style={{ display: 'grid', gap: 3, fontSize: '0.7rem', color: '#A7F3D0', fontWeight: 700 }}>
-                          <span>HP ปัจจุบัน</span>
-                          <input
-                            type="text"
-                            inputMode="numeric"
-                            className="input-cozy font-display"
-                            value={form.hp}
-                            onChange={(e) => updateField('hp', sanitizeIntDraft(e.target.value, false))}
-                            style={{ padding: '7px 8px', fontSize: '0.88rem', textAlign: 'center' }}
-                          />
-                        </label>
-                      )}
-                      <label style={{ display: 'grid', gap: 3, fontSize: '0.7rem', color: '#38BDF8', fontWeight: 700 }}>
-                        <span>AC</span>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          className="input-cozy font-display"
-                          value={form.ac}
-                          onChange={(e) => updateField('ac', sanitizeIntDraft(e.target.value, false))}
-                          style={{ padding: '7px 8px', fontSize: '0.88rem', textAlign: 'center' }}
-                        />
-                      </label>
-                      <label style={{ display: 'grid', gap: 3, fontSize: '0.7rem', color: '#FDE68A', fontWeight: 700 }}>
-                        <span>เดิน (ft)</span>
-                        <input
-                          type="text"
-                          inputMode="numeric"
-                          className="input-cozy font-display"
-                          value={form.speedFt}
-                          onChange={(e) => updateField('speedFt', sanitizeIntDraft(e.target.value, false))}
-                          style={{ padding: '7px 8px', fontSize: '0.88rem', textAlign: 'center' }}
-                        />
-                      </label>
-                      <label style={{ display: 'grid', gap: 3, fontSize: '0.7rem', color: '#C084FC', fontWeight: 700 }}>
-                        <span>DEX / Init</span>
-                        <input
-                          type="text"
-                          inputMode="text"
-                          className="input-cozy font-display"
-                          value={form.dexMod}
-                          onChange={(e) => updateField('dexMod', sanitizeIntDraft(e.target.value, true))}
-                          placeholder="0 หรือ -1"
-                          style={{ padding: '7px 8px', fontSize: '0.88rem', textAlign: 'center' }}
-                        />
-                      </label>
-                    </div>
-
-                    {/* แผงปรับค่าต้านทาน statMods */}
-                    {!isEditingHero && (
-                      <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 7, display: 'grid', gap: 7 }}>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          onClick={() => setShowExtraStats((v) => !v)}
-                          style={{
-                            minHeight: 32,
-                            padding: '4px 9px',
-                            fontSize: '0.71rem',
-                            fontWeight: 700,
-                            color: showExtraStats ? 'var(--gold)' : 'var(--text-muted)',
-                            display: 'flex',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                            gap: 6,
-                          }}
-                        >
-                          <span>
-                            ปรับโบนัสต้านทานเฉพาะตัว (STR / CON / INT / WIS / CHA) — เว้นว่างใช้ค่าอัตโนมัติตามขนาด {form.size === 2 ? '2×2' : '1×1'}
-                          </span>
-                          {showExtraStats ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
-                        </button>
-
-                        {showExtraStats && (
-                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))', gap: 6 }}>
-                            {EXTRA_STAT_KEYS.map(({ key, label, color }) => (
-                              <label
-                                key={key}
-                                style={{ display: 'grid', gap: 3, fontSize: '0.68rem', color, fontWeight: 700, textAlign: 'center' }}
-                              >
-                                <span>{label}</span>
-                                <input
-                                  type="text"
-                                  inputMode="text"
-                                  className="input-cozy font-display"
-                                  value={form.statMods[key] ?? ''}
-                                  onChange={(e) => updateStatMod(key, e.target.value)}
-                                  placeholder={defaultBossPlaceholder(key)}
-                                  style={{ padding: '6px 6px', fontSize: '0.84rem', textAlign: 'center' }}
-                                />
-                              </label>
-                            ))}
-                          </div>
-                        )}
-                      </div>
-                    )}
-
-                    {/* แสงสว่าง & Darkvision */}
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '0.69rem', color: '#FDBA74', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                          <Flame size={12} /> แสงไฟ:
-                        </span>
-                        {LIGHT_PRESETS.map((lp) => (
-                          <button
-                            key={lp.id}
-                            type="button"
-                            className="btn-ghost"
-                            onClick={() =>
-                              setForm((prev) => ({
-                                ...prev,
-                                lightRadiusFt: lp.radiusFt,
-                                lightColor: lp.color,
-                              }))
-                            }
-                            style={{
-                              minHeight: 30,
-                              padding: '4px 8px',
-                              fontSize: '0.69rem',
-                              fontWeight: 700,
-                              color: form.lightRadiusFt === lp.radiusFt ? '#FFFBEB' : 'var(--text-muted)',
-                              borderColor: form.lightRadiusFt === lp.radiusFt ? lp.color : 'rgba(255,255,255,0.1)',
-                              background: form.lightRadiusFt === lp.radiusFt ? `${lp.color}28` : 'transparent',
-                            }}
-                          >
-                            {lp.icon} {lp.radiusFt === 0 ? 'ปิด' : `${lp.radiusFt}ft`}
-                          </button>
-                        ))}
-                      </div>
-
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '0.69rem', color: '#E9D5FF', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
-                          <Eye size={12} /> DV:
-                        </span>
-                        {DARKVISION_OPTIONS.map((dv) => (
-                          <button
-                            key={dv}
-                            type="button"
-                            className="btn-ghost"
-                            onClick={() => updateField('darkvisionFt', dv)}
-                            style={{
-                              minHeight: 30,
-                              padding: '4px 8px',
-                              fontSize: '0.69rem',
-                              fontWeight: 700,
-                              color: form.darkvisionFt === dv ? '#FFFBEB' : 'var(--text-muted)',
-                              borderColor: form.darkvisionFt === dv ? '#C084FC' : 'rgba(255,255,255,0.1)',
-                              background: form.darkvisionFt === dv ? 'rgba(192, 132, 252, 0.25)' : 'transparent',
-                            }}
-                          >
-                            {dv === 0 ? 'ไม่มี' : `${dv}ft`}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* ==================== แผงสมบัติติดตัว / ของดรอป (Monster Loot & Cincoin) ==================== */}
-                  {!isEditingHero && (
-                    <div
+                    <button
+                      type="button"
+                      className={tab === 'presets' ? 'btn-gold' : 'btn-ghost'}
+                      onClick={() => setTab('presets')}
                       style={{
-                        display: 'grid',
-                        gap: 9,
-                        padding: '10px 12px',
-                        borderRadius: 12,
-                        background: 'rgba(12, 16, 28, 0.78)',
-                        border: '1px solid rgba(250, 204, 21, 0.28)',
+                        minHeight: 38,
+                        padding: '8px 10px',
+                        fontSize: '0.77rem',
+                        fontWeight: 700,
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        gap: 6,
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                      <Bookmark size={14} />
+                      <span>
+                        คลังแม่แบบ {presets.length}/{TOKEN_FORGE_LIMITS.MAX_PRESETS_PER_ROOM}
+                      </span>
+                    </button>
+                  </div>
+                )}
+
+                {tab === 'forge' && (
+                  <form
+                    onSubmit={
+                      isEditingBoardToken
+                        ? handleSaveBoardToken
+                        : (e) => {
+                            e.preventDefault();
+                            handleSpawnOnly();
+                          }
+                    }
+                    style={{ display: 'grid', gap: 12 }}
+                  >
+                    {/* พรีวิวรูป ประเภท และขนาด */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        gap: 12,
+                        alignItems: 'center',
+                        flexWrap: 'wrap',
+                        padding: '10px 12px',
+                        borderRadius: 12,
+                        background: 'rgba(10, 12, 22, 0.74)',
+                        border: `1px solid ${form.color}44`,
+                      }}
+                    >
+                      <div style={{ position: 'relative', flexShrink: 0 }}>
+                        <AvatarThumb
+                          src={form.avatarUrl}
+                          alt="Portrait"
+                          icon={form.icon}
+                          color={form.color}
+                          size={66}
+                          fontSize={30}
+                        />
                         <span
+                          className="font-display"
                           style={{
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            color: '#FEF08A',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 6,
+                            position: 'absolute',
+                            bottom: -4,
+                            right: -4,
+                            padding: '1px 6px',
+                            borderRadius: 999,
+                            fontSize: '0.62rem',
+                            fontWeight: 800,
+                            background: form.size === 2 ? '#F59E0B' : '#1E2438',
+                            color: form.size === 2 ? '#0D101B' : '#E2E8F0',
+                            border: `1px solid ${form.size === 2 ? '#FDE68A' : 'rgba(255,255,255,0.22)'}`,
                           }}
                         >
-                          <Package size={14} color="#FACC15" />
-                          {form.role === 'monster'
-                            ? 'สมบัติ & ของดรอปเมื่อสิ้นชีพ (ทุกคนเห็นเมื่อสืบค้น)'
-                            : 'สิ่งของ & ซินคอยน์ติดตัว'}
+                          {form.size === 2 ? '2×2' : '1×1'}
                         </span>
+                      </div>
 
-                        <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                          <CincoinIcon size={15} />
+                      <div style={{ flex: '1 1 220px', display: 'grid', gap: 7 }}>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                          {!isEditingHero && (
+                            <div style={{ display: 'inline-flex', gap: 4 }}>
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                onClick={() => handleRoleSwitch('monster')}
+                                style={{
+                                  minHeight: 34,
+                                  padding: '5px 10px',
+                                  fontSize: '0.73rem',
+                                  fontWeight: 700,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 5,
+                                  color: form.role === 'monster' ? '#FFE4E6' : 'var(--text-muted)',
+                                  borderColor: form.role === 'monster' ? '#FB7185' : 'var(--border-subtle)',
+                                  background: form.role === 'monster' ? 'rgba(225, 29, 72, 0.28)' : 'transparent',
+                                }}
+                              >
+                                <Flame size={13} /> มอนสเตอร์
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-ghost"
+                                onClick={() => handleRoleSwitch('npc')}
+                                style={{
+                                  minHeight: 34,
+                                  padding: '5px 10px',
+                                  fontSize: '0.73rem',
+                                  fontWeight: 700,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 5,
+                                  color: form.role === 'npc' ? '#D1FAE5' : 'var(--text-muted)',
+                                  borderColor: form.role === 'npc' ? '#6EE7B7' : 'var(--border-subtle)',
+                                  background: form.role === 'npc' ? 'rgba(16, 185, 129, 0.24)' : 'transparent',
+                                }}
+                              >
+                                <User size={13} /> NPC
+                              </button>
+                            </div>
+                          )}
+
+                          <div style={{ display: 'inline-flex', gap: 4, marginLeft: 'auto' }}>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() => updateField('size', 1)}
+                              style={{
+                                minHeight: 34,
+                                padding: '5px 9px',
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                color: form.size === 1 ? '#FFFBEB' : 'var(--text-muted)',
+                                borderColor: form.size === 1 ? 'var(--gold)' : 'var(--border-subtle)',
+                                background: form.size === 1 ? 'rgba(242, 198, 121, 0.18)' : 'transparent',
+                              }}
+                            >
+                              1×1 ปกติ
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() => updateField('size', 2)}
+                              style={{
+                                minHeight: 34,
+                                padding: '5px 9px',
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                                color: form.size === 2 ? '#FEF3C7' : 'var(--text-muted)',
+                                borderColor: form.size === 2 ? '#F59E0B' : 'var(--border-subtle)',
+                                background: form.size === 2 ? 'rgba(245, 158, 11, 0.26)' : 'transparent',
+                              }}
+                            >
+                              <Crown size={13} /> 2×2 บอส
+                            </button>
+                          </div>
+                        </div>
+
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          <div style={{ position: 'relative', flex: '1 1 170px', display: 'flex', alignItems: 'center' }}>
+                            <LinkIcon size={13} color="var(--text-muted)" style={{ position: 'absolute', left: 9, pointerEvents: 'none' }} />
+                            <input
+                              className="input-cozy"
+                              value={form.urlDraft}
+                              onChange={(e) => handleAvatarUrlChange(e.target.value)}
+                              placeholder="ลิงก์รูปภาพ https://..."
+                              style={{ padding: '7px 9px 7px 27px', fontSize: '0.8rem', width: '100%' }}
+                            />
+                          </div>
                           <input
-                            type="text"
-                            inputMode="numeric"
-                            className="input-cozy font-display"
-                            value={form.gold}
-                            onChange={(e) => updateField('gold', sanitizeIntDraft(e.target.value, false))}
-                            placeholder="0"
-                            style={{ width: 88, padding: '4px 8px', fontSize: '0.82rem', textAlign: 'right' }}
-                            title={`จำนวน ${CURRENCY.name} ติดตัว`}
+                            ref={fileInputRef}
+                            type="file"
+                            accept="image/webp,image/png,image/jpeg,image/*"
+                            onChange={handleFileSelected}
+                            style={{ display: 'none' }}
                           />
-                          <span style={{ fontSize: '0.7rem', color: '#FDE68A', fontWeight: 700 }}>
-                            {CURRENCY.name}
-                          </span>
                           <button
                             type="button"
                             className="btn-gold"
-                            onClick={() =>
-                              setItemComposer({ open: true, targetField: 'inventory', editingItem: null })
-                            }
+                            disabled={compressing}
+                            onClick={() => fileInputRef.current?.click()}
                             style={{
-                              minHeight: 30,
-                              padding: '4px 9px',
-                              fontSize: '0.72rem',
+                              minHeight: 36,
+                              padding: '6px 11px',
+                              fontSize: '0.74rem',
                               fontWeight: 700,
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: 4,
                             }}
                           >
-                            <Plus size={12} /> เพิ่มของดรอป
+                            {compressing ? <Loader2 size={13} className="dice-orb-spinning" /> : <Upload size={13} />}
+                            <span>{compressing ? 'กำลังแปลง...' : 'อัปโหลด'}</span>
                           </button>
+                          {form.avatarUrl && (
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() => {
+                                setForm((prev) => ({ ...prev, avatarUrl: '', urlDraft: '' }));
+                                setUploadMeta('');
+                              }}
+                              aria-label="ลบรูป"
+                              style={{ minHeight: 36, minWidth: 36, padding: '6px 8px', color: '#FDA4AF' }}
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          )}
                         </div>
-                      </div>
 
-                      {form.inventory.length === 0 ? (
-                        <div
+                        {uploadMeta && (
+                          <div
+                            style={{
+                              fontSize: '0.68rem',
+                              color: '#4ADE80',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                            }}
+                          >
+                            <Check size={12} /> {uploadMeta}
+                          </div>
+                        )}
+                      </div>
+                    </div>
+
+                    {/* ชื่อและตำแหน่ง */}
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))', gap: 8 }}>
+                      <div style={{ display: 'grid', gap: 4 }}>
+                        <label style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--gold)' }}>
+                          ชื่อตัวละคร
+                        </label>
+                        <input
+                          className="input-cozy"
+                          value={form.name}
+                          onChange={(e) => updateField('name', e.target.value)}
+                          maxLength={36}
+                          placeholder="เช่น เอเลน่า ราชากอบลิน"
+                          style={{ padding: '8px 10px', fontSize: '0.85rem' }}
+                        />
+                      </div>
+                      <div style={{ display: 'grid', gap: 4 }}>
+                        <label style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                          ตำแหน่งหรือฉายา
+                        </label>
+                        <input
+                          className="input-cozy"
+                          value={form.title}
+                          onChange={(e) => updateField('title', e.target.value)}
+                          maxLength={48}
+                          placeholder="เช่น พนักงานกิลด์นักผจญภัย"
+                          style={{ padding: '8px 10px', fontSize: '0.85rem' }}
+                        />
+                      </div>
+                    </div>
+
+                    {/* ซ่อนชื่อจริง */}
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                        padding: '8px 11px',
+                        borderRadius: 10,
+                        background: 'rgba(10, 12, 22, 0.65)',
+                        border: `1px solid ${form.hideName ? 'rgba(192, 132, 252, 0.5)' : 'var(--border-subtle)'}`,
+                      }}
+                    >
+                      <button
+                        type="button"
+                        onClick={() => updateField('hideName', !form.hideName)}
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 7,
+                          minHeight: 32,
+                          background: 'transparent',
+                          border: 'none',
+                          padding: 0,
+                          cursor: 'pointer',
+                          color: form.hideName ? '#E9D5FF' : 'var(--text-muted)',
+                          fontSize: '0.75rem',
+                          fontWeight: 700,
+                          textAlign: 'left',
+                        }}
+                      >
+                        <span
                           style={{
-                            fontSize: '0.72rem',
-                            color: 'var(--text-muted)',
-                            padding: '8px 10px',
-                            borderRadius: 9,
-                            border: '1px dashed rgba(255,255,255,0.14)',
-                            textAlign: 'center',
+                            width: 18,
+                            height: 18,
+                            borderRadius: 5,
+                            flexShrink: 0,
+                            display: 'grid',
+                            placeItems: 'center',
+                            background: form.hideName ? '#C084FC' : 'rgba(255,255,255,0.08)',
+                            border: `1.5px solid ${form.hideName ? '#C084FC' : 'rgba(255,255,255,0.22)'}`,
+                            color: '#0D101B',
                           }}
                         >
-                          ยังไม่มีไอเทมดรอป — กด &quot;+ เพิ่มของดรอป&quot; เพื่อใส่ของสดหรือดึงจากคลังแม่แบบ
-                        </div>
-                      ) : (
-                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 7 }}>
-                          {form.inventory.map((it) => (
-                            <ItemCard
-                              key={it.id}
-                              item={it}
-                              compact
-                              actions={
-                                <>
-                                  <button
-                                    type="button"
-                                    className="inv-btn inv-btn--sm"
-                                    onClick={() =>
-                                      setItemComposer({
-                                        open: true,
-                                        targetField: 'inventory',
-                                        editingItem: it,
-                                      })
-                                    }
-                                  >
-                                    ✏️ แก้ไข
-                                  </button>
-                                  <button
-                                    type="button"
-                                    className="inv-btn inv-btn--sm inv-btn--danger"
-                                    onClick={() => handleRemoveListItem('inventory', it.id)}
-                                  >
-                                    ลบ
-                                  </button>
-                                </>
-                              }
+                          {form.hideName && <Check size={12} strokeWidth={3} />}
+                        </span>
+                        <EyeOff size={14} style={{ flexShrink: 0 }} />
+                        <span>ซ่อนชื่อจริงจากผู้เล่น</span>
+                      </button>
+
+                      {form.hideName && (
+                        <input
+                          className="input-cozy"
+                          value={form.hiddenName}
+                          onChange={(e) => updateField('hiddenName', e.target.value)}
+                          maxLength={32}
+                          placeholder="ชื่อที่แสดงแทน เช่น ???"
+                          style={{ padding: '6px 9px', fontSize: '0.8rem', width: 'min(180px, 100%)' }}
+                        />
+                      )}
+                    </div>
+
+                    {/* ไอคอนและสี */}
+                    <div style={{ display: 'grid', gap: 6 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>ไอคอนและสีประจำตัว</span>
+                        <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                          {TOKEN_COLOR_CHOICES.map((hex) => (
+                            <button
+                              key={hex}
+                              type="button"
+                              onClick={() => updateField('color', hex)}
+                              style={{
+                                width: 24,
+                                height: 24,
+                                borderRadius: '50%',
+                                background: hex,
+                                border:
+                                  form.color.toLowerCase() === hex.toLowerCase()
+                                    ? '2.5px solid #FFFBEB'
+                                    : '1.5px solid rgba(255,255,255,0.25)',
+                                boxShadow:
+                                  form.color.toLowerCase() === hex.toLowerCase()
+                                    ? `0 0 8px ${hex}`
+                                    : 'none',
+                                cursor: 'pointer',
+                              }}
                             />
                           ))}
                         </div>
-                      )}
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                        {TOKEN_ICON_CHOICES.map((ic) => (
+                          <button
+                            key={ic}
+                            type="button"
+                            className="btn-ghost"
+                            onClick={() => updateField('icon', ic)}
+                            style={{
+                              width: 34,
+                              height: 34,
+                              padding: 0,
+                              fontSize: '1rem',
+                              borderColor: form.icon === ic ? form.color : 'rgba(255,255,255,0.1)',
+                              background: form.icon === ic ? `${form.color}28` : 'rgba(12,14,24,0.65)',
+                            }}
+                          >
+                            {ic}
+                          </button>
+                        ))}
+                      </div>
                     </div>
-                  )}
 
-                  {/* ==================== โหมดพ่อค้า NPC (เตรียมไว้สำหรับระบบแลกเปลี่ยน) ==================== */}
-                  {!isEditingHero && form.role === 'npc' && (
+                    {/* ค่าพลังและแสงสว่าง */}
                     <div
                       style={{
                         display: 'grid',
                         gap: 9,
                         padding: '10px 12px',
                         borderRadius: 12,
-                        background: 'rgba(8, 22, 24, 0.78)',
-                        border: `1px solid ${form.isMerchant ? 'rgba(52, 211, 153, 0.52)' : 'var(--border-subtle)'}`,
+                        background: 'rgba(10, 12, 22, 0.72)',
+                        border: '1px solid var(--border-subtle)',
                       }}
                     >
-                      <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
-                        <button
-                          type="button"
-                          onClick={() => updateField('isMerchant', !form.isMerchant)}
-                          style={{
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 7,
-                            minHeight: 32,
-                            background: 'transparent',
-                            border: 'none',
-                            padding: 0,
-                            cursor: 'pointer',
-                            color: form.isMerchant ? '#6EE7B7' : 'var(--text-muted)',
-                            fontSize: '0.76rem',
-                            fontWeight: 700,
-                          }}
-                        >
-                          <span
-                            style={{
-                              width: 18,
-                              height: 18,
-                              borderRadius: 5,
-                              flexShrink: 0,
-                              display: 'grid',
-                              placeItems: 'center',
-                              background: form.isMerchant ? '#34D399' : 'rgba(255,255,255,0.08)',
-                              border: `1.5px solid ${form.isMerchant ? '#34D399' : 'rgba(255,255,255,0.22)'}`,
-                              color: '#0D101B',
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: 7 }}>
+                        <label style={{ display: 'grid', gap: 3, fontSize: '0.7rem', color: '#6EE7B7', fontWeight: 700 }}>
+                          <span>Max HP</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            className="input-cozy font-display"
+                            value={form.maxHp}
+                            onChange={(e) => {
+                              const v = sanitizeIntDraft(e.target.value, false);
+                              setForm((prev) => ({
+                                ...prev,
+                                maxHp: v,
+                                hp: isEditingBoardToken ? prev.hp : v,
+                              }));
                             }}
-                          >
-                            {form.isMerchant && <Check size={12} strokeWidth={3} />}
-                          </span>
-                          <Store size={14} />
-                          <span>เปิดโหมดพ่อค้า / แม่ค้า (มีปุ่ม &quot;แลกเปลี่ยน&quot; ให้ผู้เล่นกดค้าขายกับ GM)</span>
-                        </button>
+                            style={{ padding: '7px 8px', fontSize: '0.88rem', textAlign: 'center' }}
+                          />
+                        </label>
+                        {isEditingBoardToken && (
+                          <label style={{ display: 'grid', gap: 3, fontSize: '0.7rem', color: '#A7F3D0', fontWeight: 700 }}>
+                            <span>HP ปัจจุบัน</span>
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              className="input-cozy font-display"
+                              value={form.hp}
+                              onChange={(e) => updateField('hp', sanitizeIntDraft(e.target.value, false))}
+                              style={{ padding: '7px 8px', fontSize: '0.88rem', textAlign: 'center' }}
+                            />
+                          </label>
+                        )}
+                        <label style={{ display: 'grid', gap: 3, fontSize: '0.7rem', color: '#38BDF8', fontWeight: 700 }}>
+                          <span>AC</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            className="input-cozy font-display"
+                            value={form.ac}
+                            onChange={(e) => updateField('ac', sanitizeIntDraft(e.target.value, false))}
+                            style={{ padding: '7px 8px', fontSize: '0.88rem', textAlign: 'center' }}
+                          />
+                        </label>
+                        <label style={{ display: 'grid', gap: 3, fontSize: '0.7rem', color: '#FDE68A', fontWeight: 700 }}>
+                          <span>ระยะเดิน ft</span>
+                          <input
+                            type="text"
+                            inputMode="numeric"
+                            className="input-cozy font-display"
+                            value={form.speedFt}
+                            onChange={(e) => updateField('speedFt', sanitizeIntDraft(e.target.value, false))}
+                            style={{ padding: '7px 8px', fontSize: '0.88rem', textAlign: 'center' }}
+                          />
+                        </label>
+                        <label style={{ display: 'grid', gap: 3, fontSize: '0.7rem', color: '#C084FC', fontWeight: 700 }}>
+                          <span>DEX Init</span>
+                          <input
+                            type="text"
+                            inputMode="text"
+                            className="input-cozy font-display"
+                            value={form.dexMod}
+                            onChange={(e) => updateField('dexMod', sanitizeIntDraft(e.target.value, true))}
+                            placeholder="0"
+                            style={{ padding: '7px 8px', fontSize: '0.88rem', textAlign: 'center' }}
+                          />
+                        </label>
                       </div>
 
-                      {form.isMerchant && (
-                        <div style={{ display: 'grid', gap: 8 }}>
-                          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                            <input
-                              className="input-cozy"
-                              value={form.merchantTitle}
-                              onChange={(e) => updateField('merchantTitle', e.target.value)}
-                              maxLength={48}
-                              placeholder="ชื่อร้านหรือฉายาพ่อค้า เช่น ร้านโอสถพฤกษา, พ่อค้าเร่..."
-                              style={{ flex: '1 1 200px', padding: '7px 10px', fontSize: '0.8rem' }}
-                            />
-                            <button
-                              type="button"
-                              className="btn-ghost"
-                              onClick={() =>
-                                setItemComposer({ open: true, targetField: 'shopStock', editingItem: null })
-                              }
-                              style={{
-                                minHeight: 34,
-                                padding: '5px 10px',
-                                fontSize: '0.72rem',
-                                fontWeight: 700,
-                                color: '#A7F3D0',
-                                borderColor: 'rgba(52, 211, 153, 0.48)',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 4,
-                              }}
-                            >
-                              <Plus size={12} /> เตรียมสต็อกร้าน ({form.shopStock.length})
-                            </button>
-                          </div>
+                      {!isEditingHero && (
+                        <div style={{ borderTop: '1px solid rgba(255,255,255,0.08)', paddingTop: 7, display: 'grid', gap: 7 }}>
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            onClick={() => setShowExtraStats((v) => !v)}
+                            style={{
+                              minHeight: 32,
+                              padding: '4px 9px',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              color: showExtraStats ? 'var(--gold)' : 'var(--text-muted)',
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 6,
+                            }}
+                          >
+                            <span>โบนัสค่าสถานะเพิ่มเติม</span>
+                            {showExtraStats ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+                          </button>
 
-                          {form.shopStock.length > 0 && (
-                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 7 }}>
-                              {form.shopStock.map((it) => (
-                                <ItemCard
-                                  key={it.id}
-                                  item={it}
-                                  compact
-                                  actions={
-                                    <>
-                                      <button
-                                        type="button"
-                                        className="inv-btn inv-btn--sm"
-                                        onClick={() =>
-                                          setItemComposer({
-                                            open: true,
-                                            targetField: 'shopStock',
-                                            editingItem: it,
-                                          })
-                                        }
-                                      >
-                                        ✏️
-                                      </button>
-                                      <button
-                                        type="button"
-                                        className="inv-btn inv-btn--sm inv-btn--danger"
-                                        onClick={() => handleRemoveListItem('shopStock', it.id)}
-                                      >
-                                        ลบ
-                                      </button>
-                                    </>
-                                  }
-                                />
+                          {showExtraStats && (
+                            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))', gap: 6 }}>
+                              {EXTRA_STAT_KEYS.map(({ key, label, color }) => (
+                                <label
+                                  key={key}
+                                  style={{ display: 'grid', gap: 3, fontSize: '0.68rem', color, fontWeight: 700, textAlign: 'center' }}
+                                >
+                                  <span>{label}</span>
+                                  <input
+                                    type="text"
+                                    inputMode="text"
+                                    className="input-cozy font-display"
+                                    value={form.statMods[key] ?? ''}
+                                    onChange={(e) => updateStatMod(key, e.target.value)}
+                                    placeholder={defaultBossPlaceholder(key)}
+                                    style={{ padding: '6px 6px', fontSize: '0.84rem', textAlign: 'center' }}
+                                  />
+                                </label>
                               ))}
                             </div>
                           )}
                         </div>
                       )}
-                    </div>
-                  )}
 
-                  {/* ชุดบทสนทนาประจำตัว */}
-                  <div style={{ display: 'grid', gap: 5 }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <label style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                        <MessageSquare size={13} /> สคริปต์บทสนทนาประจำตัว (ใช้ / คั่นประโยคถัดไป)
-                      </label>
-                      <span
-                        className="badge-pill"
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '0.7rem', color: '#FDBA74', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <Flame size={12} /> แสงไฟ
+                          </span>
+                          {LIGHT_PRESETS.map((lp) => {
+                            const active = form.lightRadiusFt === lp.radiusFt;
+                            return (
+                              <button
+                                key={lp.id}
+                                type="button"
+                                className="btn-ghost"
+                                onClick={() =>
+                                  setForm((prev) => ({
+                                    ...prev,
+                                    lightRadiusFt: lp.radiusFt,
+                                    lightColor: lp.color,
+                                  }))
+                                }
+                                style={{
+                                  minHeight: 30,
+                                  padding: '4px 8px',
+                                  fontSize: '0.69rem',
+                                  fontWeight: 700,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  color: active ? '#FFFBEB' : 'var(--text-muted)',
+                                  borderColor: active ? lp.color : 'rgba(255,255,255,0.1)',
+                                  background: active ? `${lp.color}28` : 'transparent',
+                                }}
+                              >
+                                <LightOptionIcon
+                                  radiusFt={lp.radiusFt}
+                                  color={active ? lp.color : 'var(--text-muted)'}
+                                />
+                                <span>{lp.radiusFt === 0 ? 'ปิด' : `${lp.radiusFt}ft`}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
+                          <span style={{ fontSize: '0.7rem', color: '#E9D5FF', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <Eye size={12} /> DV
+                          </span>
+                          {DARKVISION_OPTIONS.map((dv) => (
+                            <button
+                              key={dv}
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() => updateField('darkvisionFt', dv)}
+                              style={{
+                                minHeight: 30,
+                                padding: '4px 8px',
+                                fontSize: '0.69rem',
+                                fontWeight: 700,
+                                color: form.darkvisionFt === dv ? '#FFFBEB' : 'var(--text-muted)',
+                                borderColor: form.darkvisionFt === dv ? '#C084FC' : 'rgba(255,255,255,0.1)',
+                                background: form.darkvisionFt === dv ? 'rgba(192, 132, 252, 0.25)' : 'transparent',
+                              }}
+                            >
+                              {dv === 0 ? 'ปิด' : `${dv}ft`}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* แผงสิ่งของติดตัว โทนน้ำตาลหนังอุ่น */}
+                    {!isEditingHero && (
+                      <div
                         style={{
-                          padding: '1px 7px',
-                          fontSize: '0.66rem',
-                          color: parsedLines.length > 0 ? '#6EE7B7' : 'var(--text-muted)',
-                          borderColor: parsedLines.length > 0 ? 'rgba(110, 231, 183, 0.45)' : 'var(--border-subtle)',
+                          display: 'grid',
+                          gap: 9,
+                          padding: '10px 12px',
+                          borderRadius: 12,
+                          background: 'linear-gradient(155deg, rgba(48, 33, 24, 0.85), rgba(28, 19, 14, 0.92))',
+                          border: '1px solid rgba(214, 168, 122, 0.34)',
                         }}
                       >
-                        {parsedLines.length} ประโยค
-                      </span>
-                    </div>
-                    <textarea
-                      className="input-cozy"
-                      rows={3}
-                      maxLength={TOKEN_FORGE_LIMITS.MAX_DIALOGUE_SCRIPT_LENGTH}
-                      value={form.dialogueScript}
-                      onChange={(e) => updateField('dialogueScript', e.target.value)}
-                      placeholder="ตัวอย่าง: ยินดีต้อนรับสู่กิลด์นักผจญภัย... / ช่วงนี้มีข่าวลือเรื่องมอนสเตอร์ในเหมืองทางเหนือ / พวกเจ้าสนใจรับภารกิจนี้ไหม?"
-                      style={{ padding: '8px 10px', fontSize: '0.84rem', resize: 'vertical', lineHeight: 1.5 }}
-                    />
-                  </div>
-
-                  {localError && (
-                    <div style={{ fontSize: '0.75rem', color: '#FDA4AF' }}>⚠ {localError}</div>
-                  )}
-
-                  {/* ปุ่มบันทึก / เสกลงกระดาน */}
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, paddingTop: 2 }}>
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      onClick={onClose}
-                      style={{ minHeight: 40, padding: '9px 13px', fontSize: '0.78rem' }}
-                    >
-                      ยกเลิก
-                    </button>
-
-                    {isEditingBoardToken ? (
-                      <>
-                        {!isEditingHero && (
-                          <button
-                            type="button"
-                            disabled={compressing || presetSavedNotice}
-                            className="btn-ghost"
-                            onClick={handleSaveBoardAsPreset}
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span
                             style={{
-                              minHeight: 40,
-                              padding: '9px 12px',
-                              fontSize: '0.77rem',
-                              color: presetSavedNotice ? '#4ADE80' : '#7DD3FC',
-                              borderColor: presetSavedNotice
-                                ? 'rgba(74, 222, 128, 0.55)'
-                                : 'rgba(56, 189, 248, 0.45)',
-                              background: presetSavedNotice ? 'rgba(74, 222, 128, 0.14)' : undefined,
+                              fontSize: '0.76rem',
+                              fontWeight: 700,
+                              color: '#FEF3C7',
                               display: 'inline-flex',
                               alignItems: 'center',
-                              gap: 5,
+                              gap: 6,
                             }}
                           >
-                            {presetSavedNotice ? <Check size={14} /> : <Bookmark size={14} />}
-                            <span>{presetSavedNotice ? 'บันทึกเข้าคลังแล้ว!' : 'เซฟเก็บเป็นแม่แบบด้วย'}</span>
-                          </button>
+                            <Backpack size={15} color="#F5D08A" />
+                            <span>
+                              {form.role === 'monster' ? 'สมบัติและของดรอปติดตัว' : 'สิ่งของและเงินติดตัว'}
+                            </span>
+                          </span>
+
+                          <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                            <CincoinIcon size={15} />
+                            <input
+                              type="text"
+                              inputMode="numeric"
+                              className="input-cozy font-display"
+                              value={form.gold}
+                              onChange={(e) => updateField('gold', sanitizeIntDraft(e.target.value, false))}
+                              placeholder="0"
+                              style={{ width: 84, padding: '4px 8px', fontSize: '0.82rem', textAlign: 'right' }}
+                              title={`จำนวน ${CURRENCY.name}`}
+                            />
+                            <span style={{ fontSize: '0.7rem', color: '#FDE68A', fontWeight: 700 }}>
+                              {CURRENCY.name}
+                            </span>
+                            <button
+                              type="button"
+                              className="btn-gold"
+                              onClick={() =>
+                                setItemComposer({ open: true, targetField: 'inventory', editingItem: null })
+                              }
+                              style={{
+                                minHeight: 30,
+                                padding: '4px 9px',
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                              }}
+                            >
+                              <Plus size={12} /> เพิ่มไอเทม
+                            </button>
+                          </div>
+                        </div>
+
+                        {form.inventory.length === 0 ? (
+                          <div
+                            style={{
+                              fontSize: '0.72rem',
+                              color: '#D6BFA9',
+                              padding: '9px 10px',
+                              borderRadius: 9,
+                              border: '1px dashed rgba(214, 168, 122, 0.25)',
+                              textAlign: 'center',
+                            }}
+                          >
+                            ยังไม่มีสิ่งของติดตัว
+                          </div>
+                        ) : (
+                          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 7 }}>
+                            {form.inventory.map((it) => (
+                              <ItemCard
+                                key={it.id}
+                                item={it}
+                                compact
+                                actions={
+                                  <>
+                                    <button
+                                      type="button"
+                                      className="inv-btn inv-btn--sm"
+                                      onClick={() =>
+                                        setItemComposer({
+                                          open: true,
+                                          targetField: 'inventory',
+                                          editingItem: it,
+                                        })
+                                      }
+                                      aria-label="แก้ไขไอเทม"
+                                    >
+                                      <Pencil size={12} /> แก้ไข
+                                    </button>
+                                    <button
+                                      type="button"
+                                      className="inv-btn inv-btn--sm inv-btn--danger"
+                                      onClick={() => handleRemoveListItem('inventory', it.id)}
+                                      aria-label="ลบไอเทม"
+                                    >
+                                      <Trash2 size={12} />
+                                    </button>
+                                  </>
+                                }
+                              />
+                            ))}
+                          </div>
                         )}
-                        <button
-                          type="submit"
-                          disabled={compressing}
-                          className="btn-gold"
-                          style={{
-                            flex: 1,
-                            minWidth: 160,
-                            minHeight: 40,
-                            padding: '9px 14px',
-                            fontSize: '0.82rem',
-                            fontWeight: 800,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 6,
-                          }}
-                        >
-                          <Check size={15} /> บันทึกการแก้ไขโทเคน
-                        </button>
-                      </>
-                    ) : (
-                      <>
-                        <button
-                          type="button"
-                          disabled={compressing}
-                          className="btn-ghost"
-                          onClick={() => handleSavePreset(false)}
-                          style={{
-                            minHeight: 40,
-                            padding: '9px 12px',
-                            fontSize: '0.77rem',
-                            fontWeight: 700,
-                            color: '#7DD3FC',
-                            borderColor: 'rgba(56, 189, 248, 0.48)',
-                            background: 'rgba(56, 189, 248, 0.12)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 5,
-                          }}
-                        >
-                          <Bookmark size={14} /> {editingPresetId ? 'อัปเดตแม่แบบ' : 'เซฟลงคลัง'}
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={compressing}
-                          className="btn-ghost"
-                          onClick={handleSpawnOnly}
-                          style={{
-                            minHeight: 40,
-                            padding: '9px 12px',
-                            fontSize: '0.77rem',
-                            fontWeight: 700,
-                            color: '#FDE68A',
-                            borderColor: 'rgba(242, 198, 121, 0.45)',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 5,
-                          }}
-                        >
-                          <Plus size={14} /> เสกลงฉากเลย
-                        </button>
-
-                        <button
-                          type="button"
-                          disabled={compressing}
-                          className="btn-gold"
-                          onClick={() => handleSavePreset(true)}
-                          style={{
-                            flex: 1,
-                            minWidth: 160,
-                            minHeight: 40,
-                            padding: '9px 14px',
-                            fontSize: '0.81rem',
-                            fontWeight: 800,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                            gap: 5,
-                          }}
-                        >
-                          <Sparkles size={15} /> เซฟคลัง + เสกลงฉาก
-                        </button>
-                      </>
-                    )}
-                  </div>
-                </form>
-              )}
-
-              {/* แท็บที่ 2: คลังแม่แบบมอนสเตอร์ & NPC ประจำห้อง */}
-              {tab === 'presets' && (
-                <div style={{ display: 'grid', gap: 10 }}>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <div style={{ position: 'relative', flex: '1 1 180px', display: 'flex', alignItems: 'center' }}>
-                      <Search size={14} color="var(--text-muted)" style={{ position: 'absolute', left: 10, pointerEvents: 'none' }} />
-                      <input
-                        className="input-cozy"
-                        value={searchText}
-                        onChange={(e) => setSearchText(e.target.value)}
-                        placeholder="ค้นหาชื่อมอนสเตอร์ หรือ NPC..."
-                        style={{ padding: '7px 10px 7px 30px', fontSize: '0.82rem', width: '100%' }}
-                      />
-                    </div>
-
-                    <div style={{ display: 'inline-flex', gap: 4 }}>
-                      {[
-                        { id: 'all', label: 'ทั้งหมด' },
-                        { id: 'monster', label: '🐉 มอนสเตอร์' },
-                        { id: 'npc', label: '🏮 NPC' },
-                      ].map((f) => (
-                        <button
-                          key={f.id}
-                          type="button"
-                          className="btn-ghost"
-                          onClick={() => setRoleFilter(f.id)}
-                          style={{
-                            minHeight: 34,
-                            padding: '5px 9px',
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                            color: roleFilter === f.id ? 'var(--gold)' : 'var(--text-muted)',
-                            borderColor: roleFilter === f.id ? 'var(--gold)' : 'var(--border-subtle)',
-                            background: roleFilter === f.id ? 'rgba(242, 198, 121, 0.14)' : 'transparent',
-                          }}
-                        >
-                          {f.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {filteredPresets.length === 0 ? (
-                    <div
-                      style={{
-                        padding: '28px 16px',
-                        borderRadius: 12,
-                        textAlign: 'center',
-                        background: 'rgba(10, 12, 22, 0.65)',
-                        border: '1px dashed rgba(255, 255, 255, 0.16)',
-                        display: 'grid',
-                        gap: 8,
-                        justifyItems: 'center',
-                      }}
-                    >
-                      <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
-                        {presets.length === 0
-                          ? 'ยังไม่มีแม่แบบมอนสเตอร์หรือ NPC ในคลังของห้องนี้'
-                          : 'ไม่พบแม่แบบที่ตรงกับคำค้นหา'}
                       </div>
-                      <button
-                        type="button"
-                        className="btn-gold"
-                        onClick={handleStartNewInForge}
+                    )}
+
+                    {/* แผงแลกเปลี่ยนซื้อขาย โทนน้ำตาลทองอ่อน */}
+                    {!isEditingHero && form.role === 'npc' && (
+                      <div
                         style={{
-                          minHeight: 38,
-                          padding: '7px 13px',
-                          fontSize: '0.76rem',
-                          fontWeight: 700,
-                          display: 'inline-flex',
-                          alignItems: 'center',
-                          gap: 5,
+                          display: 'grid',
+                          gap: 9,
+                          padding: '10px 12px',
+                          borderRadius: 12,
+                          background: 'linear-gradient(155deg, rgba(52, 38, 22, 0.85), rgba(30, 21, 13, 0.92))',
+                          border: `1px solid ${form.isMerchant ? 'rgba(245, 208, 116, 0.56)' : 'rgba(245, 208, 116, 0.24)'}`,
                         }}
                       >
-                        <Plus size={14} /> สร้างแม่แบบแรกในโรงหลอม
-                      </button>
-                    </div>
-                  ) : (
-                    <div style={{ display: 'grid', gap: 7 }}>
-                      {filteredPresets.map((preset) => {
-                        const lineCount = parseDialogueScript(preset.dialogueScript).length;
-                        const lootCount = Array.isArray(preset.inventory) ? preset.inventory.length : 0;
-                        const presetGold = sanitizeGold(preset.gold);
-                        const confirming = confirmDeleteId === preset.presetId;
-
-                        return (
-                          <div
-                            key={preset.presetId}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            onClick={() => updateField('isMerchant', !form.isMerchant)}
                             style={{
-                              padding: '9px 11px',
-                              borderRadius: 11,
-                              background: 'rgba(12, 14, 24, 0.82)',
-                              border: `1px solid ${preset.color || '#F2C679'}44`,
-                              display: 'flex',
+                              display: 'inline-flex',
                               alignItems: 'center',
-                              justifyContent: 'space-between',
-                              gap: 10,
-                              flexWrap: 'wrap',
+                              gap: 7,
+                              minHeight: 32,
+                              background: 'transparent',
+                              border: 'none',
+                              padding: 0,
+                              cursor: 'pointer',
+                              color: form.isMerchant ? '#FEF08A' : '#D6BFA9',
+                              fontSize: '0.76rem',
+                              fontWeight: 700,
                             }}
                           >
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 200px' }}>
-                              <AvatarThumb
-                                src={preset.avatarUrl}
-                                alt={preset.name}
-                                icon={preset.icon}
-                                color={preset.color}
-                                size={44}
-                                fontSize={20}
+                            <span
+                              style={{
+                                width: 18,
+                                height: 18,
+                                borderRadius: 5,
+                                flexShrink: 0,
+                                display: 'grid',
+                                placeItems: 'center',
+                                background: form.isMerchant ? '#FACC15' : 'rgba(255,255,255,0.08)',
+                                border: `1.5px solid ${form.isMerchant ? '#FACC15' : 'rgba(255,255,255,0.22)'}`,
+                                color: '#191510',
+                              }}
+                            >
+                              {form.isMerchant && <Check size={12} strokeWidth={3} />}
+                            </span>
+                            <ArrowLeftRight size={14} />
+                            <span>เปิดแลกเปลี่ยนซื้อขาย</span>
+                          </button>
+                        </div>
+
+                        {form.isMerchant && (
+                          <div style={{ display: 'grid', gap: 8 }}>
+                            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                              <input
+                                className="input-cozy"
+                                value={form.merchantTitle}
+                                onChange={(e) => updateField('merchantTitle', e.target.value)}
+                                maxLength={48}
+                                placeholder="ชื่อร้านหรือหัวข้อแลกเปลี่ยน เช่น ร้านโอสถพฤกษา"
+                                style={{ flex: '1 1 200px', padding: '7px 10px', fontSize: '0.8rem' }}
                               />
-
-                              <div style={{ minWidth: 0 }}>
-                                <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                                  <strong style={{ fontSize: '0.84rem', color: preset.color || '#FFFBEB' }}>
-                                    {preset.name}
-                                  </strong>
-                                  {preset.size === 2 && (
-                                    <span
-                                      className="badge-pill font-display"
-                                      style={{
-                                        padding: '0px 6px',
-                                        fontSize: '0.62rem',
-                                        color: '#FDE68A',
-                                        borderColor: '#F59E0B',
-                                        background: 'rgba(245, 158, 11, 0.2)',
-                                      }}
-                                    >
-                                      2×2 BOSS
-                                    </span>
-                                  )}
-                                  {preset.isMerchant && (
-                                    <span
-                                      className="badge-pill"
-                                      style={{
-                                        padding: '0px 6px',
-                                        fontSize: '0.62rem',
-                                        color: '#A7F3D0',
-                                        borderColor: '#34D399',
-                                        background: 'rgba(16, 185, 129, 0.2)',
-                                      }}
-                                    >
-                                      🏪 พ่อค้า
-                                    </span>
-                                  )}
-                                  {preset.hideName && (
-                                    <span style={{ fontSize: '0.65rem', color: '#C084FC' }}>
-                                      🔒 {preset.hiddenName || '???'}
-                                    </span>
-                                  )}
-                                </div>
-
-                                <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginTop: 2 }}>
-                                  {preset.title && <span>{preset.title} · </span>}
-                                  HP {preset.hp} · AC {preset.ac} · {preset.speedFt}ft
-                                  {presetGold > 0 && (
-                                    <span style={{ color: '#FACC15' }}> · 🪙{formatCincoin(presetGold)}</span>
-                                  )}
-                                  {lootCount > 0 && (
-                                    <span style={{ color: '#FDE68A' }}> · 🎒{lootCount} ชิ้น</span>
-                                  )}
-                                  {lineCount > 0 && (
-                                    <span style={{ color: '#6EE7B7' }}> · 💬 {lineCount} ประโยค</span>
-                                  )}
-                                </div>
-                              </div>
-                            </div>
-
-                            <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                               <button
                                 type="button"
-                                className="btn-gold"
-                                disabled={!roomCode}
-                                onClick={() => {
-                                  if (!roomCode) return;
-                                  socketActions.spawnPreset({
-                                    roomCode,
-                                    presetId: preset.presetId,
-                                  });
-                                  onClose();
-                                }}
+                                className="btn-ghost"
+                                onClick={() =>
+                                  setItemComposer({ open: true, targetField: 'shopStock', editingItem: null })
+                                }
                                 style={{
-                                  minHeight: 36,
-                                  padding: '6px 11px',
-                                  fontSize: '0.73rem',
-                                  fontWeight: 800,
+                                  minHeight: 34,
+                                  padding: '5px 10px',
+                                  fontSize: '0.72rem',
+                                  fontWeight: 700,
+                                  color: '#FEF08A',
+                                  borderColor: 'rgba(245, 208, 116, 0.48)',
                                   display: 'inline-flex',
                                   alignItems: 'center',
                                   gap: 4,
                                 }}
                               >
-                                <Swords size={12} /> เสกลงฉาก
+                                <Plus size={12} /> สินค้าในร้าน {form.shopStock.length}
                               </button>
+                            </div>
 
-                              <button
-                                type="button"
-                                className="btn-ghost"
-                                onClick={() => handleEditPreset(preset)}
-                                title="แก้ไขแม่แบบ"
-                                style={{ minHeight: 36, minWidth: 36, padding: '5px 8px', color: '#7DD3FC' }}
-                              >
-                                <Edit3 size={14} />
-                              </button>
+                            {form.shopStock.length > 0 && (
+                              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(210px, 1fr))', gap: 7 }}>
+                                {form.shopStock.map((it) => (
+                                  <ItemCard
+                                    key={it.id}
+                                    item={it}
+                                    compact
+                                    actions={
+                                      <>
+                                        <button
+                                          type="button"
+                                          className="inv-btn inv-btn--sm"
+                                          onClick={() =>
+                                            setItemComposer({
+                                              open: true,
+                                              targetField: 'shopStock',
+                                              editingItem: it,
+                                            })
+                                          }
+                                          aria-label="แก้ไขสินค้า"
+                                        >
+                                          <Pencil size={12} />
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="inv-btn inv-btn--sm inv-btn--danger"
+                                          onClick={() => handleRemoveListItem('shopStock', it.id)}
+                                          aria-label="ลบสินค้า"
+                                        >
+                                          <Trash2 size={12} />
+                                        </button>
+                                      </>
+                                    }
+                                  />
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    )}
 
-                              {confirming ? (
+                    {/* บทสนทนา */}
+                    <div style={{ display: 'grid', gap: 5 }}>
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                        <label style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <MessageSquare size={13} /> บทสนทนา
+                        </label>
+                        <span
+                          className="badge-pill"
+                          style={{
+                            padding: '1px 8px',
+                            fontSize: '0.67rem',
+                            color: parsedLines.length > 0 ? '#6EE7B7' : 'var(--text-muted)',
+                            borderColor: parsedLines.length > 0 ? 'rgba(110, 231, 183, 0.45)' : 'var(--border-subtle)',
+                          }}
+                        >
+                          {parsedLines.length} ประโยค
+                        </span>
+                      </div>
+                      <textarea
+                        className="input-cozy"
+                        rows={3}
+                        maxLength={TOKEN_FORGE_LIMITS.MAX_DIALOGUE_SCRIPT_LENGTH}
+                        value={form.dialogueScript}
+                        onChange={(e) => updateField('dialogueScript', e.target.value)}
+                        placeholder="ใช้เครื่องหมาย / คั่นแต่ละประโยค เช่น ยินดีต้อนรับ / ช่วงนี้มีข่าวลือเรื่องเหมืองทางเหนือ"
+                        style={{ padding: '8px 10px', fontSize: '0.84rem', resize: 'vertical', lineHeight: 1.5 }}
+                      />
+                    </div>
+
+                    {localError && (
+                      <div
+                        style={{
+                          fontSize: '0.76rem',
+                          color: '#FDA4AF',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                        }}
+                      >
+                        <AlertTriangle size={14} /> {localError}
+                      </div>
+                    )}
+
+                    {/* ปุ่มบันทึก */}
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, paddingTop: 2 }}>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={onClose}
+                        style={{ minHeight: 40, padding: '9px 13px', fontSize: '0.78rem' }}
+                      >
+                        ยกเลิก
+                      </button>
+
+                      {isEditingBoardToken ? (
+                        <>
+                          {!isEditingHero && (
+                            <button
+                              type="button"
+                              disabled={compressing || presetSavedNotice}
+                              className="btn-ghost"
+                              onClick={handleSaveBoardAsPreset}
+                              style={{
+                                minHeight: 40,
+                                padding: '9px 12px',
+                                fontSize: '0.77rem',
+                                color: presetSavedNotice ? '#4ADE80' : '#7DD3FC',
+                                borderColor: presetSavedNotice
+                                  ? 'rgba(74, 222, 128, 0.55)'
+                                  : 'rgba(56, 189, 248, 0.45)',
+                                background: presetSavedNotice ? 'rgba(74, 222, 128, 0.14)' : undefined,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                              }}
+                            >
+                              {presetSavedNotice ? <Check size={14} /> : <Bookmark size={14} />}
+                              <span>{presetSavedNotice ? 'เก็บลงคลังแล้ว' : 'เก็บเป็นแม่แบบ'}</span>
+                            </button>
+                          )}
+                          <button
+                            type="submit"
+                            disabled={compressing}
+                            className="btn-gold"
+                            style={{
+                              flex: 1,
+                              minWidth: 160,
+                              minHeight: 40,
+                              padding: '9px 14px',
+                              fontSize: '0.82rem',
+                              fontWeight: 800,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 6,
+                            }}
+                          >
+                            <Check size={15} /> บันทึกการแก้ไข
+                          </button>
+                        </>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            disabled={compressing}
+                            className="btn-ghost"
+                            onClick={() => handleSavePreset(false)}
+                            style={{
+                              minHeight: 40,
+                              padding: '9px 12px',
+                              fontSize: '0.77rem',
+                              fontWeight: 700,
+                              color: '#7DD3FC',
+                              borderColor: 'rgba(56, 189, 248, 0.48)',
+                              background: 'rgba(56, 189, 248, 0.12)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                            }}
+                          >
+                            <Bookmark size={14} /> {editingPresetId ? 'อัปเดตแม่แบบ' : 'เก็บลงคลัง'}
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={compressing}
+                            className="btn-ghost"
+                            onClick={handleSpawnOnly}
+                            style={{
+                              minHeight: 40,
+                              padding: '9px 12px',
+                              fontSize: '0.77rem',
+                              fontWeight: 700,
+                              color: '#FDE68A',
+                              borderColor: 'rgba(242, 198, 121, 0.45)',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 5,
+                            }}
+                          >
+                            <Plus size={14} /> เสกลงฉาก
+                          </button>
+
+                          <button
+                            type="button"
+                            disabled={compressing}
+                            className="btn-gold"
+                            onClick={() => handleSavePreset(true)}
+                            style={{
+                              flex: 1,
+                              minWidth: 150,
+                              minHeight: 40,
+                              padding: '9px 14px',
+                              fontSize: '0.81rem',
+                              fontWeight: 800,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              justifyContent: 'center',
+                              gap: 5,
+                            }}
+                          >
+                            <Sparkles size={15} /> เก็บและเสกลงฉาก
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  </form>
+                )}
+
+                {tab === 'presets' && (
+                  <div style={{ display: 'grid', gap: 10 }}>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      <div style={{ position: 'relative', flex: '1 1 180px', display: 'flex', alignItems: 'center' }}>
+                        <Search size={14} color="var(--text-muted)" style={{ position: 'absolute', left: 10, pointerEvents: 'none' }} />
+                        <input
+                          className="input-cozy"
+                          value={searchText}
+                          onChange={(e) => setSearchText(e.target.value)}
+                          placeholder="ค้นหาชื่อหรือตำแหน่ง"
+                          style={{ padding: '7px 10px 7px 30px', fontSize: '0.82rem', width: '100%' }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'inline-flex', gap: 4 }}>
+                        {[
+                          { id: 'all', label: 'ทั้งหมด', Icon: null },
+                          { id: 'monster', label: 'มอนสเตอร์', Icon: Flame },
+                          { id: 'npc', label: 'NPC', Icon: User },
+                        ].map(({ id, label, Icon }) => (
+                          <button
+                            key={id}
+                            type="button"
+                            className="btn-ghost"
+                            onClick={() => setRoleFilter(id)}
+                            style={{
+                              minHeight: 34,
+                              padding: '5px 9px',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              color: roleFilter === id ? 'var(--gold)' : 'var(--text-muted)',
+                              borderColor: roleFilter === id ? 'var(--gold)' : 'var(--border-subtle)',
+                              background: roleFilter === id ? 'rgba(242, 198, 121, 0.14)' : 'transparent',
+                            }}
+                          >
+                            {Icon && <Icon size={12} />}
+                            <span>{label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+
+                    {filteredPresets.length === 0 ? (
+                      <div
+                        style={{
+                          padding: '28px 16px',
+                          borderRadius: 12,
+                          textAlign: 'center',
+                          background: 'rgba(10, 12, 22, 0.65)',
+                          border: '1px dashed rgba(255, 255, 255, 0.16)',
+                          display: 'grid',
+                          gap: 8,
+                          justifyItems: 'center',
+                        }}
+                      >
+                        <div style={{ fontSize: '0.84rem', color: 'var(--text-muted)' }}>
+                          {presets.length === 0
+                            ? 'ยังไม่มีแม่แบบในคลัง'
+                            : 'ไม่พบแม่แบบที่ค้นหา'}
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-gold"
+                          onClick={handleStartNewInForge}
+                          style={{
+                            minHeight: 38,
+                            padding: '7px 13px',
+                            fontSize: '0.76rem',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                          }}
+                        >
+                          <Plus size={14} /> สร้างแม่แบบใหม่
+                        </button>
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gap: 7 }}>
+                        {filteredPresets.map((preset) => {
+                          const lineCount = parseDialogueScript(preset.dialogueScript).length;
+                          const lootCount = Array.isArray(preset.inventory) ? preset.inventory.length : 0;
+                          const presetGold = sanitizeGold(preset.gold);
+                          const confirming = confirmDeleteId === preset.presetId;
+
+                          return (
+                            <div
+                              key={preset.presetId}
+                              style={{
+                                padding: '9px 11px',
+                                borderRadius: 11,
+                                background: 'rgba(12, 14, 24, 0.82)',
+                                border: `1px solid ${preset.color || '#F2C679'}44`,
+                                display: 'flex',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                gap: 10,
+                                flexWrap: 'wrap',
+                              }}
+                            >
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 200px' }}>
+                                <AvatarThumb
+                                  src={preset.avatarUrl}
+                                  alt={preset.name}
+                                  icon={preset.icon}
+                                  color={preset.color}
+                                  size={44}
+                                  fontSize={20}
+                                />
+
+                                <div style={{ minWidth: 0 }}>
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                    <strong style={{ fontSize: '0.84rem', color: preset.color || '#FFFBEB' }}>
+                                      {preset.name}
+                                    </strong>
+                                    {preset.size === 2 && (
+                                      <span
+                                        className="badge-pill font-display"
+                                        style={{
+                                          padding: '1px 6px',
+                                          fontSize: '0.62rem',
+                                          color: '#FDE68A',
+                                          borderColor: '#F59E0B',
+                                          background: 'rgba(245, 158, 11, 0.2)',
+                                        }}
+                                      >
+                                        2×2 บอส
+                                      </span>
+                                    )}
+                                    {preset.isMerchant && (
+                                      <span
+                                        className="badge-pill"
+                                        style={{
+                                          padding: '1px 7px',
+                                          fontSize: '0.62rem',
+                                          color: '#FEF08A',
+                                          borderColor: 'rgba(245, 208, 116, 0.55)',
+                                          background: 'rgba(161, 98, 7, 0.26)',
+                                        }}
+                                      >
+                                        <ArrowLeftRight size={10} /> แลกเปลี่ยนซื้อขาย
+                                      </span>
+                                    )}
+                                    {preset.hideName && (
+                                      <span
+                                        style={{
+                                          fontSize: '0.66rem',
+                                          color: '#C084FC',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 3,
+                                        }}
+                                      >
+                                        <Lock size={10} /> {preset.hiddenName || '???'}
+                                      </span>
+                                    )}
+                                  </div>
+
+                                  <div
+                                    style={{
+                                      fontSize: '0.7rem',
+                                      color: 'var(--text-muted)',
+                                      marginTop: 3,
+                                      display: 'flex',
+                                      alignItems: 'center',
+                                      flexWrap: 'wrap',
+                                      gap: 6,
+                                    }}
+                                  >
+                                    {preset.title && <span>{preset.title}</span>}
+                                    <span>HP {preset.hp} · AC {preset.ac} · {preset.speedFt}ft</span>
+                                    {presetGold > 0 && (
+                                      <span style={{ color: '#FACC15', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                        <Coins size={11} /> {formatCincoin(presetGold)}
+                                      </span>
+                                    )}
+                                    {lootCount > 0 && (
+                                      <span style={{ color: '#FDE68A', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                        <Backpack size={11} /> {lootCount}
+                                      </span>
+                                    )}
+                                    {lineCount > 0 && (
+                                      <span style={{ color: '#6EE7B7', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                        <MessageSquare size={11} /> {lineCount}
+                                      </span>
+                                    )}
+                                  </div>
+                                </div>
+                              </div>
+
+                              <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
                                 <button
                                   type="button"
-                                  className="btn-ghost"
+                                  className="btn-gold"
+                                  disabled={!roomCode}
                                   onClick={() => {
                                     if (!roomCode) return;
-                                    socketActions.deletePreset(roomCode, preset.presetId);
-                                    setConfirmDeleteId('');
+                                    socketActions.spawnPreset({
+                                      roomCode,
+                                      presetId: preset.presetId,
+                                    });
+                                    onClose();
                                   }}
                                   style={{
                                     minHeight: 36,
-                                    padding: '5px 9px',
-                                    fontSize: '0.7rem',
+                                    padding: '6px 11px',
+                                    fontSize: '0.73rem',
                                     fontWeight: 800,
-                                    color: '#FFF1F2',
-                                    background: 'rgba(225, 29, 72, 0.72)',
-                                    borderColor: '#FB7185',
+                                    display: 'inline-flex',
+                                    alignItems: 'center',
+                                    gap: 4,
                                   }}
                                 >
-                                  ลบแน่?
+                                  <Swords size={12} /> เสกลงฉาก
                                 </button>
-                              ) : (
+
                                 <button
                                   type="button"
                                   className="btn-ghost"
-                                  onClick={() => setConfirmDeleteId(preset.presetId)}
-                                  title="ลบแม่แบบ"
-                                  style={{ minHeight: 36, minWidth: 36, padding: '5px 8px', color: '#FDA4AF' }}
+                                  onClick={() => handleEditPreset(preset)}
+                                  aria-label="แก้ไขแม่แบบ"
+                                  style={{ minHeight: 36, minWidth: 36, padding: '5px 8px', color: '#7DD3FC' }}
                                 >
-                                  <Trash2 size={14} />
+                                  <Edit3 size={14} />
                                 </button>
-                              )}
+
+                                {confirming ? (
+                                  <button
+                                    type="button"
+                                    className="btn-ghost"
+                                    onClick={() => {
+                                      if (!roomCode) return;
+                                      socketActions.deletePreset(roomCode, preset.presetId);
+                                      setConfirmDeleteId('');
+                                    }}
+                                    style={{
+                                      minHeight: 36,
+                                      padding: '5px 9px',
+                                      fontSize: '0.7rem',
+                                      fontWeight: 800,
+                                      color: '#FFF1F2',
+                                      background: 'rgba(225, 29, 72, 0.72)',
+                                      borderColor: '#FB7185',
+                                    }}
+                                  >
+                                    ยืนยันลบ
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    className="btn-ghost"
+                                    onClick={() => setConfirmDeleteId(preset.presetId)}
+                                    aria-label="ลบแม่แบบ"
+                                    style={{ minHeight: 36, minWidth: 36, padding: '5px 8px', color: '#FDA4AF' }}
+                                  >
+                                    <Trash2 size={14} />
+                                  </button>
+                                )}
+                              </div>
                             </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              )}
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </motion.div>
           </div>
         )}
@@ -1822,15 +1923,16 @@ export default function TokenForgeModal({
         title={
           itemComposer.targetField === 'shopStock'
             ? itemComposer.editingItem
-              ? 'แก้ไขสินค้าในสต็อกร้าน'
-              : 'เพิ่มสินค้าในสต็อกร้านค้า'
+              ? 'แก้ไขสินค้า'
+              : 'เพิ่มสินค้าในร้าน'
             : itemComposer.editingItem
-              ? 'แก้ไขของดรอป / สิ่งของติดตัว'
-              : 'เพิ่มของดรอป / สิ่งของติดตัว'
+              ? 'แก้ไขสิ่งของติดตัว'
+              : 'เพิ่มสิ่งของติดตัว'
         }
+        subtitle=""
         initialItem={itemComposer.editingItem}
         templates={itemTemplates}
-        submitLabel={itemComposer.editingItem ? 'บันทึกการแก้ไข' : 'เพิ่มรายการ'}
+        submitLabel={itemComposer.editingItem ? 'บันทึก' : 'เพิ่มรายการ'}
         onSubmit={handleComposerSubmit}
         onClose={() =>
           setItemComposer({ open: false, targetField: 'inventory', editingItem: null })

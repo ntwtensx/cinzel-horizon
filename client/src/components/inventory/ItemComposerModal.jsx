@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  BookMarked,
+  Palette,
+  Search,
+  Sparkles,
+  X,
+} from 'lucide-react';
+import {
   ITEM_ICONS,
   ITEM_RARITIES,
   ITEM_RARITY_LIST,
@@ -21,11 +28,11 @@ const EMPTY_FORM = {
 
 export default function ItemComposerModal({
   open,
-  title = 'สร้าง / แก้ไขไอเทม',
-  subtitle = 'กำหนดชื่อ จำนวน สีความหายาก และคำอธิบาย (หากไม่กรอกคำอธิบายจะไม่แสดง)',
+  title = 'สร้างไอเทม',
+  subtitle = '',
   initialItem = null,
   templates = [],
-  submitLabel = 'บันทึกไอเทม',
+  submitLabel = 'บันทึก',
   showQty = true,
   onSubmit,
   onClose,
@@ -115,7 +122,7 @@ export default function ItemComposerModal({
 
   const previewItem = {
     ...form,
-    name: form.name.trim() || 'ชื่อไอเทมตัวอย่าง',
+    name: form.name.trim() || 'ชื่อสิ่งของ',
     qty: Math.max(1, Math.floor(Number(form.qty) || 1)),
   };
 
@@ -127,24 +134,37 @@ export default function ItemComposerModal({
         onSubmit={handleSubmit}
       >
         <div className="inv-header">
-          <div>
-            <h3 className="inv-title">✨ {title}</h3>
-            <p className="inv-subtitle">{subtitle}</p>
+          <div className="inv-header-main">
+            <div className="inv-header-icon">
+              <Sparkles size={17} />
+            </div>
+            <div style={{ minWidth: 0 }}>
+              <h3 className="inv-title">{title}</h3>
+              {subtitle ? <p className="inv-subtitle">{subtitle}</p> : null}
+            </div>
           </div>
-          <button type="button" className="inv-btn inv-btn--sm" onClick={onClose}>
-            ✕
+
+          <button
+            type="button"
+            className="inv-btn inv-btn--icon"
+            onClick={onClose}
+            aria-label="ปิดหน้าต่าง"
+          >
+            <X size={16} />
           </button>
         </div>
 
         <div className="inv-body" style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-          {/* ดึงจากคลังแม่แบบ (ถ้ามี) */}
           {templates.length > 0 && (
             <div
               style={{
                 padding: '10px 12px',
                 borderRadius: 12,
-                border: '1px solid rgba(244, 221, 167, 0.2)',
-                background: 'rgba(15, 23, 42, 0.55)',
+                border: '1px solid rgba(244, 221, 167, 0.22)',
+                background: 'rgba(15, 23, 42, 0.52)',
+                display: 'flex',
+                flexDirection: 'column',
+                gap: 8,
               }}
             >
               <div
@@ -153,22 +173,46 @@ export default function ItemComposerModal({
                   alignItems: 'center',
                   justifyContent: 'space-between',
                   gap: 8,
-                  marginBottom: 8,
+                  flexWrap: 'wrap',
                 }}
               >
-                <span className="inv-label" style={{ margin: 0, color: '#f4dda7' }}>
-                  📚 ดึงจากคลังแม่แบบ (1 คลิก)
+                <span
+                  className="inv-label"
+                  style={{
+                    margin: 0,
+                    color: '#fde68a',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <BookMarked size={14} /> แม่แบบไอเทม
                 </span>
                 {templates.length > 5 && (
-                  <input
-                    className="inv-input"
-                    style={{ width: 170, padding: '4px 8px', fontSize: 12 }}
-                    placeholder="ค้นหาแม่แบบ..."
-                    value={tplQuery}
-                    onChange={(e) => setTplQuery(e.target.value)}
-                  />
+                  <div
+                    style={{
+                      position: 'relative',
+                      flex: '0 1 170px',
+                      display: 'flex',
+                      alignItems: 'center',
+                    }}
+                  >
+                    <Search
+                      size={13}
+                      color="#94a3b8"
+                      style={{ position: 'absolute', left: 8, pointerEvents: 'none' }}
+                    />
+                    <input
+                      className="inv-input"
+                      style={{ padding: '4px 8px 4px 26px', fontSize: 12 }}
+                      placeholder="ค้นหาแม่แบบ"
+                      value={tplQuery}
+                      onChange={(e) => setTplQuery(e.target.value)}
+                    />
+                  </div>
                 )}
               </div>
+
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                 {filteredTemplates.map((tpl) => (
                   <button
@@ -189,13 +233,18 @@ export default function ItemComposerModal({
             </div>
           )}
 
-          {/* ชื่อ + จำนวน */}
-          <div style={{ display: 'grid', gridTemplateColumns: showQty ? '1fr 110px' : '1fr', gap: 10 }}>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: showQty ? 'minmax(0, 1fr) 96px' : '1fr',
+              gap: 10,
+            }}
+          >
             <div>
-              <label className="inv-label">ชื่อสิ่งของ *</label>
+              <label className="inv-label">ชื่อสิ่งของ</label>
               <input
                 className="inv-input"
-                placeholder="เช่น น้ำยาฟื้นพลัง, กุญแจหอคอย, มีดสั้น..."
+                placeholder="ระบุชื่อสิ่งของ"
                 maxLength={80}
                 value={form.name}
                 onChange={(e) => setForm((p) => ({ ...p, name: e.target.value }))}
@@ -205,7 +254,7 @@ export default function ItemComposerModal({
             </div>
             {showQty && (
               <div>
-                <label className="inv-label">จำนวน (ชิ้น)</label>
+                <label className="inv-label">จำนวน</label>
                 <input
                   className="inv-input"
                   type="number"
@@ -220,9 +269,8 @@ export default function ItemComposerModal({
             )}
           </div>
 
-          {/* ระดับความแรร์ + สี Custom */}
           <div>
-            <label className="inv-label">สีและระดับความหายาก</label>
+            <label className="inv-label">ระดับความหายาก</label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
               {ITEM_RARITY_LIST.map((r) => {
                 const active = form.rarity === r.id;
@@ -233,7 +281,7 @@ export default function ItemComposerModal({
                     className="inv-btn inv-btn--sm"
                     style={{
                       borderColor: active ? r.color : `${r.color}44`,
-                      background: active ? `${r.color}28` : 'rgba(15, 23, 42, 0.72)',
+                      background: active ? `${r.color}28` : 'rgba(15, 23, 42, 0.7)',
                       color: r.color,
                     }}
                     onClick={() => handleSelectRarity(r)}
@@ -247,31 +295,39 @@ export default function ItemComposerModal({
                         display: 'inline-block',
                       }}
                     />
-                    {r.label}
+                    <span>{r.label}</span>
                   </button>
                 );
               })}
+
               <label
                 className="inv-btn inv-btn--sm"
                 style={{
-                  borderColor: form.rarity === 'custom' ? form.color : 'rgba(148,163,184,0.3)',
+                  borderColor: form.rarity === 'custom' ? form.color : 'rgba(255, 255, 255, 0.18)',
                   color: form.color,
                 }}
               >
+                <Palette size={13} />
                 <input
                   type="color"
                   value={form.color}
                   onChange={(e) => handleCustomColor(e.target.value)}
-                  style={{ width: 16, height: 16, border: 0, padding: 0, background: 'none', cursor: 'pointer' }}
+                  style={{
+                    width: 14,
+                    height: 14,
+                    border: 0,
+                    padding: 0,
+                    background: 'none',
+                    cursor: 'pointer',
+                  }}
                 />
-                สีเอง
+                <span>สีเอง</span>
               </label>
             </div>
           </div>
 
-          {/* ไอคอนหมวดหมู่ */}
           <div>
-            <label className="inv-label">สัญลักษณ์หมวดหมู่</label>
+            <label className="inv-label">ไอคอน</label>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
               {ITEM_ICONS.map((ic) => {
                 const active = form.icon === ic.id;
@@ -281,8 +337,8 @@ export default function ItemComposerModal({
                     type="button"
                     className="inv-btn inv-btn--sm"
                     style={{
-                      borderColor: active ? form.color : 'rgba(148,163,184,0.25)',
-                      background: active ? `${form.color}24` : 'rgba(15, 23, 42, 0.65)',
+                      borderColor: active ? form.color : 'rgba(255, 255, 255, 0.14)',
+                      background: active ? `${form.color}24` : 'rgba(15, 23, 42, 0.62)',
                       color: active ? form.color : '#cbd5e1',
                     }}
                     onClick={() => setForm((p) => ({ ...p, icon: ic.id }))}
@@ -295,23 +351,21 @@ export default function ItemComposerModal({
             </div>
           </div>
 
-          {/* คำอธิบาย (ไม่บังคับ) */}
           <div>
-            <label className="inv-label">คำอธิบายเพิ่มเติม (ไม่บังคับ — ปล่อยว่างจะไม่แสดง)</label>
+            <label className="inv-label">คำอธิบาย</label>
             <textarea
               className="inv-textarea"
               rows={2}
               maxLength={420}
-              placeholder="สรรพคุณ ตำนาน หรือข้อความลับ..."
+              placeholder="รายละเอียดเพิ่มเติมของสิ่งของ"
               value={form.description}
               onChange={(e) => setForm((p) => ({ ...p, description: e.target.value }))}
             />
           </div>
 
-          {/* Live Preview */}
           <div>
             <label className="inv-label" style={{ color: '#94a3b8' }}>
-              ตัวอย่างการ์ดไอเทม
+              ตัวอย่าง
             </label>
             <ItemCard item={previewItem} showQty={showQty} />
           </div>

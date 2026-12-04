@@ -1,4 +1,13 @@
 import { useMemo, useState } from 'react';
+import {
+  Gift,
+  Hammer,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  X,
+} from 'lucide-react';
 import { useInventoryStore } from '../../store/useInventoryStore.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
 import { useMapStore } from '../../store/useMapStore.js';
@@ -51,6 +60,9 @@ export default function ItemForgeModal() {
   const handleDeleteTemplate = (tpl) => {
     if (!roomCode || !tpl?.templateId) return;
     socketActions.deleteItemTemplate?.(roomCode, tpl.templateId);
+    if (grantingTpl?.templateId === tpl.templateId) {
+      setGrantingTpl(null);
+    }
   };
 
   const handleGrantToHero = (heroTokenId) => {
@@ -76,13 +88,17 @@ export default function ItemForgeModal() {
           onClick={(e) => e.stopPropagation()}
         >
           <div className="inv-header">
-            <div>
-              <h3 className="inv-title">⚒️ คลังแม่แบบไอเทม (Item Forge)</h3>
-              <p className="inv-subtitle">
-                เตรียมไอเทมล่วงหน้าไว้ดึงใช้ในศพมอนสเตอร์ ร้านค้า NPC หรือแจกเข้ากระเป๋าผู้เล่นได้ทันที
-              </p>
+            <div className="inv-header-main">
+              <div className="inv-header-icon">
+                <Hammer size={18} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <h3 className="inv-title">คลังแม่แบบไอเทม</h3>
+                <p className="inv-subtitle">ทั้งหมด {templates.length} รายการ</p>
+              </div>
             </div>
-            <div style={{ display: 'flex', gap: 8 }}>
+
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexShrink: 0 }}>
               <button
                 type="button"
                 className="inv-btn inv-btn--gold"
@@ -91,28 +107,44 @@ export default function ItemForgeModal() {
                   setComposerOpen(true);
                 }}
               >
-                + สร้างแม่แบบใหม่
+                <Plus size={14} /> สร้างแม่แบบ
               </button>
-              <button type="button" className="inv-btn inv-btn--sm" onClick={() => setOpen(false)}>
-                ✕
+              <button
+                type="button"
+                className="inv-btn inv-btn--icon"
+                onClick={() => setOpen(false)}
+                aria-label="ปิดหน้าต่าง"
+              >
+                <X size={16} />
               </button>
             </div>
           </div>
 
           <div className="inv-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ display: 'flex', gap: 10, alignItems: 'center' }}>
-              <input
-                className="inv-input"
-                placeholder="ค้นหาชื่อไอเทม หรือคำอธิบาย..."
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-              />
-              <span style={{ fontSize: 12, color: '#94a3b8', whiteSpace: 'nowrap' }}>
-                ทั้งหมด {templates.length} แบบ
-              </span>
+            <div className="inv-toolbar">
+              <div
+                style={{
+                  position: 'relative',
+                  flex: '1 1 200px',
+                  display: 'flex',
+                  alignItems: 'center',
+                }}
+              >
+                <Search
+                  size={14}
+                  color="#94a3b8"
+                  style={{ position: 'absolute', left: 10, pointerEvents: 'none' }}
+                />
+                <input
+                  className="inv-input"
+                  style={{ paddingLeft: 32 }}
+                  placeholder="ค้นหาชื่อไอเทม"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                />
+              </div>
             </div>
 
-            {/* แถบเลือกผู้เล่นรับของด่วน */}
             {grantingTpl && (
               <div
                 style={{
@@ -126,8 +158,17 @@ export default function ItemForgeModal() {
                   gap: 8,
                 }}
               >
-                <span style={{ fontSize: 12.5, fontWeight: 700, color: '#a7f3d0' }}>
-                  🎁 แจก "{grantingTpl.name}" จำนวน
+                <span
+                  style={{
+                    fontSize: 12.5,
+                    fontWeight: 700,
+                    color: '#a7f3d0',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 5,
+                  }}
+                >
+                  <Gift size={14} /> แจก {grantingTpl.name} จำนวน
                 </span>
                 <input
                   className="inv-input"
@@ -138,9 +179,9 @@ export default function ItemForgeModal() {
                   onChange={(e) => setGrantQty(Math.max(1, Number(e.target.value) || 1))}
                   style={{ width: 68, padding: '4px 8px' }}
                 />
-                <span style={{ fontSize: 12.5, color: '#cbd5e1' }}>ชิ้น ให้:</span>
+                <span style={{ fontSize: 12.5, color: '#e2e8f0' }}>ชิ้น ให้</span>
                 {heroTokens.length === 0 ? (
-                  <span style={{ fontSize: 12, color: '#fca5a5' }}>ยังไม่มีฮีโร่บนกระดาน</span>
+                  <span style={{ fontSize: 12, color: '#fda4af' }}>ยังไม่มีตัวละครในฉาก</span>
                 ) : (
                   heroTokens.map((h) => (
                     <button
@@ -149,7 +190,7 @@ export default function ItemForgeModal() {
                       className="inv-btn inv-btn--sm inv-btn--emerald"
                       onClick={() => handleGrantToHero(h.id)}
                     >
-                      {h.icon || '🛡️'} {h.name}
+                      {h.name}
                     </button>
                   ))
                 )}
@@ -159,7 +200,7 @@ export default function ItemForgeModal() {
                   style={{ marginLeft: 'auto' }}
                   onClick={() => setGrantingTpl(null)}
                 >
-                  ปิด
+                  ยกเลิก
                 </button>
               </div>
             )}
@@ -167,8 +208,8 @@ export default function ItemForgeModal() {
             {filtered.length === 0 ? (
               <div className="inv-empty">
                 {templates.length === 0
-                  ? 'ยังไม่มีแม่แบบไอเทม กด "+ สร้างแม่แบบใหม่" เพื่อเริ่มสร้างคลังของวิเศษ'
-                  : 'ไม่พบแม่แบบที่ตรงกับคำค้นหา'}
+                  ? 'ยังไม่มีแม่แบบไอเทม'
+                  : 'ไม่พบแม่แบบที่ค้นหา'}
               </div>
             ) : (
               <div className="inv-card-grid">
@@ -186,7 +227,7 @@ export default function ItemForgeModal() {
                             setGrantQty(tpl.qty || 1);
                           }}
                         >
-                          🎁 แจกเข้ากระเป๋า
+                          <Gift size={13} /> แจกเข้ากระเป๋า
                         </button>
                         <button
                           type="button"
@@ -195,15 +236,17 @@ export default function ItemForgeModal() {
                             setEditingTpl(tpl);
                             setComposerOpen(true);
                           }}
+                          aria-label="แก้ไขแม่แบบ"
                         >
-                          ✏️ แก้ไข
+                          <Pencil size={13} />
                         </button>
                         <button
                           type="button"
                           className="inv-btn inv-btn--sm inv-btn--danger"
                           onClick={() => handleDeleteTemplate(tpl)}
+                          aria-label="ลบแม่แบบ"
                         >
-                          ลบ
+                          <Trash2 size={13} />
                         </button>
                       </>
                     }
@@ -217,9 +260,10 @@ export default function ItemForgeModal() {
 
       <ItemComposerModal
         open={composerOpen}
-        title={editingTpl ? `แก้ไขแม่แบบ: ${editingTpl.name}` : 'สร้างแม่แบบไอเทมใหม่'}
+        title={editingTpl ? `แก้ไข ${editingTpl.name}` : 'สร้างแม่แบบไอเทม'}
+        subtitle=""
         initialItem={editingTpl}
-        submitLabel={editingTpl ? 'บันทึกการแก้ไข' : 'บันทึกเข้าคลังแม่แบบ'}
+        submitLabel={editingTpl ? 'บันทึก' : 'สร้างแม่แบบ'}
         onSubmit={handleSaveTemplate}
         onClose={() => {
           setComposerOpen(false);

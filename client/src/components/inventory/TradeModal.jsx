@@ -1,5 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  ArrowLeftRight,
+  Backpack,
+  Bell,
+  Check,
+  Clock,
+  Lock,
+  Pencil,
+  Plus,
+  Store,
+  Trash2,
+  Unlock,
+  X,
+} from 'lucide-react';
+import {
   CURRENCY,
   createItemId,
   formatCincoin,
@@ -54,12 +68,10 @@ export default function TradeModal() {
   const canEditPlayerSide = isPlayerParticipant;
   const canEditNpcSide = isGM;
 
-  // สถานะฝั่งผู้เล่น (ช่องซ้าย)
   const [bagPickerOpen, setBagPickerOpen] = useState(false);
   const [bagQuery, setBagQuery] = useState('');
   const [playerGoldDraft, setPlayerGoldDraft] = useState('0');
 
-  // สถานะฝั่ง NPC / GM (ช่องขวา)
   const [npcGoldDraft, setNpcGoldDraft] = useState('0');
   const [composerOpen, setComposerOpen] = useState(false);
   const [editingNpcItem, setEditingNpcItem] = useState(null);
@@ -108,17 +120,16 @@ export default function TradeModal() {
     [npcToken?.shopStock]
   );
 
-  // ==================== แบนเนอร์แจ้งเตือนฝั่ง GM ====================
   const gmAlertsBanner =
     isGM && incomingTradeAlerts.length > 0 ? (
       <div
         style={{
           position: 'fixed',
-          top: 'calc(96px + var(--safe-top))',
+          top: 'calc(92px + var(--safe-top))',
           left: '50%',
           transform: 'translateX(-50%)',
           zIndex: 86,
-          width: 'min(480px, calc(100vw - 24px))',
+          width: 'min(460px, calc(100vw - 24px))',
           display: 'flex',
           flexDirection: 'column',
           gap: 8,
@@ -128,50 +139,47 @@ export default function TradeModal() {
         {incomingTradeAlerts.map((alert) => (
           <div
             key={alert.tradeId}
+            className="inv-modal inv-modal--trade"
             style={{
+              width: '100%',
               padding: '11px 14px',
               borderRadius: 14,
-              border: '1px solid rgba(250, 204, 21, 0.65)',
-              background:
-                'linear-gradient(135deg, rgba(24, 28, 48, 0.96), rgba(14, 24, 34, 0.98))',
-              boxShadow:
-                '0 14px 40px rgba(0, 0, 0, 0.7), 0 0 24px rgba(250, 204, 21, 0.22)',
-              display: 'flex',
+              flexDirection: 'row',
               alignItems: 'center',
               justifyContent: 'space-between',
               gap: 10,
               flexWrap: 'wrap',
-              animation: 'invFadeIn 180ms ease-out',
             }}
           >
-            <div style={{ minWidth: 0, flex: '1 1 200px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: '1 1 190px' }}>
               <div
+                className="inv-header-icon"
                 style={{
-                  fontSize: 13.5,
-                  fontWeight: 700,
-                  color: '#FEF08A',
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
+                  background: 'rgba(245, 208, 116, 0.2)',
+                  borderColor: 'rgba(245, 208, 116, 0.45)',
+                  color: '#fef08a',
                 }}
               >
-                <span>🔔 คำขอแลกเปลี่ยนสินค้า!</span>
+                <Bell size={16} />
               </div>
-              <div style={{ fontSize: 12.5, color: '#E2E8F0', marginTop: 2 }}>
-                <strong style={{ color: '#7DD3FC' }}>{alert.playerName}</strong>{' '}
-                ต้องการซื้อขายกับ{' '}
-                <strong style={{ color: '#6EE7B7' }}>{alert.npcName}</strong>
-                {alert.merchantTitle ? ` (${alert.merchantTitle})` : ''}
+              <div style={{ minWidth: 0 }}>
+                <div style={{ fontSize: 13.5, fontWeight: 700, color: '#fef08a' }}>
+                  คำขอแลกเปลี่ยนซื้อขาย
+                </div>
+                <div style={{ fontSize: 12, color: '#f1f5f9', marginTop: 2 }}>
+                  <strong style={{ color: '#bae6fd' }}>{alert.playerName}</strong> กับ{' '}
+                  <strong style={{ color: '#fde68a' }}>{alert.npcName}</strong>
+                </div>
               </div>
             </div>
 
             <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
               <button
                 type="button"
-                className="inv-btn inv-btn--gold"
+                className="inv-btn inv-btn--sm inv-btn--gold"
                 onClick={() => socketActions.gmOpenTrade?.(roomCode, alert.tradeId)}
               >
-                ⚖️ เปิดโต๊ะแลกเปลี่ยน
+                <ArrowLeftRight size={13} /> เปิดหน้าต่าง
               </button>
               <button
                 type="button"
@@ -204,7 +212,6 @@ export default function TradeModal() {
   const bothLocked = playerLocked && npcLocked;
   const maxPlayerGold = sanitizeGold(playerToken?.gold);
 
-  // ==================== ฟังก์ชันอัปเดตช่องซ้าย (ฝั่งผู้เล่น) ====================
   const emitPlayerOffer = (nextGold, nextItems) => {
     if (!roomCode || !canEditPlayerSide) return;
     socketActions.updateTradeOffer?.({
@@ -258,7 +265,6 @@ export default function TradeModal() {
     emitPlayerOffer(serverPlayerGold, next);
   };
 
-  // ==================== ฟังก์ชันอัปเดตช่องขวา (ฝั่ง NPC / GM) ====================
   const emitNpcOffer = (nextGold, nextItems) => {
     if (!roomCode || !canEditNpcSide) return;
     socketActions.updateTradeOffer?.({
@@ -331,60 +337,46 @@ export default function TradeModal() {
 
       <div className="inv-overlay" style={{ zIndex: 96 }}>
         <div
-          className="inv-modal inv-modal--wide"
-          style={{ width: 'min(960px, 100%)' }}
+          className="inv-modal inv-modal--trade inv-modal--wide"
+          style={{ width: 'min(940px, 100%)' }}
           onClick={(e) => e.stopPropagation()}
         >
-          {/* หัวหน้าต่างแลกเปลี่ยน */}
           <div className="inv-header">
-            <div>
-              <h3 className="inv-title">
-                ⚖️ โต๊ะแลกเปลี่ยนสินค้า: {activeTrade.playerIcon || '🛡️'} {activeTrade.playerName} ⇄{' '}
-                {activeTrade.npcIcon || '🏪'} {activeTrade.npcName}
-              </h3>
-              <p className="inv-subtitle">
-                {activeTrade.merchantTitle || 'พ่อค้าแลกเปลี่ยน'} ·{' '}
-                {isWaitingGm
-                  ? '⏳ กำลังรอ GM เข้าร่วมโต๊ะเจรจา (คุณสามารถเลือกของหรือซินคอยน์รอไว้ในช่องซ้ายได้เลย)'
-                  : 'เมื่อแก้ไขรายการหรือเงิน ระบบจะปลดล็อกยืนยันอัตโนมัติ — ล็อกครบทั้งสองฝั่งเพื่อปิดดีล'}
-              </p>
+            <div className="inv-header-main">
+              <div
+                className="inv-header-icon"
+                style={{
+                  background: 'rgba(245, 208, 116, 0.2)',
+                  borderColor: 'rgba(245, 208, 116, 0.45)',
+                  color: '#fef08a',
+                }}
+              >
+                <ArrowLeftRight size={18} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <h3 className="inv-title">แลกเปลี่ยนซื้อขาย</h3>
+                <p className="inv-subtitle">
+                  {isWaitingGm
+                    ? `รอตอบรับจาก ${activeTrade.npcName}`
+                    : `${activeTrade.playerName} กับ ${activeTrade.npcName}`}
+                </p>
+              </div>
             </div>
+
             <button
               type="button"
-              className="inv-btn inv-btn--sm inv-btn--danger"
+              className="inv-btn inv-btn--icon inv-btn--danger"
               onClick={handleCancel}
-              title="ยกเลิกการแลกเปลี่ยน"
+              aria-label="ยกเลิกการแลกเปลี่ยน"
             >
-              ✕ ยกเลิก
+              <X size={16} />
             </button>
           </div>
 
-          {/* พื้นที่ 2 ช่องซ้าย-ขวา */}
           <div className="inv-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div
-              style={{
-                display: 'grid',
-                gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-                gap: 14,
-                alignItems: 'start',
-              }}
-            >
-              {/* ==================== ช่องที่ 1 (ซ้าย): ฝั่งผู้เล่น ==================== */}
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
-                  padding: 13,
-                  borderRadius: 14,
-                  border: playerLocked
-                    ? '1.5px solid rgba(52, 211, 153, 0.7)'
-                    : '1px solid rgba(125, 211, 252, 0.32)',
-                  background: playerLocked
-                    ? 'linear-gradient(160deg, rgba(6, 78, 59, 0.24), rgba(10, 15, 28, 0.92))'
-                    : 'rgba(11, 16, 30, 0.85)',
-                }}
-              >
+            <div className="inv-trade-grid">
+              {/* ช่องซ้าย ฝั่งผู้เล่น */}
+              <div className={`inv-trade-pane ${playerLocked ? 'inv-trade-pane--locked' : ''}`}>
                 <div
                   style={{
                     display: 'flex',
@@ -399,43 +391,29 @@ export default function TradeModal() {
                       style={{
                         fontSize: 14,
                         fontWeight: 700,
-                        color: activeTrade.playerColor || '#7DD3FC',
+                        color: activeTrade.playerColor || '#fde68a',
                       }}
                     >
-                      1. ฝั่งผู้เล่น: {activeTrade.playerIcon || '🛡️'} {activeTrade.playerName}
+                      {activeTrade.playerName}
                     </div>
-                    <div style={{ fontSize: 11.5, color: '#94a3b8' }}>
-                      ในกระเป๋ามี {formatCincoin(maxPlayerGold)} {CURRENCY.name} ·{' '}
-                      {playerBagItems.length} รายการ
+                    <div style={{ fontSize: 11.5, color: '#d6bfa9' }}>
+                      คงเหลือ {formatCincoin(maxPlayerGold)} {CURRENCY.name}
                     </div>
                   </div>
 
-                  <span
-                    style={{
-                      padding: '3px 9px',
-                      borderRadius: 999,
-                      fontSize: 11,
-                      fontWeight: 700,
-                      border: playerLocked
-                        ? '1px solid rgba(52, 211, 153, 0.6)'
-                        : '1px solid rgba(148, 163, 184, 0.3)',
-                      background: playerLocked
-                        ? 'rgba(16, 185, 129, 0.2)'
-                        : 'rgba(30, 41, 59, 0.65)',
-                      color: playerLocked ? '#A7F3D0' : '#94a3b8',
-                    }}
-                  >
-                    {playerLocked ? '🔒 ยืนยันแล้ว' : '🔓 กำลังจัดข้อเสนอ'}
+                  <span className={`inv-status-pill ${playerLocked ? 'inv-status-pill--locked' : ''}`}>
+                    {playerLocked ? <Lock size={11} /> : <Unlock size={11} />}
+                    <span>{playerLocked ? 'ยืนยันแล้ว' : 'รอยืนยัน'}</span>
                   </span>
                 </div>
 
-                {/* ช่องใส่เงิน Cincoin ของผู้เล่น */}
+                {/* ช่องใส่เงินฝั่งผู้เล่น */}
                 <div
                   style={{
                     padding: '9px 11px',
                     borderRadius: 11,
-                    border: '1px solid rgba(250, 204, 21, 0.32)',
-                    background: 'rgba(113, 63, 18, 0.16)',
+                    border: '1px solid rgba(245, 208, 116, 0.3)',
+                    background: 'rgba(92, 63, 28, 0.24)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 7,
@@ -454,13 +432,13 @@ export default function TradeModal() {
                       style={{
                         fontSize: 12,
                         fontWeight: 700,
-                        color: '#FEF08A',
+                        color: '#fef08a',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 5,
                       }}
                     >
-                      <CincoinIcon size={15} /> เสนอ{CURRENCY.nameTh}
+                      <CincoinIcon size={15} /> {CURRENCY.nameTh}
                     </span>
 
                     {canEditPlayerSide ? (
@@ -478,10 +456,10 @@ export default function TradeModal() {
                             fontSize: 13,
                             textAlign: 'right',
                             fontWeight: 700,
-                            color: '#FEF08A',
+                            color: '#fef08a',
                           }}
                         />
-                        <span style={{ fontSize: 11.5, color: '#FDE68A' }}>{CURRENCY.short}</span>
+                        <span style={{ fontSize: 11.5, color: '#fde68a' }}>{CURRENCY.short}</span>
                       </div>
                     ) : (
                       <CincoinBadge amount={serverPlayerGold} />
@@ -506,7 +484,7 @@ export default function TradeModal() {
                         className="inv-btn inv-btn--sm inv-btn--gold"
                         onClick={() => handlePlayerGoldQuick(maxPlayerGold)}
                       >
-                        ทั้งหมด ({formatCincoin(maxPlayerGold)})
+                        ทั้งหมด
                       </button>
                       {serverPlayerGold > 0 && (
                         <button
@@ -514,51 +492,50 @@ export default function TradeModal() {
                           className="inv-btn inv-btn--sm"
                           onClick={() => handlePlayerGoldQuick(0)}
                         >
-                          ล้างเงิน
+                          ล้าง
                         </button>
                       )}
                     </div>
                   )}
                 </div>
 
-                {/* ปุ่มเปิดกระเป๋าเพื่อเลือกของลงช่องซ้าย */}
                 {canEditPlayerSide && (
                   <button
                     type="button"
                     className={`inv-btn ${bagPickerOpen ? 'inv-btn--gold' : ''}`}
                     onClick={() => setBagPickerOpen((v) => !v)}
                   >
-                    🎒 {bagPickerOpen ? 'ซ่อนรายการในกระเป๋า' : `เลือกสิ่งของจากกระเป๋า (${playerBagItems.length} รายการ)`}
+                    <Backpack size={15} />
+                    <span>{bagPickerOpen ? 'ซ่อนกระเป๋า' : 'เลือกจากกระเป๋า'}</span>
                   </button>
                 )}
 
-                {/* กล่องเลือกของจากกระเป๋าผู้เล่น */}
                 {canEditPlayerSide && bagPickerOpen && (
                   <div
                     style={{
                       padding: 10,
                       borderRadius: 11,
-                      border: '1px solid rgba(56, 189, 248, 0.38)',
-                      background: 'rgba(8, 13, 26, 0.92)',
+                      border: '1px solid rgba(245, 208, 116, 0.34)',
+                      background: 'rgba(24, 16, 11, 0.9)',
                       display: 'flex',
                       flexDirection: 'column',
                       gap: 8,
-                      maxHeight: 240,
+                      maxHeight: 230,
                       overflowY: 'auto',
                     }}
                   >
                     {playerBagItems.length > 4 && (
                       <input
                         className="inv-input"
-                        placeholder="ค้นหาไอเทมในกระเป๋า..."
+                        placeholder="ค้นหาในกระเป๋า"
                         value={bagQuery}
                         onChange={(e) => setBagQuery(e.target.value)}
                         style={{ padding: '6px 9px', fontSize: 12 }}
                       />
                     )}
                     {filteredBagItems.length === 0 ? (
-                      <div style={{ fontSize: 12, color: '#94a3b8', textAlign: 'center', padding: 10 }}>
-                        ไม่มีไอเทมในกระเป๋าให้เลือก
+                      <div style={{ fontSize: 12, color: '#d6bfa9', textAlign: 'center', padding: 10 }}>
+                        ไม่มีสิ่งของในกระเป๋า
                       </div>
                     ) : (
                       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
@@ -577,7 +554,7 @@ export default function TradeModal() {
                                   className={`inv-btn inv-btn--sm ${picked ? 'inv-btn--danger' : 'inv-btn--emerald'}`}
                                   onClick={() => handleToggleBagItem(it)}
                                 >
-                                  {picked ? 'นำออก' : '+ วางลงโต๊ะ'}
+                                  {picked ? 'นำออก' : 'วาง'}
                                 </button>
                               }
                             />
@@ -588,13 +565,12 @@ export default function TradeModal() {
                   </div>
                 )}
 
-                {/* รายการของที่ผู้เล่นวางลงโต๊ะแล้ว */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 7, minHeight: 110 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7, minHeight: 116 }}>
                   {playerOfferItems.length === 0 ? (
                     <div
                       className="inv-empty"
                       style={{
-                        padding: '22px 12px',
+                        padding: '24px 12px',
                         cursor: canEditPlayerSide ? 'pointer' : 'default',
                       }}
                       onClick={() => {
@@ -602,10 +578,10 @@ export default function TradeModal() {
                       }}
                     >
                       {canEditPlayerSide
-                        ? 'คลิกที่นี่เพื่อเลือกสิ่งของจากกระเป๋ามาวางแลกเปลี่ยน (หรือจ่ายเฉพาะซินคอยน์ด้านบน)'
+                        ? 'คลิกเพื่อเลือกสิ่งของจากกระเป๋า'
                         : serverPlayerGold > 0
-                          ? `ผู้เล่นเสนอเฉพาะเงิน ${formatCincoin(serverPlayerGold)} ${CURRENCY.name}`
-                          : 'ผู้เล่นยังไม่ได้วางสิ่งของลงในช่องนี้'}
+                          ? `เสนอ ${formatCincoin(serverPlayerGold)} ${CURRENCY.name}`
+                          : 'ยังไม่มีสิ่งของที่เสนอ'}
                     </div>
                   ) : (
                     playerOfferItems.map((it) => {
@@ -619,7 +595,7 @@ export default function TradeModal() {
                             canEditPlayerSide ? (
                               <>
                                 {maxQ > 1 && (
-                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                                  <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                                     <button
                                       type="button"
                                       className="inv-btn inv-btn--sm"
@@ -628,8 +604,8 @@ export default function TradeModal() {
                                     >
                                       -
                                     </button>
-                                    <span style={{ fontSize: 11.5, fontWeight: 700, color: '#F8FAFC' }}>
-                                      {it.qty}/{maxQ}
+                                    <span style={{ fontSize: 12, fontWeight: 700, color: '#fef3c7' }}>
+                                      {it.qty}
                                     </span>
                                     <button
                                       type="button"
@@ -645,8 +621,9 @@ export default function TradeModal() {
                                   type="button"
                                   className="inv-btn inv-btn--sm inv-btn--danger"
                                   onClick={() => handleRemovePlayerItem(it.id)}
+                                  aria-label="นำออก"
                                 >
-                                  นำออก
+                                  <Trash2 size={13} />
                                 </button>
                               </>
                             ) : null
@@ -657,7 +634,6 @@ export default function TradeModal() {
                   )}
                 </div>
 
-                {/* ปุ่มยืนยันข้อเสนอฝั่งผู้เล่น */}
                 {canEditPlayerSide && (
                   <button
                     type="button"
@@ -666,27 +642,14 @@ export default function TradeModal() {
                       socketActions.toggleTradeLock?.(roomCode, activeTrade.id, 'player')
                     }
                   >
-                    {playerLocked ? '🔓 ยกเลิกการยืนยัน (แก้ไขข้อเสนอ)' : '🔒 ยืนยันข้อเสนอฝั่งฉัน'}
+                    {playerLocked ? <Unlock size={14} /> : <Lock size={14} />}
+                    <span>{playerLocked ? 'แก้ไขข้อเสนอ' : 'ยืนยันข้อเสนอ'}</span>
                   </button>
                 )}
               </div>
 
-              {/* ==================== ช่องที่ 2 (ขวา): ฝั่ง NPC (ควบคุมโดย GM) ==================== */}
-              <div
-                style={{
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: 10,
-                  padding: 13,
-                  borderRadius: 14,
-                  border: npcLocked
-                    ? '1.5px solid rgba(52, 211, 153, 0.7)'
-                    : '1px solid rgba(110, 231, 183, 0.34)',
-                  background: npcLocked
-                    ? 'linear-gradient(160deg, rgba(6, 78, 59, 0.24), rgba(10, 15, 28, 0.92))'
-                    : 'rgba(10, 20, 24, 0.85)',
-                }}
-              >
+              {/* ช่องขวา ฝั่งแลกเปลี่ยน */}
+              <div className={`inv-trade-pane ${npcLocked ? 'inv-trade-pane--locked' : ''}`}>
                 <div
                   style={{
                     display: 'flex',
@@ -701,46 +664,37 @@ export default function TradeModal() {
                       style={{
                         fontSize: 14,
                         fontWeight: 700,
-                        color: activeTrade.npcColor || '#6EE7B7',
+                        color: activeTrade.npcColor || '#fde68a',
                       }}
                     >
-                      2. ฝั่งพ่อค้า NPC: {activeTrade.npcIcon || '🏪'} {activeTrade.npcName}
+                      {activeTrade.npcName}
                     </div>
-                    <div style={{ fontSize: 11.5, color: '#94a3b8' }}>
-                      ควบคุมโดย Game Master · วางสินค้าหรือเสนอซินคอยน์รับซื้อได้อิสระ
+                    <div style={{ fontSize: 11.5, color: '#d6bfa9' }}>
+                      {activeTrade.merchantTitle || 'แลกเปลี่ยนซื้อขาย'}
                     </div>
                   </div>
 
-                  <span
-                    style={{
-                      padding: '3px 9px',
-                      borderRadius: 999,
-                      fontSize: 11,
-                      fontWeight: 700,
-                      border: npcLocked
-                        ? '1px solid rgba(52, 211, 153, 0.6)'
-                        : '1px solid rgba(148, 163, 184, 0.3)',
-                      background: npcLocked
-                        ? 'rgba(16, 185, 129, 0.2)'
-                        : 'rgba(30, 41, 59, 0.65)',
-                      color: npcLocked ? '#A7F3D0' : '#94a3b8',
-                    }}
-                  >
-                    {isWaitingGm
-                      ? '⏳ รอ GM เปิดโต๊ะ'
-                      : npcLocked
-                        ? '🔒 พ่อค้ายืนยันแล้ว'
-                        : '🔓 พ่อค้ากำลังจัดข้อเสนอ'}
+                  <span className={`inv-status-pill ${npcLocked ? 'inv-status-pill--locked' : ''}`}>
+                    {isWaitingGm ? (
+                      <Clock size={11} />
+                    ) : npcLocked ? (
+                      <Lock size={11} />
+                    ) : (
+                      <Unlock size={11} />
+                    )}
+                    <span>
+                      {isWaitingGm ? 'รอตอบรับ' : npcLocked ? 'ยืนยันแล้ว' : 'รอยืนยัน'}
+                    </span>
                   </span>
                 </div>
 
-                {/* ช่องใส่เงิน Cincoin ของ NPC (กรณี NPC รับซื้อของจากผู้เล่น) */}
+                {/* ช่องใส่เงินฝั่งร้านค้า */}
                 <div
                   style={{
                     padding: '9px 11px',
                     borderRadius: 11,
-                    border: '1px solid rgba(250, 204, 21, 0.32)',
-                    background: 'rgba(113, 63, 18, 0.16)',
+                    border: '1px solid rgba(245, 208, 116, 0.3)',
+                    background: 'rgba(92, 63, 28, 0.24)',
                     display: 'flex',
                     flexDirection: 'column',
                     gap: 7,
@@ -759,13 +713,13 @@ export default function TradeModal() {
                       style={{
                         fontSize: 12,
                         fontWeight: 700,
-                        color: '#FEF08A',
+                        color: '#fef08a',
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 5,
                       }}
                     >
-                      <CincoinIcon size={15} /> พ่อค้าเสนอ{CURRENCY.nameTh} (รับซื้อ)
+                      <CincoinIcon size={15} /> {CURRENCY.nameTh}
                     </span>
 
                     {canEditNpcSide ? (
@@ -783,10 +737,10 @@ export default function TradeModal() {
                             fontSize: 13,
                             textAlign: 'right',
                             fontWeight: 700,
-                            color: '#FEF08A',
+                            color: '#fef08a',
                           }}
                         />
-                        <span style={{ fontSize: 11.5, color: '#FDE68A' }}>{CURRENCY.short}</span>
+                        <span style={{ fontSize: 11.5, color: '#fde68a' }}>{CURRENCY.short}</span>
                       </div>
                     ) : (
                       <CincoinBadge amount={serverNpcGold} />
@@ -811,14 +765,13 @@ export default function TradeModal() {
                           className="inv-btn inv-btn--sm"
                           onClick={() => handleNpcGoldQuick(0)}
                         >
-                          ล้างเงิน
+                          ล้าง
                         </button>
                       )}
                     </div>
                   )}
                 </div>
 
-                {/* ปุ่มเพิ่มของฝั่ง NPC (สร้างสดหรือดึงจากคลังแม่แบบ) + สต็อกร้านที่เตรียมไว้ */}
                 {canEditNpcSide && (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
                     <button
@@ -829,7 +782,7 @@ export default function TradeModal() {
                         setComposerOpen(true);
                       }}
                     >
-                      ✨ + ระบุสินค้าที่จะแลก (สร้างสด / ดึงจากคลังแม่แบบ)
+                      <Plus size={15} /> เพิ่มสินค้าแลกเปลี่ยน
                     </button>
 
                     {npcShopStock.length > 0 && (
@@ -837,12 +790,22 @@ export default function TradeModal() {
                         style={{
                           padding: '8px 10px',
                           borderRadius: 10,
-                          border: '1px solid rgba(52, 211, 153, 0.3)',
-                          background: 'rgba(6, 78, 59, 0.18)',
+                          border: '1px solid rgba(245, 208, 116, 0.28)',
+                          background: 'rgba(62, 44, 22, 0.36)',
                         }}
                       >
-                        <div style={{ fontSize: 11, fontWeight: 700, color: '#A7F3D0', marginBottom: 6 }}>
-                          🏪 สต็อกร้านค้าที่เตรียมไว้ (คลิกวางลงโต๊ะทันที)
+                        <div
+                          style={{
+                            fontSize: 11.5,
+                            fontWeight: 700,
+                            color: '#fde68a',
+                            marginBottom: 6,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                          }}
+                        >
+                          <Store size={13} /> สินค้าในร้าน
                         </div>
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                           {npcShopStock.map((st) => (
@@ -851,15 +814,13 @@ export default function TradeModal() {
                               type="button"
                               className="inv-btn inv-btn--sm"
                               style={{
-                                borderColor: `${st.color || '#cbd5e1'}66`,
-                                color: st.color || '#f8fafc',
+                                borderColor: `${st.color || '#fde68a'}66`,
+                                color: st.color || '#fef3c7',
                               }}
                               onClick={() => handleNpcQuickAddStock(st)}
                             >
                               <ItemIcon icon={st.icon} size={13} />
-                              <span>
-                                {st.name} ×{st.qty || 1}
-                              </span>
+                              <span>{st.name}</span>
                             </button>
                           ))}
                         </div>
@@ -868,13 +829,12 @@ export default function TradeModal() {
                   </div>
                 )}
 
-                {/* รายการของที่ NPC วางลงโต๊ะแล้ว */}
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 7, minHeight: 110 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7, minHeight: 116 }}>
                   {npcOfferItems.length === 0 ? (
                     <div
                       className="inv-empty"
                       style={{
-                        padding: '22px 12px',
+                        padding: '24px 12px',
                         cursor: canEditNpcSide ? 'pointer' : 'default',
                       }}
                       onClick={() => {
@@ -885,10 +845,10 @@ export default function TradeModal() {
                       }}
                     >
                       {canEditNpcSide
-                        ? 'คลิกที่นี่เพื่อระบุสินค้าที่พ่อค้าจะมอบให้ (หรือใส่จำนวนซินคอยน์ด้านบนกรณีรับซื้อของ)'
+                        ? 'คลิกเพื่อเพิ่มสินค้าแลกเปลี่ยน'
                         : serverNpcGold > 0
-                          ? `พ่อค้าเสนอเงินรับซื้อ ${formatCincoin(serverNpcGold)} ${CURRENCY.name}`
-                          : 'กำลังรอพ่อค้าวางสินค้าหรือข้อเสนอ...'}
+                          ? `เสนอ ${formatCincoin(serverNpcGold)} ${CURRENCY.name}`
+                          : 'รอข้อเสนอแลกเปลี่ยน'}
                     </div>
                   ) : (
                     npcOfferItems.map((it) => (
@@ -905,15 +865,17 @@ export default function TradeModal() {
                                   setEditingNpcItem(it);
                                   setComposerOpen(true);
                                 }}
+                                aria-label="แก้ไขสินค้า"
                               >
-                                ✏️ แก้ไข
+                                <Pencil size={13} />
                               </button>
                               <button
                                 type="button"
                                 className="inv-btn inv-btn--sm inv-btn--danger"
                                 onClick={() => handleRemoveNpcItem(it.id)}
+                                aria-label="นำออก"
                               >
-                                นำออก
+                                <Trash2 size={13} />
                               </button>
                             </>
                           ) : null
@@ -923,7 +885,6 @@ export default function TradeModal() {
                   )}
                 </div>
 
-                {/* ปุ่มยืนยันข้อเสนอฝั่ง NPC (GM) */}
                 {canEditNpcSide && (
                   <button
                     type="button"
@@ -932,22 +893,22 @@ export default function TradeModal() {
                       socketActions.toggleTradeLock?.(roomCode, activeTrade.id, 'npc')
                     }
                   >
-                    {npcLocked ? '🔓 ยกเลิกการยืนยัน (แก้ไขข้อเสนอ)' : '🔒 ยืนยันข้อเสนอฝั่งพ่อค้า NPC'}
+                    {npcLocked ? <Unlock size={14} /> : <Lock size={14} />}
+                    <span>{npcLocked ? 'แก้ไขข้อเสนอ' : 'ยืนยันข้อเสนอ'}</span>
                   </button>
                 )}
               </div>
             </div>
           </div>
 
-          {/* แถบสรุปและปุ่มประทับตราปิดดีล */}
-          <div className="inv-footer" style={{ flexWrap: 'wrap' }}>
-            <div style={{ fontSize: 12.5, color: bothLocked ? '#A7F3D0' : '#94a3b8' }}>
+          <div className="inv-footer">
+            <div style={{ fontSize: 12.5, color: bothLocked ? '#a7f3d0' : '#d6bfa9' }}>
               {bothLocked
-                ? '✅ ทั้งสองฝ่ายยืนยันข้อเสนอเรียบร้อยแล้ว — กดประทับตราเพื่อแลกเปลี่ยนทันที!'
-                : 'สถานะ: รอให้ทั้งผู้เล่นและพ่อค้า (GM) กดยืนยันข้อเสนอทั้งสองช่องก่อนปิดดีล'}
+                ? 'ทั้งสองฝ่ายยืนยันข้อเสนอแล้ว'
+                : 'รอยืนยันข้อเสนอทั้งสองฝ่าย'}
             </div>
 
-            <div style={{ display: 'flex', gap: 8 }}>
+            <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
               <button type="button" className="inv-btn" onClick={handleCancel}>
                 ยกเลิก
               </button>
@@ -957,28 +918,23 @@ export default function TradeModal() {
                 disabled={!bothLocked}
                 onClick={handleExecute}
                 style={{
-                  boxShadow: bothLocked ? '0 0 20px rgba(250, 204, 21, 0.38)' : 'none',
+                  boxShadow: bothLocked ? '0 0 18px rgba(250, 204, 21, 0.36)' : 'none',
                 }}
               >
-                ⚖️ ประทับตราปิดดีลแลกเปลี่ยน!
+                <Check size={15} /> ตกลงแลกเปลี่ยน
               </button>
             </div>
           </div>
         </div>
       </div>
 
-      {/* ฟอร์มสร้าง/เลือกสินค้าสำหรับช่องขวาของ GM */}
       <ItemComposerModal
         open={composerOpen}
-        title={
-          editingNpcItem
-            ? `แก้ไขสินค้าฝั่งพ่อค้า: ${editingNpcItem.name}`
-            : `ระบุสินค้าที่จะแลก (${activeTrade.npcName})`
-        }
-        subtitle="สร้างสดหรือดึงจากคลังแม่แบบ — สินค้านี้จะถูกโอนเข้ากระเป๋าผู้เล่นทันทีเมื่อปิดดีล"
+        title={editingNpcItem ? `แก้ไข ${editingNpcItem.name}` : 'เพิ่มสินค้าแลกเปลี่ยน'}
+        subtitle=""
         initialItem={editingNpcItem}
         templates={templates}
-        submitLabel={editingNpcItem ? 'บันทึกการแก้ไข' : 'วางลงโต๊ะแลกเปลี่ยน'}
+        submitLabel={editingNpcItem ? 'บันทึก' : 'วางบนโต๊ะ'}
         onSubmit={handleNpcComposerSubmit}
         onClose={() => {
           setComposerOpen(false);

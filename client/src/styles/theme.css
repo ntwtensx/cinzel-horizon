@@ -2,11 +2,22 @@
   /* โทนสีหลัก Modern Dark Fantasy Cozy */
   --bg-deep: #12141e;
   --bg-surface: #1b1e2c;
-  --bg-glass: rgba(24, 27, 40, 0.86);
-  --border-warm: rgba(242, 198, 121, 0.24);
-  --border-subtle: rgba(255, 255, 255, 0.08);
+  --bg-glass: rgba(22, 26, 40, 0.86);
+  --border-warm: rgba(242, 198, 121, 0.28);
+  --border-subtle: rgba(255, 255, 255, 0.1);
 
-  /* แสงอุ่นแสงเทียน & สีสถานะเวทมนตร์ */
+  /* เส้นขอบสีรุ้งโทนสว่างสำหรับหน้าต่าง UI */
+  --rainbow-border-bright: linear-gradient(
+    125deg,
+    #fda4af 0%,
+    #fde047 22%,
+    #86efac 44%,
+    #7dd3fc 66%,
+    #c4b5fd 84%,
+    #f9a8d4 100%
+  );
+
+  /* แสงอุ่นและสีสถานะ */
   --gold: #f2c679;
   --gold-deep: #e09652;
   --arcane: #a78bfa;
@@ -15,14 +26,14 @@
 
   /* ข้อความ */
   --text-main: #f5efe6;
-  --text-muted: #a5a8bc;
+  --text-muted: #a8adc2;
 
-  /* ฟอนต์ มิติ และระยะขอบปลอดภัยของมือถือ */
+  /* ฟอนต์ มิติ และระยะขอบปลอดภัย */
   --font-display: 'Cinzel', serif;
   --font-body: 'Noto Sans Thai', sans-serif;
   --radius-lg: 18px;
   --radius-md: 12px;
-  --shadow-cozy: 0 18px 45px rgba(0, 0, 0, 0.45);
+  --shadow-cozy: 0 18px 46px rgba(0, 0, 0, 0.48);
   --safe-top: env(safe-area-inset-top, 0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
   --safe-left: env(safe-area-inset-left, 0px);
@@ -34,6 +45,25 @@
   margin: 0;
   padding: 0;
   -webkit-tap-highlight-color: transparent;
+}
+
+/* Scrollbar บางสะอาดตา */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.28);
 }
 
 html,
@@ -55,14 +85,34 @@ body,
   letter-spacing: 0.04em;
 }
 
-/* แผงกระจกฝ้าขอบแสงเทียน */
+/* แผงหน้าต่างกระจกฝ้าพร้อมเส้นขอบสีรุ้งโทนสว่าง */
 .glass-panel {
+  position: relative;
   background: var(--bg-glass);
   backdrop-filter: blur(14px);
   -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--border-warm);
+  border: 1px solid rgba(255, 255, 255, 0.08);
   border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-cozy);
+  box-shadow:
+    var(--shadow-cozy),
+    0 0 22px rgba(196, 181, 253, 0.08);
+}
+
+.glass-panel::before {
+  content: '';
+  position: absolute;
+  inset: -1px;
+  border-radius: inherit;
+  padding: 1.25px;
+  background: var(--rainbow-border-bright);
+  -webkit-mask:
+    linear-gradient(#fff 0 0) content-box,
+    linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+  mask-composite: exclude;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0.85;
 }
 
 .btn-gold {
@@ -76,65 +126,70 @@ body,
   transition: transform 0.15s ease, box-shadow 0.2s ease, filter 0.15s ease;
 }
 
-.btn-gold:hover {
+.btn-gold:hover:not(:disabled) {
   filter: brightness(1.06);
   box-shadow: 0 0 20px rgba(242, 198, 121, 0.35);
 }
 
-.btn-gold:active {
+.btn-gold:active:not(:disabled) {
   transform: scale(0.97);
 }
 
 .btn-gold:disabled {
-  opacity: 0.55;
+  opacity: 0.5;
   cursor: not-allowed;
 }
 
 .btn-ghost {
-  background: rgba(255, 255, 255, 0.05);
+  background: rgba(255, 255, 255, 0.055);
   color: var(--text-main);
   border: 1px solid var(--border-subtle);
   border-radius: var(--radius-md);
   font-family: var(--font-body);
   cursor: pointer;
-  transition: background 0.15s ease, border-color 0.15s ease;
+  transition: background 0.15s ease, border-color 0.15s ease, transform 0.12s ease;
 }
 
-.btn-ghost:hover {
-  background: rgba(242, 198, 121, 0.12);
-  border-color: var(--border-warm);
+.btn-ghost:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.11);
+  border-color: rgba(242, 198, 121, 0.45);
 }
 
-.btn-ghost:active {
+.btn-ghost:active:not(:disabled) {
   transform: scale(0.97);
+}
+
+.btn-ghost:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .input-cozy {
   width: 100%;
   max-width: 100%;
-  padding: 11px 14px;
+  padding: 10px 13px;
   border-radius: var(--radius-md);
   border: 1px solid var(--border-subtle);
   background: rgba(12, 14, 22, 0.78);
   color: var(--text-main);
   font-family: var(--font-body);
-  font-size: 16px;
+  font-size: 15px;
   outline: none;
   transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
 
 .input-cozy:focus {
   border-color: var(--gold);
-  box-shadow: 0 0 0 3px rgba(242, 198, 121, 0.15);
+  box-shadow: 0 0 0 3px rgba(242, 198, 121, 0.16);
 }
 
 .badge-pill {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  padding: 5px 10px;
+  gap: 5px;
+  padding: 4px 10px;
   border-radius: 999px;
-  font-size: 0.8rem;
+  font-size: 0.78rem;
   background: rgba(255, 255, 255, 0.06);
   border: 1px solid var(--border-subtle);
   white-space: nowrap;
@@ -247,7 +302,7 @@ body,
   pointer-events: none;
 }
 
-/* ===== เอฟเฟกต์ลูกเต๋าหมุน & ระเบิดแสงใน Popup Initiative ===== */
+/* ===== เอฟเฟกต์ลูกเต๋าหมุนและระเบิดแสงใน Popup Initiative ===== */
 @keyframes diceSpinFast {
   0% {
     transform: rotate(0deg) scale(1);
@@ -285,7 +340,7 @@ body,
   pointer-events: none;
 }
 
-/* ===== หน้าล็อกอิน =====4 */
+/* ===== หน้าล็อกอิน ===== */
 .auth-page {
   width: 100%;
   height: 100dvh;
@@ -330,7 +385,7 @@ body,
 .hud-row {
   display: flex;
   justify-content: space-between;
-  align-items: flex-start;
+  align-items: center;
   gap: 10px;
 }
 
@@ -362,7 +417,7 @@ body,
 }
 
 .hud-icon-btn {
-  padding: 8px 10px;
+  padding: 7px 10px;
   min-width: 36px;
   min-height: 36px;
   display: inline-flex;
@@ -370,6 +425,7 @@ body,
   justify-content: center;
   gap: 5px;
   font-size: 0.8rem;
+  line-height: 1;
 }
 
 /* ===== หน้าต่างสร้างตัวละคร ===== */
@@ -385,6 +441,7 @@ body,
   padding: 16px;
 }
 
+/* หน้าต่างที่สกรอลล์ได้ยาว ใช้ขอบ border-box แทน ::before เพื่อไม่ให้ขอบเลื่อนหลุด */
 .creation-modal {
   width: 100%;
   max-width: 960px;
@@ -392,6 +449,14 @@ body,
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   padding: 22px;
+  border: 1.5px solid transparent !important;
+  background:
+    linear-gradient(160deg, #191d2e, #111421) padding-box,
+    var(--rainbow-border-bright) border-box;
+}
+
+.creation-modal::before {
+  display: none;
 }
 
 .creation-sticky-bar {
@@ -400,9 +465,9 @@ body,
   z-index: 15;
   margin: 0 -22px 18px;
   padding: 10px 22px;
-  background: rgba(18, 20, 30, 0.94);
+  background: rgba(18, 20, 30, 0.96);
   backdrop-filter: blur(12px);
-  border-bottom: 1px solid var(--border-warm);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -428,7 +493,7 @@ body,
   gap: 12px;
 }
 
-/* ===== การ์ดตัวละคร & ลิ้นชักชีต ===== */
+/* ===== การ์ดตัวละครและลิ้นชักชีต ===== */
 .dock-card {
   padding: 10px 14px;
   display: flex;
@@ -456,6 +521,14 @@ body,
   padding: 18px;
   z-index: 48;
   touch-action: pan-y;
+  border: 1.5px solid transparent !important;
+  background:
+    linear-gradient(160deg, #191d2e, #111421) padding-box,
+    var(--rainbow-border-bright) border-box;
+}
+
+.sheet-drawer::before {
+  display: none;
 }
 
 .sheet-stats-mini {
@@ -483,7 +556,7 @@ body,
   gap: 5px;
 }
 
-/* ===== แท็บเล็ต (ไม่เกิน 900px) ===== */
+/* ===== แท็บเล็ต ===== */
 @media (max-width: 900px) {
   .stat-grid-6 {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -493,7 +566,7 @@ body,
   }
 }
 
-/* ===== มือถือ (ไม่เกิน 640px) ===== */
+/* ===== มือถือ ===== */
 @media (max-width: 640px) {
   .hide-mobile {
     display: none !important;
@@ -510,7 +583,6 @@ body,
     gap: 6px;
   }
 
-  /* คงแถบเมนูด้านบนเป็นแถวเดียวเพื่อประหยัดความสูงหน้าจอบนมือถือ (MOB#15) */
   .hud-row {
     flex-direction: row;
     flex-wrap: nowrap;
@@ -535,9 +607,17 @@ body,
   }
 
   .selected-token-card {
-    max-height: 34dvh;
+    max-height: 36dvh;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
+    border: 1.25px solid transparent !important;
+    background:
+      linear-gradient(160deg, #191d2e, #121524) padding-box,
+      var(--rainbow-border-bright) border-box;
+  }
+
+  .selected-token-card::before {
+    display: none;
   }
 
   .dock-card {
@@ -548,9 +628,9 @@ body,
   }
 
   .hud-icon-btn {
-    min-width: 38px;
-    min-height: 38px;
-    padding: 7px 9px;
+    min-width: 36px;
+    min-height: 36px;
+    padding: 6px 8px;
   }
 
   .creation-overlay {
@@ -562,7 +642,8 @@ body,
     max-height: 100dvh;
     height: 100dvh;
     border-radius: 0;
-    border: none;
+    border: none !important;
+    background: var(--bg-deep);
     padding: calc(14px + var(--safe-top)) 14px calc(24px + var(--safe-bottom));
   }
 
@@ -590,9 +671,9 @@ body,
     width: 100%;
     max-height: 82dvh;
     border-radius: 20px 20px 0 0;
-    border-left: none;
-    border-right: none;
-    border-bottom: none;
+    border-left: 0 !important;
+    border-right: 0 !important;
+    border-bottom: 0 !important;
     padding: 16px 14px calc(20px + var(--safe-bottom));
   }
 
@@ -605,7 +686,8 @@ body,
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
-/* ===== กล่องบทสนทนา Visual Novel (เต็มจอไม่ล้นขอบทั้งมือถือแนวตั้งและแนวนอน) ===== */
+
+/* ===== กล่องบทสนทนา Visual Novel ===== */
 .dialogue-portal-anchor {
   position: fixed;
   left: 0;
@@ -620,17 +702,25 @@ body,
 }
 
 .dialogue-card {
+  position: relative;
   width: 100%;
   max-width: 760px;
   max-height: min(48dvh, calc(100dvh - 100px));
   padding: 12px 14px;
   border-radius: 16px;
-  background: linear-gradient(155deg, rgba(14, 17, 30, 0.96) 0%, rgba(9, 11, 20, 0.98) 100%);
+  border: 1.25px solid transparent !important;
+  background:
+    linear-gradient(155deg, rgba(16, 20, 34, 0.97) 0%, rgba(10, 12, 22, 0.99) 100%) padding-box,
+    var(--rainbow-border-bright) border-box;
   display: flex;
   flex-direction: column;
   gap: 9px;
   overflow: hidden;
   pointer-events: auto;
+}
+
+.dialogue-card::before {
+  display: none;
 }
 
 .dialogue-body-row {
@@ -720,7 +810,7 @@ body,
   font-size: 0.73rem;
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 4px;
 }
 
 .dialogue-advance-btn {

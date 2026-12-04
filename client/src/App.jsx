@@ -1,24 +1,30 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
-  Trash2,
-  Flame,
-  X,
-  Swords,
-  Unlock,
-  Footprints,
-  Zap,
+  ArrowLeftRight,
+  Backpack,
   Ban,
-  Sparkles,
+  Clock,
+  Cloud,
+  Crown,
   DoorOpen,
-  Play,
+  Edit3,
   Eye,
   EyeOff,
-  Edit3,
+  Flame,
+  Footprints,
   MessageSquare,
-  Cloud,
-  Package,
+  Moon,
+  Play,
   Search,
-  Store,
+  Shield,
+  Skull,
+  Sparkles,
+  Star,
+  Swords,
+  Trash2,
+  Unlock,
+  X,
+  Zap,
 } from 'lucide-react';
 import {
   BOARD_CONFIG,
@@ -82,6 +88,7 @@ import ItemForgeModal from './components/inventory/ItemForgeModal.jsx';
 import LootModal from './components/inventory/LootModal.jsx';
 import TradeModal from './components/inventory/TradeModal.jsx';
 import EconomyOverlays from './components/inventory/EconomyOverlays.jsx';
+import { CincoinIcon } from './components/inventory/ItemCard.jsx';
 
 const GM_QUICK_SPAWNS = [
   { label: 'มอนสเตอร์', role: 'monster', icon: '🐉', color: '#FB7185', hp: 24, ac: 13, speedFt: 6, dexMod: 2 },
@@ -102,7 +109,7 @@ const MONSTER_STRIKE = {
   vfxColor: '#FB7185',
   vfxStyle: 'monster_strike',
   sfx: 'monster_strike',
-  desc: 'มอนสเตอร์กระโจนตีประชิดระยะ 2 ft (ไร้กงล้อ) ทอย 1D20+STR ดาเมจ 1D8+2',
+  desc: 'กระโจนโจมตีระยะประชิด 2 ft ทอย 1D20+STR ดาเมจ 1D8+2',
 };
 
 const MONSTER_BLAST = {
@@ -117,7 +124,7 @@ const MONSTER_BLAST = {
   vfxColor: '#A855F7',
   vfxStyle: 'monster_blast',
   sfx: 'monster_blast',
-  desc: 'มอนสเตอร์กางตราผนึกอสูรยิงพลังทมิฬระยะ 5 ft ทอย 1D20+INT ดาเมจ 1D8+2',
+  desc: 'ยิงพลังทมิฬระยะ 5 ft ทอย 1D20+INT ดาเมจ 1D8+2',
 };
 
 function resolveTokenVisual(token) {
@@ -310,9 +317,18 @@ export default function App() {
   if (!room) {
     return (
       <div className="auth-page" style={{ color: 'var(--gold)' }}>
-        <div className="glass-panel" style={{ padding: '20px 28px', textAlign: 'center' }}>
-          <Flame size={26} style={{ marginBottom: 8 }} />
-          <div>กำลังเปิดโต๊ะผจญภัย {session.roomCode}...</div>
+        <div
+          className="glass-panel"
+          style={{
+            padding: '20px 28px',
+            display: 'grid',
+            justifyItems: 'center',
+            gap: 8,
+            textAlign: 'center',
+          }}
+        >
+          <Flame size={26} />
+          <div>กำลังเปิดโต๊ะผจญภัย {session.roomCode}</div>
         </div>
       </div>
     );
@@ -382,7 +398,6 @@ export default function App() {
     selectedToken?.shieldBreakOnHit || selectedToken?.shieldCharges === 1
   );
 
-  // ข้อมูล Loot, พ่อค้า NPC และระยะเข้าใกล้ (ไม่เกิน 2 ช่อง)
   const selectedLootSummary = getTokenLootSummary(selectedToken);
   const selectedDistTiles =
     myToken && selectedToken ? getTokenTileDistance(myToken, selectedToken) : Infinity;
@@ -663,7 +678,7 @@ export default function App() {
           />
         )}
 
-        {/* ส่วนบนแบบ Smart Clean */}
+        {/* แถบด้านบน */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
           <div
             className="hud-row"
@@ -789,7 +804,6 @@ export default function App() {
                 padding: '7px 14px',
                 fontSize: '0.8rem',
                 color: '#FDA4AF',
-                borderColor: 'rgba(251, 113, 133, 0.5)',
                 background: 'rgba(30, 14, 22, 0.92)',
                 maxWidth: '94vw',
                 textAlign: 'center',
@@ -800,14 +814,14 @@ export default function App() {
           )}
         </div>
 
-        {/* ส่วนล่าง */}
+        {/* แถบด้านล่าง */}
         <div className="hud-bottom-stack">
           {!isGM && isPlayerInDarkness && myToken && !isPlayerReactionOpen && (
             <div
               className="glass-panel hud-interactive"
               style={{
                 alignSelf: 'center',
-                padding: '6px 11px',
+                padding: '7px 12px',
                 display: 'flex',
                 alignItems: 'center',
                 flexWrap: 'wrap',
@@ -815,12 +829,12 @@ export default function App() {
                 gap: 8,
                 fontSize: '0.74rem',
                 color: '#E9D5FF',
-                borderColor: 'rgba(167, 139, 250, 0.55)',
                 background: 'rgba(18, 13, 34, 0.92)',
                 pointerEvents: 'auto',
               }}
             >
-              <span>🌑 อยู่ในความมืดสนิท (มองไม่เห็นพื้นที่รอบนอก · จุดคบเพลิงหรือเข้าใกล้แสงไฟ)</span>
+              <Moon size={14} color="#C4B5FD" />
+              <span>อยู่ในความมืดสนิท จุดคบเพลิงหรือเข้าใกล้แหล่งแสง</span>
               <button
                 type="button"
                 className="btn-gold"
@@ -842,7 +856,7 @@ export default function App() {
                   gap: 4,
                 }}
               >
-                <Flame size={13} /> จุดคบเพลิง (3ft)
+                <Flame size={13} /> จุดคบเพลิง 3ft
               </button>
             </div>
           )}
@@ -878,19 +892,21 @@ export default function App() {
                   gap: 8,
                   fontSize: '0.74rem',
                   color: isPrepMode ? '#E9D5FF' : gmBypass ? '#FDBA74' : 'var(--gold)',
-                  borderColor: isPrepMode
-                    ? 'rgba(192, 132, 252, 0.55)'
-                    : gmBypass
-                      ? 'rgba(251, 146, 60, 0.55)'
-                      : undefined,
                 }}
               >
+                {isPrepMode ? (
+                  <Eye size={14} color="#C4B5FD" />
+                ) : gmBypass ? (
+                  <Unlock size={14} color="#FB923C" />
+                ) : (
+                  <Crown size={14} color="var(--gold)" />
+                )}
                 <span>
                   {isPrepMode
-                    ? `👁️ แอบจัดฉาก: ${map?.name} (ไม่กระทบจอผู้เล่น)`
+                    ? `แอบจัดฉาก ${map?.name}`
                     : gmBypass
-                      ? '🔓 โหมดจัดฉาก Bypass: ข้ามล็อกเทิร์น/ล็อกขา/กำแพง/ระยะโจมตีชั่วคราว'
-                      : `👑 โหมด GM · ฉาก: ${map?.name || 'ลานคบเพลิงแห่งฮอไรซอน'}${combatPhase === 'idle' ? ' · วางโทเคนอิสระ' : ''}`}
+                      ? 'โหมดจัดฉาก ข้ามเงื่อนไขชั่วคราว'
+                      : `ฉาก ${map?.name || 'ลานคบเพลิงแห่งฮอไรซอน'}`}
                 </span>
                 {!isPrepMode && (
                   <button
@@ -906,7 +922,7 @@ export default function App() {
                       alignItems: 'center',
                       gap: 4,
                     }}
-                    title="พักผ่อนระยะสั้น (ฟื้นพลังงานเต็ม + รีเซ็ตสกิลพักสั้น เช่น Blink Step)"
+                    title="พักผ่อนระยะสั้น ฟื้นพลังงานเต็มและรีเซ็ตสกิลพักสั้น"
                   >
                     <Flame size={12} /> พักสั้น
                   </button>
@@ -914,7 +930,7 @@ export default function App() {
               </div>
             )}
 
-            {/* การ์ดควบคุมหมุดประตูวาร์ปเมื่อ GM แตะหมุดประตูบนกระดาน */}
+            {/* การ์ดควบคุมหมุดประตูวาร์ป */}
             {isGM && selectedPortal && !selectedToken && (
               <div
                 className="glass-panel hud-interactive"
@@ -924,19 +940,26 @@ export default function App() {
                   flexDirection: 'column',
                   gap: 8,
                   maxWidth: 'min(440px, 100%)',
-                  borderColor: 'rgba(56, 189, 248, 0.6)',
-                  boxShadow: '0 8px 28px rgba(0, 0, 0, 0.55), 0 0 18px rgba(56, 189, 248, 0.2)',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                    <DoorOpen size={18} color="#38BDF8" />
+                    <DoorOpen size={18} color="#38BDF8" style={{ flexShrink: 0 }} />
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontSize: '0.86rem', fontWeight: 700, color: '#E0F2FE', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {selectedPortal.icon || '🚪'} ประตูสู่ {selectedPortalDest?.name || selectedPortal.label}
+                      <div
+                        style={{
+                          fontSize: '0.86rem',
+                          fontWeight: 700,
+                          color: '#E0F2FE',
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                          whiteSpace: 'nowrap',
+                        }}
+                      >
+                        ประตูสู่ {selectedPortalDest?.name || selectedPortal.label}
                       </div>
                       <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                        พิกัดช่อง ({selectedPortal.col}, {selectedPortal.row})
+                        พิกัดช่อง {selectedPortal.col} · {selectedPortal.row}
                       </div>
                     </div>
                   </div>
@@ -944,7 +967,7 @@ export default function App() {
                     type="button"
                     className="btn-ghost hud-icon-btn"
                     onClick={() => setSelectedPortalId(null)}
-                    title="ปิด"
+                    aria-label="ปิดหน้าต่าง"
                   >
                     <X size={14} />
                   </button>
@@ -967,10 +990,9 @@ export default function App() {
                       display: 'inline-flex',
                       alignItems: 'center',
                       gap: 5,
-                      opacity: combatPhase !== 'idle' ? 0.45 : 1,
                     }}
                   >
-                    <Play size={12} /> เข้าฉากนี้ (พาปาร์ตี้ไป)
+                    <Play size={12} /> เข้าฉากนี้
                   </button>
 
                   <button
@@ -991,7 +1013,7 @@ export default function App() {
                       gap: 4,
                     }}
                   >
-                    <Eye size={13} /> แอบดูฉากปลายทาง
+                    <Eye size={13} /> ดูฉากปลายทาง
                   </button>
 
                   <button
@@ -1017,6 +1039,7 @@ export default function App() {
               </div>
             )}
 
+            {/* การ์ดควบคุมโทเคนที่เลือก */}
             {selectedToken && !isPlayerReactionOpen && (
               <div
                 className="glass-panel hud-interactive selected-token-card"
@@ -1026,7 +1049,6 @@ export default function App() {
                   flexDirection: 'column',
                   gap: 8,
                   maxWidth: 'min(560px, 100%)',
-                  borderColor: `${selectedVisual.color}66`,
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
@@ -1039,7 +1061,7 @@ export default function App() {
                       size={40}
                       dead={selectedDead}
                     />
-                    <div style={{ minWidth: 0 }}>
+                    <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span
                           style={{
@@ -1057,7 +1079,7 @@ export default function App() {
                           <span
                             className="badge-pill font-display"
                             style={{
-                              padding: '0 6px',
+                              padding: '1px 6px',
                               fontSize: '0.62rem',
                               color: '#FDE68A',
                               borderColor: '#F59E0B',
@@ -1071,19 +1093,29 @@ export default function App() {
                           <span
                             className="badge-pill"
                             style={{
-                              padding: '0 7px',
+                              padding: '1px 7px',
                               fontSize: '0.64rem',
-                              color: '#A7F3D0',
-                              borderColor: 'rgba(52, 211, 153, 0.55)',
-                              background: 'rgba(16, 185, 129, 0.2)',
+                              color: '#FEF08A',
+                              borderColor: 'rgba(245, 208, 116, 0.52)',
+                              background: 'rgba(161, 98, 7, 0.28)',
                             }}
                           >
-                            🏪 {selectedToken.merchantTitle || 'พ่อค้า'}
+                            <ArrowLeftRight size={10} />
+                            <span>{selectedToken.merchantTitle || 'แลกเปลี่ยนซื้อขาย'}</span>
                           </span>
                         )}
                         {isGM && selectedToken.hideName && (
-                          <span style={{ fontSize: '0.66rem', color: '#C084FC' }}>
-                            (ซ่อนเป็น "{selectedToken.hiddenName || '???'}")
+                          <span
+                            style={{
+                              fontSize: '0.66rem',
+                              color: '#C084FC',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 3,
+                            }}
+                          >
+                            <EyeOff size={11} />
+                            <span>{selectedToken.hiddenName || '???'}</span>
                           </span>
                         )}
                       </div>
@@ -1099,24 +1131,67 @@ export default function App() {
                           style={{
                             fontSize: '0.71rem',
                             color: selectedToken.thoughtType === 'action' ? '#FDE68A' : '#E9D5FF',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
                           }}
                         >
-                          {selectedToken.thoughtType === 'action' ? '✨' : '💭'} {selectedToken.thoughtText}
+                          {selectedToken.thoughtType === 'action' ? (
+                            <Sparkles size={11} style={{ flexShrink: 0 }} />
+                          ) : (
+                            <Cloud size={11} style={{ flexShrink: 0 }} />
+                          )}
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                            {selectedToken.thoughtText}
+                          </span>
                         </div>
                       )}
 
-                      <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)' }}>
-                        HP {selectedToken.hp}/{selectedToken.maxHp}
-                        {(selectedToken.shield || 0) > 0 &&
-                          ` · 🛡️${selectedToken.shield}${selectedSingleHitShield ? '×1' : ''}`}
-                        {selectedToken.role === 'hero' &&
-                          ` · ⚡${selectedToken.energy ?? 0}/${selectedToken.maxEnergy ?? 6} · ★${selectedToken.burstGauge ?? 0}%`}
-                        {selectedToken.role === 'hero' &&
-                          ` · 🪙${formatCincoin(selectedToken.gold ?? 0)}`}
-                        {isGM && ` · AC ${selectedToken.ac}`} · {selectedToken.speedFt} ft
+                      <div
+                        style={{
+                          fontSize: '0.72rem',
+                          color: 'var(--text-muted)',
+                          display: 'flex',
+                          flexWrap: 'wrap',
+                          alignItems: 'center',
+                          gap: 7,
+                        }}
+                      >
+                        <span>
+                          HP {selectedToken.hp}/{selectedToken.maxHp}
+                        </span>
+                        {(selectedToken.shield || 0) > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#6EE7B7' }}>
+                            <Shield size={11} />
+                            <span>
+                              {selectedToken.shield}
+                              {selectedSingleHitShield ? '×1' : ''}
+                            </span>
+                          </span>
+                        )}
+                        {selectedToken.role === 'hero' && (
+                          <>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#38BDF8' }}>
+                              <Zap size={11} />
+                              <span>
+                                {selectedToken.energy ?? 0}/{selectedToken.maxEnergy ?? 6}
+                              </span>
+                            </span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#E879F9' }}>
+                              <Star size={11} />
+                              <span>{selectedToken.burstGauge ?? 0}%</span>
+                            </span>
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#FEF08A' }}>
+                              <CincoinIcon size={12} />
+                              <span>{formatCincoin(selectedToken.gold ?? 0)}</span>
+                            </span>
+                          </>
+                        )}
+                        {isGM && <span>AC {selectedToken.ac}</span>}
+                        <span>{selectedToken.speedFt} ft</span>
                       </div>
                     </div>
                   </div>
@@ -1127,14 +1202,14 @@ export default function App() {
                         type="button"
                         className="btn-ghost hud-icon-btn"
                         onClick={() => openBag(selectedToken.id)}
-                        title={`เปิดกระเป๋าของ ${selectedToken.name}`}
+                        title={`เปิดกระเป๋า ${selectedToken.name}`}
                         style={{
-                          color: '#FEF08A',
-                          borderColor: 'rgba(250, 204, 21, 0.48)',
-                          background: 'rgba(250, 204, 21, 0.14)',
+                          color: '#FEF3C7',
+                          borderColor: 'rgba(196, 146, 98, 0.56)',
+                          background: 'rgba(110, 68, 38, 0.44)',
                         }}
                       >
-                        <Package size={14} color="#FACC15" />
+                        <Backpack size={14} color="#F5D08A" />
                       </button>
                     )}
 
@@ -1146,8 +1221,8 @@ export default function App() {
                         onClick={() => setThoughtTokenId(selectedToken.id)}
                         title={
                           selectedToken.thoughtText
-                            ? 'แก้ไขหรือซ่อนกล่องความคิดบนหัวโทเคน'
-                            : 'ใส่กล่องความคิด / บริบทลอยบนหัวโทเคน'
+                            ? 'แก้ไขหรือซ่อนข้อความบนหัว'
+                            : 'ใส่ข้อความความคิดบนหัวตัวละคร'
                         }
                         style={{
                           color: selectedToken.thoughtText
@@ -1165,7 +1240,6 @@ export default function App() {
                               ? 'rgba(242, 198, 121, 0.14)'
                               : 'rgba(192, 132, 252, 0.16)'
                             : undefined,
-                          opacity: selectedDead && !selectedToken.thoughtText ? 0.45 : 1,
                         }}
                       >
                         <Cloud size={14} />
@@ -1186,8 +1260,8 @@ export default function App() {
                           }
                           title={
                             selectedScriptLines.length > 0
-                              ? `เปิดกล่องบทสนทนา (${selectedScriptLines.length} ประโยคที่เตรียมไว้)`
-                              : 'เปิดกล่องบทสนทนาให้ตัวละครนี้พูด'
+                              ? `เปิดกล่องบทสนทนา ${selectedScriptLines.length} ประโยค`
+                              : 'เปิดกล่องบทสนทนา'
                           }
                           style={{
                             color: '#6EE7B7',
@@ -1214,7 +1288,7 @@ export default function App() {
                               initialTab: 'forge',
                             })
                           }
-                          title="แก้ไขรูป, ขนาด 2×2, ค่าพลัง, ของดรอป, พ่อค้า และบทพูด"
+                          title="แก้ไขข้อมูลโทเคน"
                           style={{ color: '#7DD3FC' }}
                         >
                           <Edit3 size={14} />
@@ -1229,7 +1303,7 @@ export default function App() {
                               tokenId: selectedToken.id,
                             })
                           }
-                          title="ลบออกจากแมพ (GM)"
+                          title="ลบออกจากกระดาน"
                           style={{ color: 'var(--danger)' }}
                         >
                           <Trash2 size={14} />
@@ -1240,14 +1314,14 @@ export default function App() {
                       type="button"
                       className="btn-ghost hud-icon-btn"
                       onClick={() => selectToken(null)}
-                      title="ปิด"
+                      aria-label="ปิดหน้าต่าง"
                     >
                       <X size={14} />
                     </button>
                   </div>
                 </div>
 
-                {/* ปุ่ม "⚖️ แลกเปลี่ยน" สำหรับพ่อค้า NPC (ผู้เล่นเช็กระยะ ≤ 2 ช่อง / GM เปิดโต๊ะกับฮีโร่ได้ทันที) */}
+                {/* ปุ่มแลกเปลี่ยนซื้อขาย */}
                 {showMerchantTradeSection && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                     {!isGM ? (
@@ -1270,19 +1344,20 @@ export default function App() {
                           display: 'inline-flex',
                           alignItems: 'center',
                           gap: 6,
-                          opacity: selectedInInteractRange && myToken ? 1 : 0.48,
                         }}
                         title={
                           selectedInInteractRange
-                            ? 'ส่งคำขอแลกเปลี่ยนสินค้าไปยัง GM เพื่อเปิดโต๊ะค้าขาย'
-                            : `ต้องเดินเข้าใกล้พ่อค้าในระยะไม่เกิน ${INTERACT_RANGE_TILES} ช่องจึงจะแลกเปลี่ยนได้`
+                            ? 'เปิดหน้าต่างแลกเปลี่ยนซื้อขาย'
+                            : `เดินเข้าใกล้ไม่เกิน ${INTERACT_RANGE_TILES} ช่องเพื่อแลกเปลี่ยนซื้อขาย`
                         }
                       >
-                        <Store size={14} />
+                        <ArrowLeftRight size={14} />
                         <span>
                           {selectedInInteractRange
-                            ? '⚖️ แลกเปลี่ยนสินค้า'
-                            : `เข้าใกล้ ≤${INTERACT_RANGE_TILES} ช่องเพื่อแลกเปลี่ยน (${Number.isFinite(selectedDistTiles) ? `${selectedDistTiles} ช่อง` : 'ยังไม่ได้ลงแมพ'})`}
+                            ? 'แลกเปลี่ยนซื้อขาย'
+                            : Number.isFinite(selectedDistTiles)
+                              ? `เข้าใกล้ไม่เกิน ${INTERACT_RANGE_TILES} ช่องเพื่อแลกเปลี่ยน ห่าง ${selectedDistTiles} ช่อง`
+                              : 'ส่งตัวละครลงแมพเพื่อแลกเปลี่ยน'}
                         </span>
                       </button>
                     ) : (
@@ -1290,18 +1365,18 @@ export default function App() {
                         <span
                           style={{
                             fontSize: '0.72rem',
-                            color: '#A7F3D0',
+                            color: '#FEF08A',
                             fontWeight: 700,
                             display: 'inline-flex',
                             alignItems: 'center',
-                            gap: 4,
+                            gap: 5,
                           }}
                         >
-                          <Store size={13} /> เปิดโต๊ะแลกเปลี่ยนกับ:
+                          <ArrowLeftRight size={13} /> แลกเปลี่ยนซื้อขายกับ
                         </span>
                         {heroTokens.length === 0 ? (
                           <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
-                            ยังไม่มีฮีโร่บนกระดาน
+                            ยังไม่มีตัวละครในฉาก
                           </span>
                         ) : (
                           heroTokens.map((h) => (
@@ -1318,15 +1393,19 @@ export default function App() {
                               }
                               style={{
                                 minHeight: 30,
-                                padding: '4px 9px',
-                                fontSize: '0.71rem',
+                                padding: '4px 10px',
+                                fontSize: '0.72rem',
                                 fontWeight: 700,
                                 color: '#FEF08A',
-                                borderColor: 'rgba(250, 204, 21, 0.45)',
-                                background: 'rgba(250, 204, 21, 0.12)',
+                                borderColor: 'rgba(245, 208, 116, 0.48)',
+                                background: 'rgba(110, 74, 28, 0.34)',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
                               }}
                             >
-                              ⚖️ {h.icon || '🛡️'} {h.name}
+                              <ArrowLeftRight size={11} />
+                              <span>{h.name}</span>
                             </button>
                           ))
                         )}
@@ -1335,9 +1414,9 @@ export default function App() {
                   </div>
                 )}
 
-                {/* ปุ่ม "🔍 สืบค้น" สำหรับศพมอนสเตอร์/ศัตรู (เช็กระยะไม่เกิน 2 ช่องสำหรับผู้เล่น) */}
+                {/* ปุ่มสืบค้นศพ */}
                 {showSearchCorpseBtn && (
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
                     <button
                       type="button"
                       className={selectedLootSummary.hasLoot ? 'btn-gold' : 'btn-ghost'}
@@ -1354,38 +1433,57 @@ export default function App() {
                         display: 'inline-flex',
                         alignItems: 'center',
                         gap: 6,
-                        opacity: selectedInInteractRange ? 1 : 0.48,
                         borderColor: !selectedLootSummary.hasLoot
                           ? 'rgba(244, 221, 167, 0.38)'
                           : undefined,
                       }}
                       title={
                         selectedInInteractRange
-                          ? 'เปิดหน้าต่างสืบค้นสิ่งของและซินคอยน์ร่วมกัน'
-                          : `ต้องเดินเข้าใกล้ไม่เกิน ${INTERACT_RANGE_TILES} ช่องจึงจะสืบค้นได้`
+                          ? 'เปิดหน้าต่างสืบค้นสิ่งของและซินคอยน์'
+                          : `เดินเข้าใกล้ไม่เกิน ${INTERACT_RANGE_TILES} ช่องเพื่อสืบค้น`
                       }
                     >
                       <Search size={14} />
                       <span>
                         {selectedInInteractRange
                           ? selectedLootSummary.hasLoot
-                            ? 'สืบค้น (พบสมบัติ!)'
-                            : 'สืบค้นศพ'
-                          : `เข้าใกล้ ≤${INTERACT_RANGE_TILES} ช่องเพื่อสืบค้น (${Number.isFinite(selectedDistTiles) ? `${selectedDistTiles} ช่อง` : 'ยังไม่ได้ลงแมพ'})`}
+                            ? 'สืบค้นพบสมบัติ'
+                            : 'สืบค้น'
+                          : Number.isFinite(selectedDistTiles)
+                            ? `เข้าใกล้ไม่เกิน ${INTERACT_RANGE_TILES} ช่องเพื่อสืบค้น ห่าง ${selectedDistTiles} ช่อง`
+                            : 'ส่งตัวละครลงแมพเพื่อสืบค้น'}
                       </span>
                     </button>
 
                     {selectedLootSummary.hasLoot && (
-                      <span style={{ fontSize: '0.72rem', color: '#FEF08A', fontWeight: 700 }}>
-                        {selectedLootSummary.gold > 0 && `🪙 ${formatCincoin(selectedLootSummary.gold)}`}
-                        {selectedLootSummary.gold > 0 && selectedLootSummary.itemCount > 0 && ' · '}
-                        {selectedLootSummary.itemCount > 0 && `🎒 ${selectedLootSummary.itemCount} ชิ้น`}
-                      </span>
+                      <div
+                        style={{
+                          fontSize: '0.72rem',
+                          color: '#FEF08A',
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 8,
+                        }}
+                      >
+                        {selectedLootSummary.gold > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <CincoinIcon size={13} />
+                            <span>{formatCincoin(selectedLootSummary.gold)}</span>
+                          </span>
+                        )}
+                        {selectedLootSummary.itemCount > 0 && (
+                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                            <Backpack size={13} color="#F5D08A" />
+                            <span>{selectedLootSummary.itemCount} ชิ้น</span>
+                          </span>
+                        )}
+                      </div>
                     )}
                   </div>
                 )}
 
-                {/* ปุ่มลัดสำหรับ GM ใส่/ดูของดรอปสดได้แม้ศัตรูยังมีชีวิต */}
+                {/* ปุ่มดูและใส่สิ่งของติดตัวบนมอนสเตอร์หรือ NPC */}
                 {showGmQuickLootBtn && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
                     <button
@@ -1400,22 +1498,31 @@ export default function App() {
                         padding: '4px 10px',
                         fontSize: '0.72rem',
                         fontWeight: 700,
-                        color: '#FEF08A',
-                        borderColor: 'rgba(250, 204, 21, 0.42)',
-                        background: 'rgba(250, 204, 21, 0.1)',
+                        color: '#FEF3C7',
+                        borderColor: 'rgba(196, 146, 98, 0.5)',
+                        background: 'rgba(110, 68, 38, 0.36)',
                         display: 'inline-flex',
                         alignItems: 'center',
-                        gap: 5,
+                        gap: 6,
                       }}
                     >
-                      <Package size={13} color="#FACC15" />
-                      <span>
-                        ของดรอป/ติดตัว (
-                        {selectedLootSummary.hasLoot
-                          ? `${selectedLootSummary.gold > 0 ? `🪙${formatCincoin(selectedLootSummary.gold)}` : ''}${selectedLootSummary.gold > 0 && selectedLootSummary.itemCount > 0 ? ' · ' : ''}${selectedLootSummary.itemCount > 0 ? `${selectedLootSummary.itemCount} ชิ้น` : ''}`
-                          : 'ว่าง'}
-                        )
-                      </span>
+                      <Backpack size={13} color="#F5D08A" />
+                      <span>สิ่งของติดตัว</span>
+                      {selectedLootSummary.hasLoot ? (
+                        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: '#FEF08A' }}>
+                          {selectedLootSummary.gold > 0 && (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                              <CincoinIcon size={12} />
+                              <span>{formatCincoin(selectedLootSummary.gold)}</span>
+                            </span>
+                          )}
+                          {selectedLootSummary.itemCount > 0 && (
+                            <span>{selectedLootSummary.itemCount} ชิ้น</span>
+                          )}
+                        </span>
+                      ) : (
+                        <span style={{ opacity: 0.72 }}>ว่าง</span>
+                      )}
                     </button>
                   </div>
                 )}
@@ -1449,7 +1556,7 @@ export default function App() {
                         gap: 5,
                       }}
                     >
-                      <MessageSquare size={13} /> พูดตามสคริปต์ ({selectedScriptLines.length} ประโยค)
+                      <MessageSquare size={13} /> พูดตามบท {selectedScriptLines.length} ประโยค
                     </button>
 
                     <button
@@ -1464,7 +1571,7 @@ export default function App() {
                       }
                       style={{ minHeight: 34, padding: '5px 9px', fontSize: '0.71rem', color: '#E2E8F0' }}
                     >
-                      ปรับคำพูดก่อนส่ง
+                      แก้ไขก่อนส่ง
                     </button>
                   </div>
                 )}
@@ -1476,7 +1583,7 @@ export default function App() {
                         className="badge-pill"
                         style={{ fontSize: '0.7rem', color: '#FDA4AF', borderColor: 'rgba(251,113,133,0.45)' }}
                       >
-                        💀 สิ้นชีพแล้ว
+                        <Skull size={11} /> สิ้นชีพ
                       </span>
                     ) : (
                       <>
@@ -1491,7 +1598,7 @@ export default function App() {
                               fontWeight: 700,
                             }}
                           >
-                            <Ban size={11} /> ห้ามเดิน ({selectedMoveLock.label})
+                            <Ban size={11} /> ห้ามเดิน {selectedMoveLock.label}
                           </span>
                         ) : isSelectedTurn ? (
                           <span
@@ -1510,7 +1617,7 @@ export default function App() {
                           </span>
                         ) : (
                           <span className="badge-pill" style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                            ⏳ ยังไม่ถึงเทิร์น
+                            <Clock size={11} /> รอเทิร์น
                           </span>
                         )}
 
@@ -1525,7 +1632,7 @@ export default function App() {
                               fontWeight: 700,
                             }}
                           >
-                            <Ban size={11} /> ห้ามตี ({selectedActionLock.label})
+                            <Ban size={11} /> ห้ามโจมตี {selectedActionLock.label}
                           </span>
                         ) : (
                           isSelectedTurn && (
@@ -1557,8 +1664,8 @@ export default function App() {
                         className="badge-pill"
                         style={{ fontSize: '0.7rem', borderColor: `${st.color}66`, color: st.color }}
                       >
-                        {st.icon} {st.label}
-                        {!st.untilCasterNextTurn && st.remainingTurns > 0 && ` (${st.remainingTurns}T)`}
+                        {st.label}
+                        {!st.untilCasterNextTurn && st.remainingTurns > 0 && ` ${st.remainingTurns}T`}
                       </span>
                     ))}
 
@@ -1591,11 +1698,10 @@ export default function App() {
                               display: 'inline-flex',
                               alignItems: 'center',
                               gap: 4,
-                              opacity: escapeDisabled ? 0.45 : 1,
                             }}
-                            title={`ทอย 1D20+${st.escapeStat} เพื่อสลัด ${st.label} (ใช้ 1 Action)`}
+                            title={`ทอย 1D20+${st.escapeStat} เพื่อสลัด ${st.label} ใช้ 1 Action`}
                           >
-                            <Unlock size={11} /> สลัด {st.icon} ({st.escapeStat})
+                            <Unlock size={11} /> สลัด {st.label} {st.escapeStat}
                           </button>
                         );
                       })}
@@ -1644,7 +1750,7 @@ export default function App() {
                               alignItems: 'center',
                               gap: 4,
                             }}
-                            title="สลับซ่อน/เปิดเผยชื่อจริงให้ผู้เล่นเห็น"
+                            title="สลับซ่อนหรือเปิดเผยชื่อจริง"
                           >
                             {selectedToken.hideName ? <EyeOff size={12} /> : <Eye size={12} />}
                             <span>{selectedToken.hideName ? 'เผยชื่อจริง' : 'ซ่อนชื่อ'}</span>
@@ -1659,6 +1765,9 @@ export default function App() {
                             minHeight: 30,
                             padding: '4px 8px',
                             fontSize: '0.72rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
                             color: (selectedToken.lightRadiusFt || 0) > 0 ? '#FDBA74' : 'var(--text-muted)',
                             borderColor:
                               (selectedToken.lightRadiusFt || 0) > 0
@@ -1669,9 +1778,14 @@ export default function App() {
                                 ? 'rgba(251, 146, 60, 0.16)'
                                 : undefined,
                           }}
-                          title="แตะวนระดับแสงไฟ (ดับไฟ → คบเพลิง 3ft → เวทแสง 4ft → ตะเกียง 5ft)"
+                          title="แตะเพื่อสลับระดับแสงไฟ"
                         >
-                          🔥 {(selectedToken.lightRadiusFt || 0) > 0 ? `${selectedToken.lightRadiusFt}ft` : 'ปิดไฟ'}
+                          <Flame size={12} />
+                          <span>
+                            {(selectedToken.lightRadiusFt || 0) > 0
+                              ? `${selectedToken.lightRadiusFt}ft`
+                              : 'ปิดไฟ'}
+                          </span>
                         </button>
 
                         <button
@@ -1682,6 +1796,9 @@ export default function App() {
                             minHeight: 30,
                             padding: '4px 8px',
                             fontSize: '0.72rem',
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
                             color: (selectedToken.darkvisionFt || 0) > 0 ? '#E9D5FF' : 'var(--text-muted)',
                             borderColor:
                               (selectedToken.darkvisionFt || 0) > 0
@@ -1692,9 +1809,12 @@ export default function App() {
                                 ? 'rgba(192, 132, 252, 0.16)'
                                 : undefined,
                           }}
-                          title="แตะวนระยะมองเห็นในที่มืด Darkvision (0 → 4 → 6 → 8 ft)"
+                          title="แตะเพื่อสลับระยะมองเห็นในความมืด"
                         >
-                          👁️ DV {(selectedToken.darkvisionFt || 0) > 0 ? `${selectedToken.darkvisionFt}ft` : '0'}
+                          <Eye size={12} />
+                          <span>
+                            DV {(selectedToken.darkvisionFt || 0) > 0 ? `${selectedToken.darkvisionFt}ft` : 'ปิด'}
+                          </span>
                         </button>
 
                         {selectedToken.role === 'hero' && (
@@ -1709,10 +1829,19 @@ export default function App() {
                                   energyDelta: -1,
                                 })
                               }
-                              style={{ minHeight: 30, padding: '4px 8px', fontSize: '0.72rem', color: '#94A3B8' }}
+                              style={{
+                                minHeight: 30,
+                                padding: '4px 8px',
+                                fontSize: '0.72rem',
+                                color: '#94A3B8',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                              }}
                               title="ลดพลังงาน 1 ช่อง"
                             >
-                              -1 ⚡
+                              <span>-1</span>
+                              <Zap size={11} />
                             </button>
                             <button
                               type="button"
@@ -1724,10 +1853,19 @@ export default function App() {
                                   energyDelta: 1,
                                 })
                               }
-                              style={{ minHeight: 30, padding: '4px 8px', fontSize: '0.72rem', color: '#38BDF8' }}
-                              title="เติมพลังงาน +1 ช่อง"
+                              style={{
+                                minHeight: 30,
+                                padding: '4px 8px',
+                                fontSize: '0.72rem',
+                                color: '#38BDF8',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                              }}
+                              title="เติมพลังงาน 1 ช่อง"
                             >
-                              +1 ⚡
+                              <span>+1</span>
+                              <Zap size={11} />
                             </button>
                             <button
                               type="button"
@@ -1739,10 +1877,19 @@ export default function App() {
                                   burstDelta: 25,
                                 })
                               }
-                              style={{ minHeight: 30, padding: '4px 8px', fontSize: '0.72rem', color: '#E879F9' }}
-                              title="เพิ่มเกจ Burst +25%"
+                              style={{
+                                minHeight: 30,
+                                padding: '4px 8px',
+                                fontSize: '0.72rem',
+                                color: '#E879F9',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 3,
+                              }}
+                              title="เพิ่มเกจ Burst 25%"
                             >
-                              +25% ★
+                              <span>+25%</span>
+                              <Star size={11} />
                             </button>
                             <button
                               type="button"
@@ -1762,7 +1909,7 @@ export default function App() {
                                 alignItems: 'center',
                                 gap: 3,
                               }}
-                              title="เติมเกจ Burst เต็ม 100% ทันที"
+                              title="เติมเกจ Burst เต็มทันที"
                             >
                               <Sparkles size={11} /> Burst 100%
                             </button>
@@ -1781,7 +1928,7 @@ export default function App() {
                               })
                             }
                             style={{ minHeight: 30, padding: '4px 8px', fontSize: '0.72rem', color: '#FDE68A' }}
-                            title="ล้างสถานะและโล่ทั้งหมดบนโทเคนนี้"
+                            title="ล้างสถานะและโล่ทั้งหมด"
                           >
                             ล้างสถานะ
                           </button>
@@ -1807,7 +1954,7 @@ export default function App() {
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                         <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginRight: 2 }}>
-                          โหมดโจมตี:
+                          รูปแบบโจมตี
                         </span>
                         <button
                           type="button"
@@ -1832,7 +1979,7 @@ export default function App() {
                                 : 'transparent',
                           }}
                         >
-                          <Swords size={12} /> ประชิด (2ft)
+                          <Swords size={12} /> ประชิด 2ft
                         </button>
                         <button
                           type="button"
@@ -1857,7 +2004,7 @@ export default function App() {
                                 : 'transparent',
                           }}
                         >
-                          <Flame size={12} /> ยิงพลัง (5ft)
+                          <Flame size={12} /> ยิงพลัง 5ft
                         </button>
 
                         <button
@@ -1882,15 +2029,25 @@ export default function App() {
                                   ? '#FB7185'
                                   : 'rgba(255, 255, 255, 0.14)',
                           }}
-                          title="สลับโหมดทอยโจมตีของมอนสเตอร์ (ปกติ / AVS / DIS)"
+                          title="สลับโหมดทอยโจมตี ปกติ AVS หรือ DIS"
                         >
-                          ทอย: {monsterRollMode === 'normal' ? 'ปกติ' : monsterRollMode.toUpperCase()}
+                          ทอย {monsterRollMode === 'normal' ? 'ปกติ' : monsterRollMode.toUpperCase()}
                         </button>
                       </div>
 
                       {isPendingAttackActive && (
-                        <div style={{ fontSize: '0.71rem', color: '#FDBA74', fontWeight: 600 }}>
-                          ⏳ กำลังรอผู้เล่นตัดสินใจ Reaction (กดปุ่ม &quot;ปล่อยโจมตีทันที&quot; ด้านบนได้)
+                        <div
+                          style={{
+                            fontSize: '0.71rem',
+                            color: '#FDBA74',
+                            fontWeight: 600,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                          }}
+                        >
+                          <Clock size={12} />
+                          <span>รอการตอบสนองจากผู้เล่น</span>
                         </div>
                       )}
 
@@ -1919,8 +2076,11 @@ export default function App() {
                               }
                               style={{
                                 minHeight: 34,
-                                padding: '5px 9px',
+                                padding: '5px 10px',
                                 fontSize: '0.72rem',
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
                                 opacity: disabled ? 0.38 : 1,
                                 background: isRanged
                                   ? 'linear-gradient(135deg, #9333EA, #E11D48)'
@@ -1928,7 +2088,10 @@ export default function App() {
                                 color: isRanged ? '#FFFBEB' : undefined,
                               }}
                             >
-                              {isRanged ? '🔥 ยิง' : '⚔️ ตี'} {hero.icon} {hero.name} ({distFt}ft)
+                              {isRanged ? <Flame size={12} /> : <Swords size={12} />}
+                              <span>
+                                {hero.name} {distFt}ft
+                              </span>
                             </button>
                           );
                         })}

@@ -1,8 +1,19 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
+  AlertTriangle,
+  Backpack,
+  Dices,
+  Eye,
+  Pencil,
+  Plus,
+  Search,
+  Trash2,
+  Users,
+  X,
+} from 'lucide-react';
+import {
   CURRENCY,
   INTERACT_RANGE_TILES,
-  formatCincoin,
   getTokenTileDistance,
   isWithinInteractRange,
   sanitizeGold,
@@ -72,7 +83,11 @@ export default function LootModal() {
   const displayName = getDisplayTokenName(corpse, isGM);
   const isDead = (corpse.hp ?? 0) <= 0;
   const distTiles = myHero ? getTokenTileDistance(myHero, corpse) : Infinity;
-  const inRange = isGM || (Boolean(myHero) && (myHero.hp ?? 0) > 0 && isWithinInteractRange(myHero, corpse, INTERACT_RANGE_TILES));
+  const inRange =
+    isGM ||
+    (Boolean(myHero) &&
+      (myHero.hp ?? 0) > 0 &&
+      isWithinInteractRange(myHero, corpse, INTERACT_RANGE_TILES));
   const canTake = isGM
     ? Boolean(gmTargetHeroId || heroTokens[0])
     : Boolean(isDead && inRange && myHero);
@@ -143,65 +158,69 @@ export default function LootModal() {
           onClick={(e) => e.stopPropagation()}
         >
           <div className="inv-header">
-            <div>
-              <h3 className="inv-title">
-                🔍 สืบค้น: {corpse.icon || '💀'} {displayName}
-                {!isDead && isGM && (
-                  <span
-                    style={{
-                      fontSize: 11,
-                      padding: '2px 8px',
-                      borderRadius: 999,
-                      background: 'rgba(251, 113, 133, 0.18)',
-                      border: '1px solid rgba(251, 113, 133, 0.45)',
-                      color: '#FDA4AF',
-                    }}
-                  >
-                    ยังมีชีวิต (มุมมอง GM)
-                  </span>
+            <div className="inv-header-main">
+              <div className="inv-header-icon">
+                <Search size={18} />
+              </div>
+              <div style={{ minWidth: 0 }}>
+                <h3 className="inv-title">
+                  <span>สืบค้น {displayName}</span>
+                  {!isDead && isGM && (
+                    <span
+                      className="inv-status-pill"
+                      style={{
+                        borderColor: 'rgba(251, 113, 133, 0.45)',
+                        background: 'rgba(251, 113, 133, 0.16)',
+                        color: '#fda4af',
+                      }}
+                    >
+                      ยังมีชีวิต
+                    </span>
+                  )}
+                </h3>
+                {lootItems.length > 0 && (
+                  <p className="inv-subtitle">สิ่งของ {lootItems.length} รายการ</p>
                 )}
-              </h3>
-              <p className="inv-subtitle">
-                ทุกคนที่สืบค้นจะเห็นรายการของร่วมกันแบบเรียลไทม์ — เมื่อหยิบแล้วของจะเข้ากระเป๋าทันที
-              </p>
+              </div>
             </div>
-            <button type="button" className="inv-btn inv-btn--sm" onClick={closeLoot}>
-              ✕
+
+            <button
+              type="button"
+              className="inv-btn inv-btn--icon"
+              onClick={closeLoot}
+              aria-label="ปิดหน้าต่าง"
+            >
+              <X size={16} />
             </button>
           </div>
 
           <div className="inv-body" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-            {/* แจ้งเตือนระยะใกล้ฝั่งผู้เล่น */}
             {!isGM && !inRange && (
               <div
                 style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 8,
                   padding: '9px 12px',
                   borderRadius: 11,
                   border: '1px solid rgba(251, 146, 60, 0.48)',
                   background: 'rgba(124, 45, 18, 0.25)',
-                  color: '#FDBA74',
+                  color: '#fdba74',
                   fontSize: 12.5,
                   fontWeight: 600,
                 }}
               >
-                ⚠️ ตัวละครอยู่ห่างเกินไป ({Number.isFinite(distTiles) ? `${distTiles} ช่อง` : 'ยังไม่ได้ลงแมพ'}) — ต้องเดินเข้าใกล้ไม่เกิน {INTERACT_RANGE_TILES} ช่องจึงจะหยิบของได้
+                <AlertTriangle size={15} style={{ flexShrink: 0 }} />
+                <span>
+                  {Number.isFinite(distTiles)
+                    ? `ระยะห่าง ${distTiles} ช่อง เดินเข้าใกล้ไม่เกิน ${INTERACT_RANGE_TILES} ช่องเพื่อเก็บของ`
+                    : `ส่งตัวละครลงกระดานและเข้าใกล้ไม่เกิน ${INTERACT_RANGE_TILES} ช่องเพื่อเก็บของ`}
+                </span>
               </div>
             )}
 
-            {/* แผงควบคุมสดของ GM: เพิ่มของดรอป / ตั้งยอดซินคอยน์ / เลือกฮีโร่รับแทน */}
             {isGM && (
-              <div
-                style={{
-                  display: 'flex',
-                  flexWrap: 'wrap',
-                  alignItems: 'center',
-                  gap: 8,
-                  padding: '10px 12px',
-                  borderRadius: 12,
-                  background: 'rgba(14, 20, 38, 0.8)',
-                  border: '1px solid rgba(244, 221, 167, 0.22)',
-                }}
-              >
+              <div className="inv-toolbar">
                 <button
                   type="button"
                   className="inv-btn inv-btn--sm inv-btn--gold"
@@ -210,7 +229,7 @@ export default function LootModal() {
                     setComposerOpen(true);
                   }}
                 >
-                  + ใส่ของดรอปเพิ่ม
+                  <Plus size={14} /> เพิ่มของดรอป
                 </button>
 
                 <form
@@ -225,7 +244,7 @@ export default function LootModal() {
                     value={goldDraft}
                     onChange={(e) => setGoldDraft(e.target.value)}
                     style={{ width: 84, padding: '4px 8px', fontSize: 12 }}
-                    title={`ตั้งยอด ${CURRENCY.name} ติดตัว`}
+                    title={`ตั้งยอด ${CURRENCY.name}`}
                   />
                   <button type="submit" className="inv-btn inv-btn--sm inv-btn--emerald">
                     ตั้งเงิน
@@ -243,7 +262,7 @@ export default function LootModal() {
                       color: '#cbd5e1',
                     }}
                   >
-                    <span>ส่งให้:</span>
+                    <span>ส่งให้</span>
                     <select
                       className="inv-input"
                       value={actorTokenId}
@@ -252,7 +271,7 @@ export default function LootModal() {
                     >
                       {heroTokens.map((h) => (
                         <option key={h.id} value={h.id}>
-                          {h.icon || '🛡️'} {h.name}
+                          {h.name}
                         </option>
                       ))}
                     </select>
@@ -261,14 +280,14 @@ export default function LootModal() {
               </div>
             )}
 
-            {/* บล็อกเงิน Cincoin ที่พบในตัวศัตรู */}
             {lootGold > 0 && (
               <div
                 style={{
                   padding: '12px 14px',
                   borderRadius: 13,
-                  border: '1px solid rgba(250, 204, 21, 0.45)',
-                  background: 'linear-gradient(135deg, rgba(250, 204, 21, 0.14), rgba(120, 53, 15, 0.22))',
+                  border: '1px solid rgba(250, 204, 21, 0.42)',
+                  background:
+                    'linear-gradient(135deg, rgba(250, 204, 21, 0.14), rgba(120, 53, 15, 0.22))',
                   display: 'flex',
                   flexWrap: 'wrap',
                   alignItems: 'center',
@@ -276,12 +295,7 @@ export default function LootModal() {
                   gap: 10,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-                  <CincoinBadge amount={lootGold} large />
-                  <span style={{ fontSize: 12.5, color: '#fde68a' }}>
-                    พบ{CURRENCY.nameTh}ติดตัวอยู่
-                  </span>
-                </div>
+                <CincoinBadge amount={lootGold} large />
 
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
                   <button
@@ -290,7 +304,7 @@ export default function LootModal() {
                     disabled={!canTake}
                     onClick={handleTakeGold}
                   >
-                    <CincoinIcon size={15} /> เก็บเข้าตัว ({formatCincoin(lootGold)})
+                    <CincoinIcon size={15} /> เก็บเข้าตัว
                   </button>
 
                   {heroTokens.length > 1 && (
@@ -299,23 +313,22 @@ export default function LootModal() {
                       className="inv-btn inv-btn--emerald"
                       disabled={!canTake}
                       onClick={handleSplitGold}
-                      title="หารเงินเท่าๆ กันให้ฮีโร่ทุกคนในฉากนี้"
+                      title="หารเงินเท่ากันให้ทุกคนในฉาก"
                     >
-                      💰 แบ่งหารทั้งปาร์ตี้ ({heroTokens.length} คน)
+                      <Users size={14} /> แบ่งปาร์ตี้ {heroTokens.length} คน
                     </button>
                   )}
                 </div>
               </div>
             )}
 
-            {/* รายการไอเทมที่ค้นพบ */}
             {!hasAnything ? (
               <div className="inv-empty">
-                ค้นทั่วตัวแล้ว — ไม่พบสิ่งของหรือ{CURRENCY.nameTh}หลงเหลืออยู่
+                ไม่พบสิ่งของหรือ{CURRENCY.nameTh}
               </div>
             ) : lootItems.length === 0 ? (
               <div className="inv-empty" style={{ padding: '16px 12px' }}>
-                ไม่พบสิ่งของอื่นเพิ่มเติม (เหลือเฉพาะ{CURRENCY.nameTh}ด้านบน)
+                ไม่พบสิ่งของเพิ่มเติม
               </div>
             ) : (
               <div className="inv-card-grid">
@@ -333,7 +346,7 @@ export default function LootModal() {
                               disabled={!canTake}
                               onClick={() => handleTakeItem(it, 1)}
                             >
-                              🎒 หยิบ 1
+                              <Backpack size={13} /> หยิบ 1
                             </button>
                             <button
                               type="button"
@@ -341,7 +354,7 @@ export default function LootModal() {
                               disabled={!canTake}
                               onClick={() => handleTakeItem(it, it.qty)}
                             >
-                              หยิบทั้งหมด ({it.qty})
+                              หยิบทั้งหมด {it.qty}
                             </button>
                           </>
                         ) : (
@@ -351,7 +364,7 @@ export default function LootModal() {
                             disabled={!canTake}
                             onClick={() => handleTakeItem(it, 1)}
                           >
-                            🎒 หยิบเข้ากระเป๋า
+                            <Backpack size={13} /> เก็บเข้ากระเป๋า
                           </button>
                         )}
 
@@ -361,9 +374,9 @@ export default function LootModal() {
                             className="inv-btn inv-btn--sm"
                             disabled={!canTake}
                             onClick={() => handleRollNeed(it)}
-                            title="ทอย 1D20 แข่งกับเพื่อนเพื่อแย่งชิงไอเทมชิ้นนี้"
+                            title="ทอย 1D20 แข่งแย่งไอเทม"
                           >
-                            🎲 ทอยแย่ง
+                            <Dices size={13} /> ทอยแย่ง
                           </button>
                         )}
 
@@ -371,9 +384,10 @@ export default function LootModal() {
                           type="button"
                           className="inv-btn inv-btn--sm"
                           onClick={() => socketActions.showcaseItem?.(roomCode, corpse.id, it.id)}
-                          title="โชว์ไอเทมนี้ให้ทุกคนดู"
+                          aria-label="แสดงให้ทุกคนดู"
+                          title="แสดงให้ทุกคนดู"
                         >
-                          👁️
+                          <Eye size={13} />
                         </button>
 
                         {isGM && (
@@ -385,8 +399,9 @@ export default function LootModal() {
                                 setEditingItem(it);
                                 setComposerOpen(true);
                               }}
+                              aria-label="แก้ไขไอเทม"
                             >
-                              ✏️
+                              <Pencil size={13} />
                             </button>
                             <button
                               type="button"
@@ -394,8 +409,9 @@ export default function LootModal() {
                               onClick={() =>
                                 socketActions.gmRemoveBagItem?.(roomCode, corpse.id, it.id)
                               }
+                              aria-label="ลบไอเทม"
                             >
-                              ลบ
+                              <Trash2 size={13} />
                             </button>
                           </>
                         )}
@@ -411,14 +427,11 @@ export default function LootModal() {
 
       <ItemComposerModal
         open={composerOpen}
-        title={
-          editingItem
-            ? `แก้ไขของดรอปใน ${displayName}`
-            : `ใส่ของดรอปลงใน ${displayName}`
-        }
+        title={editingItem ? `แก้ไข ${editingItem.name}` : `เพิ่มของดรอป ${displayName}`}
+        subtitle=""
         initialItem={editingItem}
         templates={templates}
-        submitLabel={editingItem ? 'บันทึกการแก้ไข' : 'ใส่ลงตัวเป้าหมาย'}
+        submitLabel={editingItem ? 'บันทึก' : 'เพิ่มลงรายการ'}
         onSubmit={handleGmSaveItem}
         onClose={() => {
           setComposerOpen(false);

@@ -1,21 +1,29 @@
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  Backpack,
   Crown,
-  Swords,
+  Flame,
+  Gem,
+  Layers,
+  Map as MapIcon,
+  Megaphone,
+  Paintbrush,
+  ScrollText,
   ShieldCheck,
   ShieldOff,
+  Swords,
   Tent,
-  Plus,
-  X,
-  Megaphone,
-  Map as MapIcon,
-  Paintbrush,
-  Layers,
+  User,
   Wand2,
-  ScrollText,
-  Package,
-  Gem,
+  X,
 } from 'lucide-react';
+
+function QuickSpawnIcon({ role, color }) {
+  if (role === 'monster') {
+    return <Flame size={14} color={color || '#FB7185'} />;
+  }
+  return <User size={14} color={color || '#6EE7B7'} />;
+}
 
 export default function GmToolsPopover({
   isOpen,
@@ -49,12 +57,28 @@ export default function GmToolsPopover({
         type="button"
         className={isOpen ? 'btn-gold hud-icon-btn' : 'btn-ghost hud-icon-btn'}
         onClick={onToggle}
-        title={gmBypass ? 'เครื่องมือ GM (กำลังเปิด Bypass)' : 'เครื่องมือ GM'}
+        title={gmBypass ? 'เครื่องมือจัดการ โหมดจัดฉาก' : 'เครื่องมือจัดการ'}
         style={{
           position: 'relative',
-          borderColor: !isOpen && gmBypass ? '#FB923C' : !isOpen && (isMapBrushActive || isPrepMode) ? '#C084FC' : undefined,
-          background: !isOpen && gmBypass ? 'rgba(251, 146, 60, 0.2)' : !isOpen && (isMapBrushActive || isPrepMode) ? 'rgba(192, 132, 252, 0.2)' : undefined,
-          color: isOpen ? '#191510' : gmBypass ? '#FDBA74' : (isMapBrushActive || isPrepMode) ? '#E9D5FF' : 'var(--gold)',
+          borderColor:
+            !isOpen && gmBypass
+              ? '#FB923C'
+              : !isOpen && (isMapBrushActive || isPrepMode)
+                ? '#C084FC'
+                : undefined,
+          background:
+            !isOpen && gmBypass
+              ? 'rgba(251, 146, 60, 0.2)'
+              : !isOpen && (isMapBrushActive || isPrepMode)
+                ? 'rgba(192, 132, 252, 0.2)'
+                : undefined,
+          color: isOpen
+            ? '#191510'
+            : gmBypass
+              ? '#FDBA74'
+              : isMapBrushActive || isPrepMode
+                ? '#E9D5FF'
+                : 'var(--gold)',
         }}
       >
         <Crown size={15} />
@@ -65,8 +89,8 @@ export default function GmToolsPopover({
           <span
             style={{
               position: 'absolute',
-              top: 3,
-              right: 3,
+              top: 4,
+              right: 4,
               width: 6,
               height: 6,
               borderRadius: '50%',
@@ -86,10 +110,10 @@ export default function GmToolsPopover({
             className="glass-panel hud-interactive"
             style={{
               position: 'fixed',
-              right: 12,
+              right: 'calc(12px + var(--safe-right))',
               top: 'calc(54px + var(--safe-top))',
-              width: 'min(292px, calc(100vw - 24px))',
-              maxHeight: 'calc(100dvh - 76px)',
+              width: 'min(296px, calc(100vw - 24px))',
+              maxHeight: 'calc(100dvh - 76px - var(--safe-bottom))',
               overflowY: 'auto',
               padding: 13,
               zIndex: 48,
@@ -98,16 +122,37 @@ export default function GmToolsPopover({
               gap: 8,
             }}
           >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--gold)', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-                <Crown size={15} /> เครื่องมือ Game Master
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span
+                style={{
+                  fontSize: '0.84rem',
+                  fontWeight: 700,
+                  color: 'var(--gold)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <Crown size={15} /> เครื่องมือจัดการ
               </span>
-              <button type="button" className="btn-ghost" onClick={onClose} style={{ padding: 5 }}>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={onClose}
+                aria-label="ปิดหน้าต่าง"
+                style={{
+                  width: 30,
+                  height: 30,
+                  padding: 0,
+                  display: 'grid',
+                  placeItems: 'center',
+                }}
+              >
                 <X size={15} />
               </button>
             </div>
 
-            {/* ปุ่มจัดการหลายฉาก */}
+            {/* ฉากและสถานที่ */}
             <button
               type="button"
               className="btn-ghost"
@@ -116,6 +161,7 @@ export default function GmToolsPopover({
                 onOpenSceneManager?.();
               }}
               style={{
+                minHeight: 38,
                 padding: '8px 10px',
                 fontSize: '0.78rem',
                 fontWeight: 700,
@@ -124,28 +170,28 @@ export default function GmToolsPopover({
                 justifyContent: 'space-between',
                 gap: 6,
                 color: '#E0F2FE',
-                borderColor: 'rgba(56, 189, 248, 0.55)',
-                background: 'rgba(56, 189, 248, 0.16)',
+                borderColor: 'rgba(56, 189, 248, 0.48)',
+                background: 'rgba(56, 189, 248, 0.14)',
               }}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                 <Layers size={15} color="#38BDF8" />
-                <span>จัดการฉาก & สถานที่</span>
+                <span>ฉากและสถานที่</span>
               </span>
               <span
                 className="badge-pill font-display"
                 style={{
-                  padding: '1px 7px',
-                  fontSize: '0.67rem',
+                  padding: '2px 8px',
+                  fontSize: '0.68rem',
                   color: '#7DD3FC',
-                  borderColor: 'rgba(56, 189, 248, 0.45)',
+                  borderColor: 'rgba(56, 189, 248, 0.42)',
                 }}
               >
                 {sceneCount} ฉาก
               </span>
             </button>
 
-            {/* ปุ่มโรงหลอมมอนสเตอร์/NPC & คลังแม่แบบ */}
+            {/* คลังโทเคน */}
             <button
               type="button"
               className="btn-ghost"
@@ -154,6 +200,7 @@ export default function GmToolsPopover({
                 onOpenTokenForge?.();
               }}
               style={{
+                minHeight: 38,
                 padding: '8px 10px',
                 fontSize: '0.78rem',
                 fontWeight: 700,
@@ -162,28 +209,28 @@ export default function GmToolsPopover({
                 justifyContent: 'space-between',
                 gap: 6,
                 color: '#FFE4E6',
-                borderColor: 'rgba(251, 113, 133, 0.55)',
-                background: 'rgba(251, 113, 133, 0.16)',
+                borderColor: 'rgba(251, 113, 133, 0.48)',
+                background: 'rgba(251, 113, 133, 0.14)',
               }}
             >
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
                 <Wand2 size={15} color="#FB7185" />
-                <span>โรงหลอม & คลังโทเคน</span>
+                <span>โรงหลอมโทเคน</span>
               </span>
               <span
                 className="badge-pill font-display"
                 style={{
-                  padding: '1px 7px',
-                  fontSize: '0.67rem',
+                  padding: '2px 8px',
+                  fontSize: '0.68rem',
                   color: '#FDA4AF',
-                  borderColor: 'rgba(251, 113, 133, 0.45)',
+                  borderColor: 'rgba(251, 113, 133, 0.42)',
                 }}
               >
                 {presetCount} แบบ
               </span>
             </button>
 
-            {/* ชุดเครื่องมือกระเป๋า & คลังแม่แบบไอเทม (Inventory & Economy) */}
+            {/* กระเป๋าปาร์ตี้ & คลังแม่แบบไอเทม */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
               <button
                 type="button"
@@ -193,19 +240,20 @@ export default function GmToolsPopover({
                   onOpenMasterBag?.();
                 }}
                 style={{
-                  padding: '7px 6px',
-                  fontSize: '0.72rem',
+                  minHeight: 36,
+                  padding: '7px 8px',
+                  fontSize: '0.74rem',
                   fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  gap: 5,
-                  color: '#FEF08A',
-                  borderColor: 'rgba(250, 204, 21, 0.5)',
-                  background: 'rgba(250, 204, 21, 0.14)',
+                  gap: 6,
+                  color: '#FEF3C7',
+                  borderColor: 'rgba(196, 146, 98, 0.56)',
+                  background: 'rgba(110, 68, 38, 0.42)',
                 }}
               >
-                <Package size={14} color="#FACC15" />
+                <Backpack size={14} color="#F5D08A" />
                 <span>กระเป๋าปาร์ตี้</span>
               </button>
 
@@ -217,24 +265,25 @@ export default function GmToolsPopover({
                   onOpenItemForge?.();
                 }}
                 style={{
-                  padding: '7px 6px',
-                  fontSize: '0.72rem',
+                  minHeight: 36,
+                  padding: '7px 8px',
+                  fontSize: '0.74rem',
                   fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 5,
                   color: '#A7F3D0',
-                  borderColor: 'rgba(52, 211, 153, 0.48)',
-                  background: 'rgba(52, 211, 153, 0.14)',
+                  borderColor: 'rgba(52, 211, 153, 0.45)',
+                  background: 'rgba(52, 211, 153, 0.13)',
                 }}
               >
                 <Gem size={14} color="#34D399" />
-                <span>คลังไอเทม ({itemTemplateCount})</span>
+                <span>คลังไอเทม {itemTemplateCount}</span>
               </button>
             </div>
 
-            {/* ชุดเครื่องมือแผนที่: พื้นหลัง/แสง + พู่กันกำแพง/ประตู */}
+            {/* พื้นหลังและแสง & พู่กันและประตู */}
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
               <button
                 type="button"
@@ -244,20 +293,21 @@ export default function GmToolsPopover({
                   onOpenMapSettings?.();
                 }}
                 style={{
-                  padding: '7px 6px',
-                  fontSize: '0.72rem',
+                  minHeight: 36,
+                  padding: '7px 8px',
+                  fontSize: '0.74rem',
                   fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 5,
                   color: '#FDE68A',
-                  borderColor: 'rgba(242, 198, 121, 0.5)',
-                  background: 'rgba(242, 198, 121, 0.12)',
+                  borderColor: 'rgba(242, 198, 121, 0.45)',
+                  background: 'rgba(242, 198, 121, 0.11)',
                 }}
               >
                 <MapIcon size={14} color="var(--gold)" />
-                <span>ฉาก & แสง</span>
+                <span>ฉากและแสง</span>
               </button>
 
               <button
@@ -268,24 +318,25 @@ export default function GmToolsPopover({
                   onToggleMapBrush?.();
                 }}
                 style={{
-                  padding: '7px 6px',
-                  fontSize: '0.72rem',
+                  minHeight: 36,
+                  padding: '7px 8px',
+                  fontSize: '0.74rem',
                   fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 5,
                   color: isMapBrushActive ? '#FFFBEB' : '#E9D5FF',
-                  borderColor: isMapBrushActive ? '#C084FC' : 'rgba(192, 132, 252, 0.45)',
-                  background: isMapBrushActive ? 'rgba(192, 132, 252, 0.3)' : 'rgba(192, 132, 252, 0.12)',
+                  borderColor: isMapBrushActive ? '#C084FC' : 'rgba(192, 132, 252, 0.42)',
+                  background: isMapBrushActive ? 'rgba(192, 132, 252, 0.28)' : 'rgba(192, 132, 252, 0.11)',
                 }}
               >
                 <Paintbrush size={14} color="#C084FC" />
-                <span>{isMapBrushActive ? 'ปิดพู่กัน' : 'พู่กัน & ประตู'}</span>
+                <span>{isMapBrushActive ? 'ปิดพู่กัน' : 'พู่กันและประตู'}</span>
               </button>
             </div>
 
-            {/* ปุ่มเปิดกล่องบรรยายเนื้อเรื่อง (Visual Novel Narrator) */}
+            {/* กล่องบทสนทนา */}
             <button
               type="button"
               className="btn-ghost"
@@ -294,23 +345,24 @@ export default function GmToolsPopover({
                 onOpenNarratorDialogue?.();
               }}
               style={{
+                minHeight: 36,
                 padding: '7px 10px',
-                fontSize: '0.77rem',
+                fontSize: '0.76rem',
                 fontWeight: 700,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 6,
                 color: '#FEF3C7',
-                borderColor: 'rgba(242, 198, 121, 0.42)',
-                background: 'rgba(242, 198, 121, 0.1)',
+                borderColor: 'rgba(242, 198, 121, 0.38)',
+                background: 'rgba(242, 198, 121, 0.09)',
               }}
             >
               <ScrollText size={14} color="var(--gold)" />
-              <span>เปิดกล่องบรรยาย / บทสนทนา</span>
+              <span>กล่องบทสนทนา</span>
             </button>
 
-            {/* ปุ่มเรียกทอยลูกเต๋า */}
+            {/* เรียกทอยลูกเต๋า */}
             <button
               type="button"
               className="btn-gold"
@@ -319,19 +371,20 @@ export default function GmToolsPopover({
                 onOpenRollRequest?.();
               }}
               style={{
+                minHeight: 38,
                 padding: '8px 10px',
-                fontSize: '0.79rem',
+                fontSize: '0.78rem',
                 fontWeight: 700,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'center',
                 gap: 6,
-                background: 'linear-gradient(135deg, #38BDF8, #C084FC)',
+                background: 'linear-gradient(135deg, #7DD3FC, #C4B5FD)',
                 color: '#0D101B',
               }}
             >
               <Megaphone size={15} />
-              <span>{hasActiveRollPrompt ? 'สร้างคำขอทอยใหม่' : 'เรียกทอยลูกเต๋า (Skill Check)'}</span>
+              <span>{hasActiveRollPrompt ? 'สร้างคำขอทอยใหม่' : 'เรียกทอยลูกเต๋า'}</span>
             </button>
 
             {combatPhase === 'idle' && (
@@ -339,24 +392,24 @@ export default function GmToolsPopover({
                 type="button"
                 className="btn-gold"
                 disabled={isPrepMode}
-                title={isPrepMode ? 'กรุณากลับไปฉากหลักหรือฉายฉากนี้ก่อนเริ่มการต่อสู้' : 'เปิดเฟสทอย Initiative บนฉากหลัก'}
+                title={isPrepMode ? 'กลับไปฉากหลักก่อนเริ่มการต่อสู้' : 'เริ่มการต่อสู้'}
                 onClick={() => {
                   onStartCombat();
                   onClose();
                 }}
                 style={{
+                  minHeight: 38,
                   padding: '8px 10px',
-                  fontSize: '0.79rem',
+                  fontSize: '0.78rem',
                   fontWeight: 700,
                   display: 'inline-flex',
                   alignItems: 'center',
                   justifyContent: 'center',
                   gap: 6,
-                  opacity: isPrepMode ? 0.42 : 1,
                 }}
               >
                 <Swords size={15} />
-                <span>{isPrepMode ? 'กลับฉากหลักก่อนเริ่มศึก' : 'เริ่มฉากต่อสู้ (Initiative)'}</span>
+                <span>{isPrepMode ? 'กลับฉากหลักก่อนเริ่มศึก' : 'เริ่มการต่อสู้'}</span>
               </button>
             )}
 
@@ -365,22 +418,23 @@ export default function GmToolsPopover({
               className="btn-ghost"
               onClick={onToggleBypass}
               style={{
+                minHeight: 36,
                 padding: '7px 10px',
                 fontSize: '0.76rem',
                 fontWeight: 700,
                 display: 'inline-flex',
                 alignItems: 'center',
                 justifyContent: 'space-between',
-                borderColor: gmBypass ? '#FB923C' : 'rgba(110, 231, 183, 0.45)',
-                background: gmBypass ? 'rgba(251, 146, 60, 0.2)' : 'rgba(110, 231, 183, 0.1)',
+                borderColor: gmBypass ? '#FB923C' : 'rgba(110, 231, 183, 0.42)',
+                background: gmBypass ? 'rgba(251, 146, 60, 0.18)' : 'rgba(110, 231, 183, 0.09)',
                 color: gmBypass ? '#FDBA74' : '#6EE7B7',
               }}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
                 {gmBypass ? <ShieldOff size={14} /> : <ShieldCheck size={14} />}
-                {gmBypass ? 'โหมด Bypass (จัดฉาก)' : 'โหมดกติกาจริง'}
+                <span>{gmBypass ? 'โหมดจัดฉาก' : 'โหมดกติกาจริง'}</span>
               </span>
-              <span style={{ fontSize: '0.67rem', opacity: 0.85 }}>สลับ</span>
+              <span style={{ fontSize: '0.68rem', opacity: 0.82 }}>สลับ</span>
             </button>
 
             <button
@@ -391,8 +445,10 @@ export default function GmToolsPopover({
                 onClose();
               }}
               style={{
+                minHeight: 36,
                 padding: '7px 10px',
                 fontSize: '0.76rem',
+                fontWeight: 600,
                 color: '#6EE7B7',
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -400,12 +456,12 @@ export default function GmToolsPopover({
                 gap: 6,
               }}
             >
-              <Tent size={14} /> ตั้งแคมป์พักผ่อน (ฟื้นเต็ม)
+              <Tent size={14} /> พักผ่อนฟื้นเต็ม
             </button>
 
-            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 8, display: 'grid', gap: 6 }}>
+            <div style={{ borderTop: '1px solid var(--border-subtle)', paddingTop: 9, display: 'grid', gap: 6 }}>
               <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
-                เสกด่วนลงฉากนี้{isPrepMode ? ' (โหมดเตรียมฉาก)' : ''}
+                {isPrepMode ? 'เสกด่วนในฉากเตรียม' : 'เสกด่วนลงฉาก'}
               </span>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
                 {quickSpawns.map((preset) => (
@@ -415,16 +471,18 @@ export default function GmToolsPopover({
                     className="btn-ghost"
                     onClick={() => onQuickSpawn(preset)}
                     style={{
+                      minHeight: 36,
                       padding: '6px 8px',
-                      fontSize: '0.74rem',
+                      fontSize: '0.75rem',
+                      fontWeight: 600,
                       display: 'inline-flex',
                       alignItems: 'center',
                       justifyContent: 'center',
-                      gap: 5,
+                      gap: 6,
                     }}
                   >
-                    <Plus size={13} color={preset.color} />
-                    <span>{preset.icon} {preset.label}</span>
+                    <QuickSpawnIcon role={preset.role} color={preset.color} />
+                    <span>{preset.label}</span>
                   </button>
                 ))}
               </div>
