@@ -268,10 +268,9 @@ export function jitterPitch(freq, pct = 0.018) {
 }
 
 // =========================================================================
-// ORGANIC NATURE SYNTHS (นาเดีย: ไม้ไผ่ / มาริมบา / หยดน้ำ / กิ่งไม้แตก — ก้องน้อยเป็นธรรมชาติ)
+// ORGANIC NATURE SYNTHS (นาเดีย: ไม้ไผ่ / หยดน้ำ / กิ่งไม้ + ฐานเสียงพฤกษานุ่มคลอ)
 // =========================================================================
 
-// 1. เสียงไม้เคาะ / มาริมบา / ระนาดไม้ไผ่ (Woody Marimba — เนื้อไม้อบอุ่น สั้นกระชับ ไร้โลหะ)
 export function playWoodMarimba(
   engine,
   { freq = 349.23, start = 0, duration = 0.34, gain = 0.16, wet = 0.28, pan = 0 } = {}
@@ -280,7 +279,6 @@ export function playWoodMarimba(
   const now = ctx.currentTime + Math.max(0, start);
   const f0 = jitterPitch(freq, 0.012);
 
-  // ตัวไม้หลัก (Fundamental Sine)
   const body = ctx.createOscillator();
   const bodyAmp = ctx.createGain();
   body.type = 'sine';
@@ -296,7 +294,6 @@ export function playWoodMarimba(
   body.start(now);
   body.stop(now + duration + 0.04);
 
-  // หัวไม้กระทบ (4th Harmonic สั้นมาก 40ms — เอกลักษณ์เสียงไม้ไผ่/มาริมบา)
   const mallet = ctx.createOscillator();
   const mAmp = ctx.createGain();
   mallet.type = 'triangle';
@@ -312,7 +309,6 @@ export function playWoodMarimba(
   mallet.stop(now + 0.06);
 }
 
-// 2. เสียงหยดน้ำค้างเด้งขึ้น (Water Droplet "ติ๋ง/ป๋อง!" — กวาดพิตช์ขึ้นเร็ว ชุ่มฉ่ำ แยกขาดจากคริสตัล)
 export function playWaterDroplet(
   engine,
   { startFreq = 460, endFreq = null, start = 0, duration = 0.11, gain = 0.15, wet = 0.36, pan = 0 } = {}
@@ -338,7 +334,6 @@ export function playWaterDroplet(
   osc.stop(now + duration + 0.03);
 }
 
-// 3. เสียงกิ่งไม้ลั่น / เถาวัลย์รัดแตก (Dry Twig Snap — สั้น คม ดิบแบบป่าไม้)
 export function playTwigSnap(
   engine,
   { start = 0, freq = 2100, gain = 0.2, wet = 0.2, pan = 0 } = {}
@@ -346,7 +341,6 @@ export function playTwigSnap(
   const { ctx } = engine;
   const now = ctx.currentTime + Math.max(0, start);
 
-  // เสียงเปลือกไม้ลั่นสั้นกริบ
   playFilteredNoise(engine, {
     filterType: 'bandpass',
     freq: jitterPitch(freq, 0.15),
@@ -361,7 +355,6 @@ export function playTwigSnap(
     soft: false,
   });
 
-  // แรงไม้ดีดต่ำสั้นๆ
   const osc = ctx.createOscillator();
   const amp = ctx.createGain();
   osc.type = 'triangle';
@@ -377,11 +370,70 @@ export function playTwigSnap(
   osc.stop(now + 0.05);
 }
 
+// เสียงคลอพฤกษานุ่มละมุนอุ่นๆ (Lush Flora Pad — กรอง Lowpass อุ่น ไม่แหลม ไม่เวิ้งว้างแบบอวกาศ)
+export function playLushFloraPad(
+  engine,
+  {
+    freqs = [349.23, 440.0, 523.25],
+    start = 0,
+    duration = 1.05,
+    attack = 0.16,
+    gain = 0.085,
+    wet = 0.58,
+  } = {}
+) {
+  const { ctx } = engine;
+  const now = ctx.currentTime + Math.max(0, start);
+  const count = Math.max(1, freqs.length);
+
+  freqs.forEach((freq, idx) => {
+    const f0 = jitterPitch(freq, 0.006);
+    const pan = count > 1 ? ((idx / (count - 1)) * 2 - 1) * 0.42 : 0;
+
+    const osc1 = ctx.createOscillator();
+    const osc2 = ctx.createOscillator();
+    const lp = ctx.createBiquadFilter();
+    const amp = ctx.createGain();
+
+    osc1.type = 'sine';
+    osc2.type = 'triangle';
+    osc1.frequency.setValueAtTime(Math.max(60, f0), now);
+    osc2.frequency.setValueAtTime(Math.max(60, f0), now);
+    osc1.detune.setValueAtTime(-4.5, now);
+    osc2.detune.setValueAtTime(4.5, now);
+
+    const o2Gain = ctx.createGain();
+    o2Gain.gain.value = 0.35;
+
+    lp.type = 'lowpass';
+    lp.Q.value = 0.9;
+    lp.frequency.setValueAtTime(620, now);
+    lp.frequency.exponentialRampToValueAtTime(1450, now + Math.min(duration * 0.45, attack + 0.25));
+    lp.frequency.exponentialRampToValueAtTime(520, now + duration);
+
+    const noteGain = (gain / Math.sqrt(count)) * 0.92;
+    amp.gain.setValueAtTime(0.0001, now);
+    amp.gain.exponentialRampToValueAtTime(Math.max(0.0008, noteGain), now + Math.max(0.025, attack));
+    amp.gain.setValueAtTime(noteGain * 0.85, now + Math.max(attack + 0.02, duration * 0.6));
+    amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+    osc1.connect(lp);
+    osc2.connect(o2Gain);
+    o2Gain.connect(lp);
+    lp.connect(amp);
+    routeWithReverb(engine, amp, wet, pan);
+
+    osc1.start(now);
+    osc2.start(now);
+    osc1.stop(now + duration + 0.06);
+    osc2.stop(now + duration + 0.06);
+  });
+}
+
 // =========================================================================
-// SCI-FI CELESTIAL SYNTHS (เอลิเซีย: เลเซอร์ดาวตก / แรงโน้มถ่วง / นาฬิกาเหล็ก / ฆ้องดารา / พลาสมา)
+// SCI-FI CELESTIAL SYNTHS (เอลิเซีย: เลเซอร์ / แรงโน้มถ่วง / ฆ้อง / นาฬิกา + เสียงวิ้ดวึ้งวุดวาด)
 // =========================================================================
 
-// 4. เสียงดาวตกเลเซอร์พุ่งดิ่ง (Laser Starlight Zip "ปิ้ว-ซิ่ว!" — ไซไฟคมกริบ ไม่ใช่ลม/พิณ)
 export function playLaserZip(
   engine,
   { start = 0, startFreq = 3200, endFreq = 360, duration = 0.14, gain = 0.11, wet = 0.68, pan = 0 } = {}
@@ -414,7 +466,159 @@ export function playLaserZip(
   osc.stop(now + duration + 0.04);
 }
 
-// 5. เสียงแรงโน้มถ่วงหลุมดำดึงพิตช์ดิ่งลง (Deep Gravity Warp — ต่ำลึกลึกลับสไตล์อวกาศ)
+// เสียง "วุด-วาด!" แหวกอวกาศแบบสเตอริโอ Doppler (Resonant Sweep + Whistle Tail)
+export function playCosmicWhooshSweep(
+  engine,
+  {
+    start = 0,
+    duration = 0.34,
+    startFreq = 460,
+    peakFreq = 3600,
+    endFreq = 320,
+    whistleStart = 1950,
+    whistlePeak = 3100,
+    whistleEnd = 540,
+    q = 3.2,
+    gain = 0.18,
+    wet = 0.78,
+    panStart = -0.65,
+    panEnd = 0.65,
+  } = {}
+) {
+  const { ctx } = engine;
+  const now = ctx.currentTime + Math.max(0, start);
+
+  // ชั้น 1: ลมอวกาศ High-Q กวาดถี่ๆ พุ่งผ่านซ้าย-ขวา ("วู้ด-วาด!")
+  const src = ctx.createBufferSource();
+  src.buffer = getPinkNoiseBuffer(ctx);
+  const bp = ctx.createBiquadFilter();
+  bp.type = 'bandpass';
+  bp.Q.value = q;
+  bp.frequency.setValueAtTime(Math.max(90, startFreq), now);
+  bp.frequency.exponentialRampToValueAtTime(Math.max(140, peakFreq), now + duration * 0.42);
+  bp.frequency.exponentialRampToValueAtTime(Math.max(90, endFreq), now + duration);
+
+  const nAmp = ctx.createGain();
+  nAmp.gain.setValueAtTime(0.0001, now);
+  nAmp.gain.exponentialRampToValueAtTime(Math.max(0.001, gain), now + duration * 0.32);
+  nAmp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  src.connect(bp);
+  bp.connect(nAmp);
+
+  // ชั้น 2: เสียงหวีดแสงดาวโค้งตามแนวลม ("วิ้ด-วู้ด!")
+  const osc = ctx.createOscillator();
+  const oAmp = ctx.createGain();
+  osc.type = 'sine';
+  osc.frequency.setValueAtTime(Math.max(120, jitterPitch(whistleStart, 0.04)), now);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(180, whistlePeak), now + duration * 0.38);
+  osc.frequency.exponentialRampToValueAtTime(Math.max(100, whistleEnd), now + duration);
+
+  oAmp.gain.setValueAtTime(0.0001, now);
+  oAmp.gain.exponentialRampToValueAtTime(Math.max(0.0008, gain * 0.36), now + duration * 0.28);
+  oAmp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  osc.connect(oAmp);
+
+  const mix = ctx.createGain();
+  mix.gain.value = 1.0;
+  nAmp.connect(mix);
+  oAmp.connect(mix);
+
+  let out = mix;
+  if (typeof ctx.createStereoPanner === 'function') {
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(Math.max(-0.9, Math.min(0.9, panStart)), now);
+    panner.pan.linearRampToValueAtTime(Math.max(-0.9, Math.min(0.9, panEnd)), now + duration);
+    mix.connect(panner);
+    out = panner;
+  }
+  routeWithReverb(engine, out, wet, 0);
+
+  src.start(now, Math.random() * 0.7);
+  osc.start(now);
+  src.stop(now + duration + 0.05);
+  osc.stop(now + duration + 0.05);
+}
+
+// เสียง "วิ้ด-วึ้ง~" กวาดพิตช์โค้งระยิบระยับสไตล์เวทดวงดาว (Shimmering Star Glissando)
+export function playStarGlissando(
+  engine,
+  {
+    start = 0,
+    duration = 0.42,
+    startFreq = 680,
+    peakFreq = 2480,
+    endFreq = 1320,
+    vibratoHz = 17,
+    gain = 0.095,
+    wet = 0.88,
+    panStart = -0.45,
+    panEnd = 0.45,
+  } = {}
+) {
+  const { ctx } = engine;
+  const now = ctx.currentTime + Math.max(0, start);
+
+  const carrier = ctx.createOscillator();
+  const shimmer = ctx.createOscillator();
+  const shGain = ctx.createGain();
+  const lfo = ctx.createOscillator();
+  const lfoGain = ctx.createGain();
+  const amp = ctx.createGain();
+
+  carrier.type = 'sine';
+  shimmer.type = 'triangle';
+
+  const f0 = Math.max(120, jitterPitch(startFreq, 0.03));
+  const fp = Math.max(180, jitterPitch(peakFreq, 0.03));
+  const fe = Math.max(120, jitterPitch(endFreq, 0.03));
+
+  carrier.frequency.setValueAtTime(f0, now);
+  carrier.frequency.exponentialRampToValueAtTime(fp, now + duration * 0.44);
+  carrier.frequency.exponentialRampToValueAtTime(fe, now + duration);
+
+  shimmer.frequency.setValueAtTime(f0 * 2.004, now);
+  shimmer.frequency.exponentialRampToValueAtTime(fp * 2.004, now + duration * 0.44);
+  shimmer.frequency.exponentialRampToValueAtTime(fe * 2.004, now + duration);
+
+  shGain.gain.setValueAtTime(0.26, now);
+  shGain.gain.exponentialRampToValueAtTime(0.05, now + duration);
+
+  // Vibrato ไวๆ เพิ่มประกาย "วึ้งง~" แบบเวทแสงดาว
+  lfo.type = 'sine';
+  lfo.frequency.setValueAtTime(vibratoHz, now);
+  lfoGain.gain.setValueAtTime(fp * 0.018, now);
+  lfo.connect(lfoGain);
+  lfoGain.connect(carrier.frequency);
+  lfoGain.connect(shimmer.frequency);
+
+  amp.gain.setValueAtTime(0.0001, now);
+  amp.gain.exponentialRampToValueAtTime(Math.max(0.0008, gain), now + duration * 0.22);
+  amp.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+
+  carrier.connect(amp);
+  shimmer.connect(shGain);
+  shGain.connect(amp);
+
+  let out = amp;
+  if (typeof ctx.createStereoPanner === 'function') {
+    const panner = ctx.createStereoPanner();
+    panner.pan.setValueAtTime(Math.max(-0.9, Math.min(0.9, panStart)), now);
+    panner.pan.linearRampToValueAtTime(Math.max(-0.9, Math.min(0.9, panEnd)), now + duration);
+    amp.connect(panner);
+    out = panner;
+  }
+  routeWithReverb(engine, out, wet, 0);
+
+  carrier.start(now);
+  shimmer.start(now);
+  lfo.start(now);
+  carrier.stop(now + duration + 0.06);
+  shimmer.stop(now + duration + 0.06);
+  lfo.stop(now + duration + 0.06);
+}
+
 export function playGravityWarp(
   engine,
   { start = 0, startFreq = 165, endFreq = 44, duration = 0.55, wobbleHz = 9, gain = 0.16, wet = 0.82 } = {}
@@ -458,7 +662,6 @@ export function playGravityWarp(
   lfo.stop(now + duration + 0.06);
 }
 
-// 6. เสียงฆ้อง/ระฆังเหล็กดาราจักร (Inharmonic Celestial Gong — ขลัง เวิ้งว้าง ทุ้มก้องยาว)
 export function playCelestialGong(
   engine,
   { freq = 220, start = 0, duration = 1.65, gain = 0.13, wet = 0.92, pan = 0 } = {}
@@ -494,7 +697,6 @@ export function playCelestialGong(
   });
 }
 
-// 7. เสียงฟันเฟือง / เข็มนาฬิกาเหล็ก (Mechanical Clock Tick/Tock — แห้ง คม ชัดจังหวะ)
 export function playClockTick(
   engine,
   { start = 0, high = true, gain = 0.18, wet = 0.26, pan = 0 } = {}
@@ -502,7 +704,6 @@ export function playClockTick(
   const { ctx } = engine;
   const now = ctx.currentTime + Math.max(0, start);
 
-  // เสียงคลิกเหล็กสั้นมาก 16ms
   playFilteredNoise(engine, {
     filterType: 'highpass',
     freq: high ? 4600 : 3100,
@@ -532,7 +733,6 @@ export function playClockTick(
   osc.stop(now + 0.045);
 }
 
-// 8. เสียงลำแสงพลาสมาสั่นพัลส์ (Pulsing Plasma Laser Beam — สำหรับลำแสงมังกรอวกาศ)
 export function playPulsingBeam(
   engine,
   { start = 0, duration = 1.25, baseFreq = 128, endFreq = 72, pulseHz = 18, gain = 0.18, wet = 0.78 } = {}
@@ -599,7 +799,7 @@ export function playWoodFlute(
     attack = 0.065,
     gain = 0.11,
     breathGain = 0.055,
-    wet = 0.55,
+    wet = 0.52,
     pan = 0,
   } = {}
 ) {
