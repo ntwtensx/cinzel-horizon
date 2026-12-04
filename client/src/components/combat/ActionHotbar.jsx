@@ -1,27 +1,29 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-  Crosshair,
-  Unlock,
-  Flame,
-  Lock,
-  ShieldAlert,
-  Footprints,
-  Zap,
-  CheckCircle2,
-  X,
-  Sparkles,
-  Swords,
-  Shield,
-  Heart,
-  Wind,
-  HelpCircle,
-  BookOpen,
   AlertTriangle,
-  SkipForward,
-  Loader2,
-  ChevronUp,
+  BookOpen,
+  CheckCircle2,
   ChevronDown,
+  ChevronUp,
+  Crosshair,
+  Flame,
+  Footprints,
+  Heart,
+  HelpCircle,
+  Loader2,
+  Lock,
+  Shield,
+  ShieldAlert,
+  SkipForward,
+  Skull,
+  Sparkles,
+  Star,
+  Swords,
+  Unlock,
+  Wind,
+  X,
+  Zap,
 } from 'lucide-react';
 import {
   BOARD_CONFIG,
@@ -48,6 +50,13 @@ import {
 } from '../../store/useMapStore.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
+
+function cleanUiText(raw) {
+  return String(raw || '')
+    .replace(/[():;]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
 
 function RoleIcon({ roleKey, size = 13, color }) {
   switch (roleKey) {
@@ -84,13 +93,13 @@ function getTargetingHint(ability) {
 
   if (shape === 'tile') return `แตะช่องพื้นว่างในระยะ ${r} ft เพื่อวาร์ป`;
   if (shape === 'line') {
-    return `แตะเลือกทิศทางบนกระดานสำหรับลำแสงกว้าง ${spec.widthFt ?? 3} ช่อง (สุดขอบแมพ)`;
+    return `แตะเลือกทิศทางบนกระดาน ลำแสงกว้าง ${spec.widthFt ?? 3} ช่องสุดขอบแมพ`;
   }
-  if (shape === 'circle') return `แตะช่องพื้นหรือเป้าหมายในระยะ ${r} ft เพื่อวางพื้นที่ ${dim}×${dim}`;
-  if (shape === 'self_aura') return `พื้นที่รอบตัว ${dim}×${dim} (รัศมี ${rad} ft) — กดยืนยันเพื่อร่าย`;
-  if (shape === 'self') return 'มีผลกับตัวเองทันที — กดยืนยันเพื่อร่าย';
+  if (shape === 'circle') return `แตะช่องพื้นหรือเป้าหมายในระยะ ${r} ft พื้นที่ ${dim}×${dim}`;
+  if (shape === 'self_aura') return `พื้นที่รอบตัว ${dim}×${dim} รัศมี ${rad} ft กดยืนยันเพื่อร่าย`;
+  if (shape === 'self') return 'มีผลกับตัวเองทันที กดยืนยันเพื่อร่าย';
   if (spec.affects === 'allies') return `แตะเพื่อนร่วมทีมหรือตัวเองในระยะ ${r} ft`;
-  return `แตะศัตรูในกรอบระยะ ${r} ft เพื่อโจมตี`;
+  return `แตะศัตรูในระยะ ${r} ft เพื่อโจมตี`;
 }
 
 function formatCardRangeLabel(ab) {
@@ -155,7 +164,6 @@ export default function ActionHotbar({ character }) {
     combatPhase === 'active' && myToken && currentEntry?.tokenId === myToken.id
   );
 
-  // เริ่มต้นเปิดเฉพาะตอนเป็นเทิร์นของตัวเอง และพับอัตโนมัติเมื่ออยู่นอกเทิร์น
   const [expanded, setExpanded] = useState(isMyTurn);
   const prevIsMyTurnRef = useRef(isMyTurn);
 
@@ -166,7 +174,6 @@ export default function ActionHotbar({ character }) {
     }
   }, [isMyTurn]);
 
-  // ไม่บังคับกางแถบสกิลเต็มใบหากกำลังเลือกช่องวาร์ปจาก Reaction Modal (MOB#2)
   useEffect(() => {
     const isReactionTileWarp = Boolean(
       targetingAbility?.fromReactionPromptId &&
@@ -205,10 +212,18 @@ export default function ActionHotbar({ character }) {
 
   if (combatPhase !== 'active' || !blueprint || !room?.code || !myToken) return null;
 
+  // สีหลัก 1 สี และพาเลตต์ 3 สีสำหรับพื้นหลังไล่เฉดบางๆ ประจำตัวละคร
+  const primaryColor = blueprint.color || '#F2C679';
+  const [p1, p2, p3] =
+    Array.isArray(blueprint.palette) && blueprint.palette.length >= 3
+      ? blueprint.palette
+      : [primaryColor, primaryColor, '#1D2A43'];
+  const hotbarSurfaceBg = `linear-gradient(125deg, ${p1}24 0%, ${p2}1C 52%, ${p3}2B 100%), rgba(16, 19, 31, 0.92)`;
+  const cardSurfaceBg = `linear-gradient(135deg, ${p1}1A 0%, ${p2}14 52%, ${p3}22 100%), rgba(12, 14, 24, 0.88)`;
+
   const isSelfDead = (myToken.hp ?? 0) <= 0;
   const myEntry = order.find((o) => o.tokenId === myToken.id);
 
-  // ล็อกปุ่มจบเทิร์นชั่วคราวขณะที่สกิลของผู้เล่นเองกำลังทอยเต๋า/กางวงเวท/ยิงลำแสง
   const isMyCastAnimating = vfxList.some(
     (v) => v.casterId === myToken.id && Boolean(vfxOverrides[v.id])
   );
@@ -222,7 +237,7 @@ export default function ActionHotbar({ character }) {
 
   const maxEnergy = Math.max(1, Number(myToken.maxEnergy ?? blueprint.resource?.max ?? 6));
   const currentEnergy = Math.max(0, Math.min(maxEnergy, Number(myToken.energy ?? maxEnergy)));
-  const energyColor = blueprint.resource?.color || '#38BDF8';
+  const energyColor = primaryColor;
   const burstPct = Math.max(0, Math.min(100, Number(myToken.burstGauge ?? 0)));
 
   const myStatuses = myToken.statuses || [];
@@ -248,7 +263,6 @@ export default function ActionHotbar({ character }) {
     ? getDisplayTokenName(currentEntryToken, false)
     : currentEntry?.name || '...';
 
-  // คำนวณ AVS / DIS อัตโนมัติจากบัฟและสถานะเพื่อแจ้งผู้เล่นบนปุ่มโหมดทอย (FE#16)
   const hasAutoAvs =
     myStatuses.some((s) => s.id === 'valor_avs' || s.id === 'stealth') ||
     Boolean(
@@ -271,53 +285,52 @@ export default function ActionHotbar({ character }) {
     }, 550);
   };
 
-  // คืนเหตุผลการล็อกสกิลให้ตรง 100% กับเงื่อนไขฝั่งเซิร์ฟเวอร์ (FE#11, FE#12)
   const getAbilityLockReason = (ability) => {
-    if (isSelfDead) return 'ตัวละครของคุณสิ้นชีพแล้ว ไม่สามารถออกแอ็กชันได้';
+    if (isSelfDead) return 'ตัวละครสิ้นชีพแล้ว ไม่สามารถใช้งานได้';
     if (actionLock) {
-      return `🚫 ติดสถานะ "${actionLock.label}" ไม่สามารถโจมตีหรือใช้สกิลได้`;
+      return `ติดสถานะ ${actionLock.label} ไม่สามารถใช้สกิลได้`;
     }
 
     if (ability.flags?.movement === 'dash_to_target' && moveLock) {
-      return `⛓️ ติดสถานะ "${moveLock.label}" ไม่สามารถพุ่งประชิดได้`;
+      return `ติดสถานะ ${moveLock.label} ไม่สามารถพุ่งประชิดได้`;
     }
 
     if (ability.roll?.effectType === 'aegis_dome' && ability.flags?.maxOneDome && hasActiveDome) {
-      return '🛡️ ม่านดารากาลพิทักษ์เดิมยังไม่แตก! ไม่สามารถสร้างโดมซ้อนได้';
+      return 'ม่านดารากาลพิทักษ์เดิมยังทำงานอยู่ ไม่สามารถสร้างซ้อนได้';
     }
 
     const costMeta = formatAbilityCost(ability, myToken);
     if (costMeta.insufficient) {
       return costMeta.type === 'burst'
-        ? `เกจ Burst ยังไม่เต็ม 100% (ปัจจุบัน ${burstPct}%)`
+        ? `เกจ Burst ยังไม่เต็ม 100% ปัจจุบัน ${burstPct}%`
         : costMeta.type === 'energy'
-          ? `พลังงานไม่พอ! ต้องการ ${costMeta.amount} ช่อง (ปัจจุบันมี ${currentEnergy}/${maxEnergy})`
+          ? `พลังงานไม่พอ ต้องการ ${costMeta.amount} ช่อง ปัจจุบัน ${currentEnergy}/${maxEnergy}`
           : `ใช้ท่า ${ability.nameTh} ครบโควต้าแล้ว`;
     }
 
     const isReaction = ability.category === 'reaction';
     if (isReaction) {
       if (reactionUsed) {
-        return 'ใช้โควต้า Reaction ในรอบนี้ไปแล้ว (รีเซ็ตเมื่อถึงเทิร์นหน้า)';
+        return 'ใช้โควต้า Reaction ในรอบนี้ไปแล้ว';
       }
       if (isMyTurn) {
         const canUseOwnTurn =
           Boolean(ability.flags?.usableInOwnTurn) || ability.flags?.trigger === 'ANYTIME';
         if (!canUseOwnTurn) {
-          return `ท่า Reaction "${ability.nameTh}" ใช้ได้เฉพาะจังหวะสวนกลับนอกเทิร์นเท่านั้น`;
+          return `ท่า Reaction ${ability.nameTh} ใช้ได้เฉพาะนอกเทิร์นเท่านั้น`;
         }
       }
       return '';
     }
 
     if (reactionPrompt?.pendingAttack) {
-      return '⏳ กำลังอยู่ในช่วงรอ Reaction ของศัตรู (ใช้ได้เฉพาะท่า Reaction)';
+      return 'รอจังหวะตอบสนองของเป้าหมาย ใช้ได้เฉพาะท่า Reaction';
     }
     if (!isMyTurn) {
-      return 'ยังไม่ถึงเทิร์นของคุณ (นอกเทิร์นใช้ได้เฉพาะท่า Reaction)';
+      return 'ยังไม่ถึงเทิร์นของคุณ นอกเทิร์นใช้ได้เฉพาะท่า Reaction';
     }
     if (actionUsed) {
-      return 'ใช้ Main Action ในเทิร์นนี้ไปแล้ว! กรุณาเดินต่อให้ครบระยะ หรือกด "จบเทิร์น"';
+      return 'ใช้ Main Action ในเทิร์นนี้ไปแล้ว เดินต่อหรือกดจบเทิร์น';
     }
     return '';
   };
@@ -390,7 +403,6 @@ export default function ActionHotbar({ character }) {
     });
   };
 
-  // คำนวณเป้าหมายแทรกอัตโนมัติหากกด Reaction จาก Hotbar ระหว่าง Pending Attack (FE#15)
   const resolvePendingReactionAutoTarget = (ab) => {
     if (!reactionPrompt?.pendingAttack) return null;
     const shape = ab.targeting?.shape || 'single';
@@ -401,7 +413,11 @@ export default function ActionHotbar({ character }) {
     if (affects === 'allies') {
       const targetId = reactionPrompt.targetTokenId || myToken.id;
       const targetTok = tokens.find((t) => t.id === targetId && (t.hp ?? 0) > 0) || null;
-      if (targetTok && targetTok.role === myToken.role && (rangeFt <= 0 || getTokenDistanceFt(myToken, targetTok) <= rangeFt)) {
+      if (
+        targetTok &&
+        targetTok.role === myToken.role &&
+        (rangeFt <= 0 || getTokenDistanceFt(myToken, targetTok) <= rangeFt)
+      ) {
         return { tokenId: targetTok.id, name: targetTok.name };
       }
       return null;
@@ -471,14 +487,14 @@ export default function ActionHotbar({ character }) {
             : null;
       if (aim) {
         canQuickConfirm = true;
-        quickConfirmLabel = `ยิงลำแสงทิศ (${aim.col}, ${aim.row})`;
+        quickConfirmLabel = `ยิงลำแสงช่อง ${aim.col} · ${aim.row}`;
         quickConfirmPayload = { targetId: myToken.id, targetTile: aim };
       }
     } else if (armedShape === 'tile' && hoverTile && isInsideBoard(hoverTile.col, hoverTile.row, mapCols, mapRows)) {
       const dist = getGridDistanceFt(Math.round(myToken.col), Math.round(myToken.row), hoverTile.col, hoverTile.row);
       if (dist > 0 && (armedRange <= 0 || dist <= armedRange)) {
         canQuickConfirm = true;
-        quickConfirmLabel = `วาร์ปไปช่อง (${hoverTile.col}, ${hoverTile.row})`;
+        quickConfirmLabel = `วาร์ปไปช่อง ${hoverTile.col} · ${hoverTile.row}`;
         quickConfirmPayload = { targetId: myToken.id, targetTile: hoverTile };
       }
     } else if (armedShape === 'circle') {
@@ -492,7 +508,7 @@ export default function ActionHotbar({ character }) {
         const dist = getGridDistanceFt(Math.round(myToken.col), Math.round(myToken.row), center.col, center.row);
         if (armedRange <= 0 || dist <= armedRange) {
           canQuickConfirm = true;
-          quickConfirmLabel = `ร่ายลงช่อง (${center.col}, ${center.row})`;
+          quickConfirmLabel = `ร่ายลงช่อง ${center.col} · ${center.row}`;
           quickConfirmPayload = { targetId: selectedToken?.id || myToken.id, targetTile: center };
         }
       }
@@ -507,7 +523,7 @@ export default function ActionHotbar({ character }) {
       const inRange = armedRange <= 0 || selectedToken.id === myToken.id || dist <= armedRange;
       if (validSide && inRange) {
         canQuickConfirm = true;
-        quickConfirmLabel = `ร่ายใส่ ${selectedToken.icon} ${selectedDisplayName}`;
+        quickConfirmLabel = `ร่ายใส่ ${selectedDisplayName}`;
         quickConfirmPayload = { targetId: selectedToken.id, targetTile: null };
       }
     }
@@ -536,9 +552,9 @@ export default function ActionHotbar({ character }) {
       : rollMode === 'dis'
         ? 'DIS'
         : hasAutoAvs && hasAutoDis
-          ? 'ปกติ (หักล้าง)'
+          ? 'ปกติ หักล้าง'
           : hasAutoAvs
-            ? 'ปกติ · AVS✦'
+            ? 'ปกติ · AVS'
             : hasAutoDis
               ? 'ปกติ · DIS'
               : 'ปกติ';
@@ -547,7 +563,6 @@ export default function ActionHotbar({ character }) {
     <>
       <AnimatePresence mode="wait" initial={false}>
         {!expanded ? (
-          /* โหมดพับเก็บ (Compact Drawer Pill) */
           <motion.div
             key="hotbar-collapsed"
             initial={{ opacity: 0, y: 12 }}
@@ -567,9 +582,9 @@ export default function ActionHotbar({ character }) {
                 }
               }}
               className="glass-panel hud-interactive"
-              title="แตะเพื่อเปิดแถบสกิลและรายละเอียด"
+              title="แตะเพื่อเปิดแถบสกิล"
               style={{
-                padding: '6px 11px',
+                padding: '6px 12px',
                 minHeight: 38,
                 display: 'inline-flex',
                 alignItems: 'center',
@@ -577,16 +592,16 @@ export default function ActionHotbar({ character }) {
                 gap: 9,
                 maxWidth: '100%',
                 cursor: 'pointer',
-                borderColor: isMyTurn
-                  ? `${blueprint.color}99`
-                  : !reactionUsed
-                    ? 'rgba(251, 146, 60, 0.42)'
-                    : 'var(--border-subtle)',
-                boxShadow: isMyTurn ? `0 0 18px ${blueprint.color}33` : undefined,
+                background: hotbarSurfaceBg,
+                boxShadow: isMyTurn ? `0 0 20px ${primaryColor}3D` : undefined,
               }}
             >
               <div style={{ display: 'inline-flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                <Swords size={14} color={isMyTurn ? blueprint.color || 'var(--gold)' : 'var(--text-muted)'} />
+                {isSelfDead ? (
+                  <Skull size={14} color="#FDA4AF" />
+                ) : (
+                  <Swords size={14} color={isMyTurn ? primaryColor : 'var(--text-muted)'} />
+                )}
                 <span
                   style={{
                     fontSize: '0.76rem',
@@ -599,10 +614,10 @@ export default function ActionHotbar({ character }) {
                   }}
                 >
                   {isSelfDead
-                    ? '💀 สิ้นชีพ'
+                    ? 'สิ้นชีพ'
                     : isMyTurn
                       ? 'เทิร์นของคุณ'
-                      : `รอเทิร์น: ${currentTurnDisplayName}`}
+                      : `รอเทิร์น ${currentTurnDisplayName}`}
                 </span>
 
                 <span
@@ -626,10 +641,13 @@ export default function ActionHotbar({ character }) {
                     fontSize: '0.71rem',
                     fontWeight: 700,
                     color: burstPct >= 100 ? '#FACC15' : 'var(--text-muted)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 3,
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  ★ {burstPct}%
+                  <Star size={11} /> {burstPct}%
                 </span>
 
                 {!reactionUsed && !isSelfDead && !actionLock && (
@@ -657,9 +675,9 @@ export default function ActionHotbar({ character }) {
                   gap: 3,
                   fontSize: '0.73rem',
                   fontWeight: 700,
-                  color: 'var(--gold)',
+                  color: primaryColor,
                   paddingLeft: 8,
-                  borderLeft: '1px solid rgba(255, 255, 255, 0.12)',
+                  borderLeft: '1px solid rgba(255, 255, 255, 0.14)',
                   whiteSpace: 'nowrap',
                 }}
               >
@@ -669,7 +687,6 @@ export default function ActionHotbar({ character }) {
             </div>
           </motion.div>
         ) : (
-          /* โหมดเปิดเต็ม (Expanded Action Bar) */
           <motion.div
             key="hotbar-expanded"
             initial={{ opacity: 0, y: 16 }}
@@ -678,20 +695,15 @@ export default function ActionHotbar({ character }) {
             transition={{ duration: 0.18 }}
             className="glass-panel hud-interactive"
             style={{
-              padding: '8px 9px',
+              padding: '9px 10px',
               display: 'grid',
-              gap: 6,
+              gap: 7,
               maxWidth: '100%',
-              borderColor: pendingReaction
-                ? '#FB923C'
-                : armedAbility
-                  ? armedAbility.vfxColor || '#FACC15'
-                  : isMyTurn
-                    ? `${blueprint.color}88`
-                    : 'var(--border-subtle)',
+              background: hotbarSurfaceBg,
+              boxShadow: isMyTurn ? `0 12px 36px rgba(0,0,0,0.52), 0 0 24px ${primaryColor}28` : undefined,
             }}
           >
-            {/* แผงแจ้งเตือนยืนยันก่อนใช้ Reaction */}
+            {/* ยืนยันก่อนใช้ Reaction */}
             {pendingReaction && pendingCost && (
               <div
                 style={{
@@ -700,36 +712,35 @@ export default function ActionHotbar({ character }) {
                   justifyContent: 'space-between',
                   gap: 8,
                   flexWrap: 'wrap',
-                  padding: '7px 10px',
+                  padding: '8px 11px',
                   borderRadius: 10,
                   background: 'rgba(251, 146, 60, 0.16)',
                   border: '1.5px solid rgba(251, 146, 60, 0.72)',
-                  boxShadow: '0 0 18px rgba(251, 146, 60, 0.18)',
                 }}
               >
                 <div style={{ display: 'grid', gap: 2, minWidth: 0, flex: '1 1 200px' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: '0.76rem', fontWeight: 700, color: '#FDBA74', flexWrap: 'wrap' }}>
                     <AlertTriangle size={14} color="#FB923C" />
-                    <span>ยืนยัน Reaction: {pendingReaction.nameTh}</span>
+                    <span>ยืนยัน Reaction {pendingReaction.nameTh}</span>
                     {pendingAutoTarget && (
                       <span style={{ color: '#6EE7B7', fontSize: '0.71rem' }}>
-                        → {pendingAutoTarget.name}
+                        ใส่ {pendingAutoTarget.name}
                       </span>
                     )}
                   </div>
-                  <div style={{ fontSize: '0.7rem', color: '#FFFBEB', lineHeight: 1.35, whiteSpace: 'normal' }}>
-                    {getAbilityShortSummary(pendingReaction)}
+                  <div style={{ fontSize: '0.7rem', color: '#FFFBEB', lineHeight: 1.38 }}>
+                    {cleanUiText(getAbilityShortSummary(pendingReaction))}
                   </div>
-                  <div style={{ fontSize: '0.69rem', color: '#FDE68A', whiteSpace: 'normal' }}>
-                    จะเสีย{' '}
+                  <div style={{ fontSize: '0.69rem', color: '#FDE68A' }}>
+                    ใช้{' '}
                     <strong>
                       {pendingCost.type === 'energy'
-                        ? `พลังงาน ⚡${pendingCost.amount} ช่อง (เหลือ ${pendingCost.afterEnergy}/${maxEnergy})`
+                        ? `พลังงาน ${pendingCost.amount} ช่อง คงเหลือ ${pendingCost.afterEnergy}/${maxEnergy}`
                         : pendingCost.type === 'per_combat' || pendingCost.type === 'short_rest'
-                          ? `โควต้าท่านี้ 1 ครั้ง (เหลือ ${Math.max(0, (pendingCost.remainingUses ?? 1) - 1)}/${pendingCost.maxUses})`
+                          ? `โควต้าท่านี้ 1 ครั้ง คงเหลือ ${Math.max(0, (pendingCost.remainingUses ?? 1) - 1)}/${pendingCost.maxUses}`
                           : 'ไม่เสียพลังงาน'}
                     </strong>{' '}
-                    + โควต้า <strong>Reaction (1/1)</strong>
+                    และโควต้า Reaction
                   </div>
                 </div>
 
@@ -767,7 +778,7 @@ export default function ActionHotbar({ character }) {
               </div>
             )}
 
-            {/* แถบโหมดเล็งสกิล + คำอธิบายสั้น */}
+            {/* แถบโหมดเล็งสกิล */}
             {armedAbility && !pendingReaction && (
               <div
                 style={{
@@ -776,24 +787,24 @@ export default function ActionHotbar({ character }) {
                   justifyContent: 'space-between',
                   gap: 8,
                   flexWrap: 'wrap',
-                  padding: '7px 10px',
+                  padding: '8px 11px',
                   borderRadius: 10,
-                  background: `${armedAbility.vfxColor || '#F2C679'}1E`,
-                  border: `1px solid ${armedAbility.vfxColor || '#F2C679'}77`,
+                  background: `${primaryColor}20`,
+                  border: `1px solid ${primaryColor}88`,
                 }}
               >
                 <div style={{ display: 'grid', gap: 2, minWidth: 0, flex: '1 1 200px' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap', fontSize: '0.76rem' }}>
-                    <Crosshair size={14} color={armedAbility.vfxColor || '#FACC15'} style={{ flexShrink: 0 }} />
-                    <strong style={{ color: armedAbility.vfxColor || '#FACC15' }}>
-                      [{getAbilityActionType(armedAbility).slot}] {armedAbility.nameTh}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', fontSize: '0.76rem' }}>
+                    <Crosshair size={14} color={primaryColor} style={{ flexShrink: 0 }} />
+                    <strong style={{ color: primaryColor }}>
+                      {getAbilityActionType(armedAbility).slot} · {armedAbility.nameTh}
                     </strong>
-                    <span style={{ color: 'var(--text-main)', fontSize: '0.72rem', whiteSpace: 'normal' }}>
-                      — {getTargetingHint(armedAbility)}
+                    <span style={{ color: 'var(--text-main)', fontSize: '0.72rem' }}>
+                      {getTargetingHint(armedAbility)}
                     </span>
                   </div>
-                  <div style={{ fontSize: '0.7rem', color: 'rgba(245, 239, 230, 0.85)', paddingLeft: 19, whiteSpace: 'normal', lineHeight: 1.35 }}>
-                    {getAbilityShortSummary(armedAbility)}
+                  <div style={{ fontSize: '0.7rem', color: 'rgba(245, 239, 230, 0.86)', paddingLeft: 20, lineHeight: 1.38 }}>
+                    {cleanUiText(getAbilityShortSummary(armedAbility))}
                   </div>
                 </div>
 
@@ -826,10 +837,9 @@ export default function ActionHotbar({ character }) {
                       fontSize: '0.72rem',
                       display: 'inline-flex',
                       alignItems: 'center',
-                      gap: 3,
-                      color: 'var(--gold)',
+                      gap: 4,
+                      color: primaryColor,
                     }}
-                    title="ดูรายละเอียดการทำงานของสกิลนี้ทั้งหมด"
                   >
                     <HelpCircle size={13} /> รายละเอียด
                   </button>
@@ -853,7 +863,7 @@ export default function ActionHotbar({ character }) {
               </div>
             )}
 
-            {/* แถบสถานะ Action Economy (แถวเดียวปัดซ้าย-ขวาได้บนมือถือ ไม่แตก 3 บรรทัด) */}
+            {/* แถบสถานะ Action Economy */}
             <div
               style={{
                 display: 'flex',
@@ -889,7 +899,7 @@ export default function ActionHotbar({ character }) {
                       flexShrink: 0,
                     }}
                   >
-                    <Lock size={11} /> ห้ามออกสกิล ({actionLock.icon || '✦'})
+                    <Lock size={11} /> ห้ามออกสกิล {actionLock.label}
                   </span>
                 )}
 
@@ -951,10 +961,9 @@ export default function ActionHotbar({ character }) {
                   <ShieldAlert size={11} /> R {reactionUsed ? '0/1' : '1/1'}
                 </span>
 
-                {/* แถบพลังงานแบบช่องบาร์ */}
                 <div
                   className="badge-pill"
-                  title={`${blueprint.resource?.nameTh || 'พลังงาน'} ${currentEnergy}/${maxEnergy} (ฟื้น +1 ทุกต้นเทิร์นตัวเอง)`}
+                  title={`${blueprint.resource?.nameTh || 'พลังงาน'} ${currentEnergy}/${maxEnergy} ฟื้น +1 ทุกต้นเทิร์น`}
                   style={{
                     padding: '3px 8px',
                     gap: 5,
@@ -1036,23 +1045,27 @@ export default function ActionHotbar({ character }) {
                         flexShrink: 0,
                       }}
                     >
-                      <Unlock size={12} /> สลัด {st.icon}
+                      <Unlock size={12} /> สลัด {st.label}
                     </button>
                   ))}
 
                 {isSelfDead ? (
-                  <span style={{ color: '#FDA4AF', fontWeight: 700, fontSize: '0.71rem', flexShrink: 0 }}>💀 สิ้นชีพ</span>
+                  <span style={{ color: '#FDA4AF', fontWeight: 700, fontSize: '0.71rem', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Skull size={12} /> สิ้นชีพ
+                  </span>
                 ) : isMyCastAnimating ? (
-                  <span style={{ color: 'var(--gold)', fontWeight: 700, fontSize: '0.71rem', flexShrink: 0 }}>✨ กำลังร่าย...</span>
+                  <span style={{ color: primaryColor, fontWeight: 700, fontSize: '0.71rem', flexShrink: 0, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                    <Sparkles size={12} /> กำลังร่าย
+                  </span>
                 ) : !isMyTurn ? (
                   <span className="hide-mobile" style={{ color: '#FB923C', fontSize: '0.71rem', flexShrink: 0 }}>
-                    โหมดอ่าน ({currentTurnDisplayName})
+                    รอเทิร์น {currentTurnDisplayName}
                   </span>
                 ) : selectedToken && !isTargetDead ? (
                   <span className="hide-mobile" style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: '0.71rem', flexShrink: 0 }}>
                     <Crosshair size={12} color="#6EE7B7" />
                     <strong style={{ color: selectedToken.color }}>
-                      {selectedToken.icon} {selectedDisplayName}
+                      {selectedDisplayName}
                     </strong>
                   </span>
                 ) : null}
@@ -1082,7 +1095,7 @@ export default function ActionHotbar({ character }) {
                           ? '#FB7185'
                           : 'var(--border-subtle)',
                   }}
-                  title="สลับโหมดทอย ปกติ / AVS / DIS (แสดงสถานะ AVS/DIS อัตโนมัติจากบัฟด้วย)"
+                  title="สลับโหมดทอย ปกติ AVS หรือ DIS"
                 >
                   {rollModeDisplay}
                 </button>
@@ -1098,9 +1111,9 @@ export default function ActionHotbar({ character }) {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
-                    color: 'var(--gold)',
+                    color: primaryColor,
                   }}
-                  title="เปิดคู่มืออธิบาย Action, Reaction และระบบต่อสู้"
+                  title="กติกาการต่อสู้"
                 >
                   <BookOpen size={12} />
                   <span className="hide-mobile">กติกา</span>
@@ -1123,7 +1136,7 @@ export default function ActionHotbar({ character }) {
                     gap: 3,
                     color: 'var(--text-muted)',
                   }}
-                  title="พับแถบสกิลลงเพื่อดูกระดานกว้างขึ้น"
+                  title="พับแถบสกิล"
                 >
                   <span className="hide-mobile">พับ</span>
                   <ChevronDown size={14} />
@@ -1131,7 +1144,7 @@ export default function ActionHotbar({ character }) {
               </div>
             </div>
 
-            {/* แถวหลัก: ฝั่งซ้าย = การ์ดสกิล | เส้นคั่น | ฝั่งขวา = ปุ่ม "จบเทิร์น" */}
+            {/* แถวหลัก การ์ดสกิลสีหลัก 1 สี + ปุ่มจบเทิร์น */}
             <div
               style={{
                 display: 'flex',
@@ -1165,7 +1178,7 @@ export default function ActionHotbar({ character }) {
                   const isLocked = castCooldown || isMyCastAnimating || Boolean(lockReason);
                   const isArmed = armedAbility?.id === ab.id || pendingReaction?.id === ab.id;
                   const isBurstReady = isBurst && !isLocked && burstPct >= 100;
-                  const accent = ab.vfxColor || roleMeta.color || '#F2C679';
+                  const accent = primaryColor;
 
                   return (
                     <div
@@ -1185,15 +1198,15 @@ export default function ActionHotbar({ character }) {
                         position: 'relative',
                         overflow: 'hidden',
                         flexShrink: 0,
-                        padding: '7px 8px',
+                        padding: '7px 9px',
                         borderRadius: 12,
                         textAlign: 'left',
                         cursor: isLocked ? 'not-allowed' : 'pointer',
                         background: isArmed
-                          ? `${accent}36`
+                          ? `linear-gradient(135deg, ${accent}42, rgba(16, 19, 31, 0.9))`
                           : isBurstReady
-                            ? `linear-gradient(135deg, ${accent}42, rgba(250, 204, 21, 0.24))`
-                            : 'rgba(12, 14, 22, 0.86)',
+                            ? `linear-gradient(135deg, ${accent}44, rgba(250, 204, 21, 0.24))`
+                            : cardSurfaceBg,
                         border: `1.5px solid ${
                           isArmed
                             ? '#FFFBEB'
@@ -1201,15 +1214,15 @@ export default function ActionHotbar({ character }) {
                               ? '#FACC15'
                               : isLocked
                                 ? 'rgba(255, 255, 255, 0.14)'
-                                : `${accent}AA`
+                                : `${accent}B8`
                         }`,
                         boxShadow: isArmed
                           ? `0 0 18px ${accent}`
                           : isBurstReady
-                            ? `0 0 18px ${accent}88`
+                            ? `0 0 16px ${accent}88`
                             : 'none',
                         color: 'var(--text-main)',
-                        minWidth: isBurst ? 142 : 128,
+                        minWidth: isBurst ? 144 : 130,
                         transition: 'transform 0.12s ease, border-color 0.15s ease',
                       }}
                     >
@@ -1221,7 +1234,7 @@ export default function ActionHotbar({ character }) {
                             width: `${burstPct}%`,
                             background: isBurstReady
                               ? `linear-gradient(90deg, ${accent}38, rgba(250, 204, 21, 0.34))`
-                              : `linear-gradient(90deg, ${accent}22, ${accent}14)`,
+                              : `linear-gradient(90deg, ${accent}24, ${accent}12)`,
                             pointerEvents: 'none',
                             transition: 'width 0.3s ease',
                           }}
@@ -1281,7 +1294,7 @@ export default function ActionHotbar({ character }) {
                                   ? 'var(--text-muted)'
                                   : isBurstReady
                                     ? '#FACC15'
-                                    : 'var(--gold)',
+                                    : accent,
                                 opacity: isLocked ? 0.55 : 1,
                               }}
                             >
@@ -1300,16 +1313,16 @@ export default function ActionHotbar({ character }) {
                                 e.stopPropagation();
                                 setInspectedAbility(ab);
                               }}
-                              title={`ดูรายละเอียดของ ${ab.nameTh}`}
+                              title={`ดูรายละเอียด ${ab.nameTh}`}
                               aria-label={`ดูรายละเอียด ${ab.nameTh}`}
                               style={{
-                                width: 26,
-                                height: 26,
+                                width: 24,
+                                height: 24,
                                 borderRadius: '50%',
-                                border: '1px solid rgba(242, 198, 121, 0.5)',
-                                background: 'rgba(18, 20, 32, 0.94)',
-                                color: 'var(--gold)',
-                                fontSize: '0.74rem',
+                                border: `1px solid ${accent}66`,
+                                background: 'rgba(18, 20, 32, 0.92)',
+                                color: accent,
+                                fontSize: '0.72rem',
                                 fontWeight: 800,
                                 display: 'grid',
                                 placeItems: 'center',
@@ -1341,7 +1354,7 @@ export default function ActionHotbar({ character }) {
                               display: 'grid',
                               placeItems: 'center',
                               background: `${accent}24`,
-                              border: `1px solid ${accent}66`,
+                              border: `1px solid ${accent}77`,
                             }}
                           >
                             {isLocked ? (
@@ -1412,7 +1425,6 @@ export default function ActionHotbar({ character }) {
                 })}
               </div>
 
-              {/* เส้นคั่นชัดเจนระหว่างโซนสกิลกับปุ่มจบเทิร์น */}
               <div
                 aria-hidden="true"
                 style={{
@@ -1422,31 +1434,29 @@ export default function ActionHotbar({ character }) {
                   margin: '2px 1px',
                   borderRadius: 999,
                   background: isMyTurn
-                    ? 'linear-gradient(180deg, rgba(242, 198, 121, 0.08) 0%, rgba(242, 198, 121, 0.72) 50%, rgba(242, 198, 121, 0.08) 100%)'
-                    : 'linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.24) 50%, rgba(255, 255, 255, 0.04) 100%)',
-                  boxShadow: isMyTurn ? '0 0 10px rgba(242, 198, 121, 0.28)' : 'none',
+                    ? `linear-gradient(180deg, ${primaryColor}14 0%, ${primaryColor}AA 50%, ${primaryColor}14 100%)`
+                    : 'linear-gradient(180deg, rgba(255, 255, 255, 0.04) 0%, rgba(255, 255, 255, 0.22) 50%, rgba(255, 255, 255, 0.04) 100%)',
                 }}
               />
 
-              {/* ฝั่งขวา: ปุ่ม "จบเทิร์น" */}
               <button
                 type="button"
                 disabled={!canEndTurn}
                 onClick={handleEndTurn}
                 title={
                   isMyCastAnimating
-                    ? 'รอเอฟเฟกต์สกิลทำงานจบก่อนส่งเทิร์น'
+                    ? 'รอเอฟเฟกต์สกิลทำงานจบ'
                     : reactionPrompt?.pendingAttack
-                      ? 'รอช่วง Reaction จบลงก่อน'
+                      ? 'รอจังหวะตอบสนองจบลงก่อน'
                       : !isMyTurn
-                        ? `กำลังรอเทิร์นของ ${currentTurnDisplayName}`
+                        ? `รอเทิร์น ${currentTurnDisplayName}`
                         : actionUsed
-                          ? 'กดเพื่อส่งต่อเทิร์นให้ผู้เล่นคนถัดไป'
-                          : 'กดเพื่อจบเทิร์นนี้ (ยังเหลือ 1 Action)'
+                          ? 'ส่งต่อเทิร์นให้ผู้เล่นคนถัดไป'
+                          : 'จบเทิร์นนี้ ยังเหลือ 1 Action'
                 }
                 style={{
                   flexShrink: 0,
-                  minWidth: 'clamp(78px, 18vw, 126px)',
+                  minWidth: 'clamp(78px, 18vw, 124px)',
                   padding: '8px 9px',
                   borderRadius: 13,
                   display: 'flex',
@@ -1459,26 +1469,26 @@ export default function ActionHotbar({ character }) {
                   border: canEndTurn
                     ? actionUsed
                       ? '2px solid #FFFBEB'
-                      : '1.5px solid rgba(242, 198, 121, 0.82)'
+                      : `1.5px solid ${primaryColor}CC`
                     : isMyCastAnimating
-                      ? '1.5px solid rgba(242, 198, 121, 0.45)'
+                      ? `1.5px solid ${primaryColor}66`
                       : '1.5px solid rgba(255, 255, 255, 0.12)',
                   background: canEndTurn
                     ? actionUsed
                       ? 'linear-gradient(135deg, #FACC15 0%, #F59E0B 55%, #EA580C 100%)'
-                      : 'linear-gradient(135deg, rgba(242, 198, 121, 0.28) 0%, rgba(224, 150, 82, 0.2) 100%)'
+                      : `linear-gradient(135deg, ${primaryColor}38 0%, ${primaryColor}1E 100%)`
                     : 'rgba(14, 16, 26, 0.72)',
                   color: canEndTurn
                     ? actionUsed
                       ? '#14100A'
                       : '#FFFBEB'
                     : isMyCastAnimating
-                      ? 'var(--gold)'
+                      ? primaryColor
                       : 'var(--text-muted)',
                   boxShadow: canEndTurn
                     ? actionUsed
-                      ? '0 0 24px rgba(250, 204, 21, 0.55)'
-                      : '0 0 14px rgba(242, 198, 121, 0.2)'
+                      ? '0 0 22px rgba(250, 204, 21, 0.52)'
+                      : `0 0 14px ${primaryColor}30`
                     : 'none',
                   opacity: canEndTurn ? 1 : isMyCastAnimating ? 0.82 : 0.52,
                   transition: 'transform 0.12s ease, box-shadow 0.2s ease, filter 0.15s ease',
@@ -1504,9 +1514,9 @@ export default function ActionHotbar({ character }) {
                   }}
                 >
                   {isSelfDead
-                    ? 'สิ้นชีพแล้ว'
+                    ? 'สิ้นชีพ'
                     : isMyCastAnimating
-                      ? 'รอเอฟเฟกต์จบ'
+                      ? 'รอเอฟเฟกต์'
                       : !isMyTurn
                         ? currentTurnDisplayName
                         : actionUsed
@@ -1519,14 +1529,14 @@ export default function ActionHotbar({ character }) {
         )}
       </AnimatePresence>
 
-      {/* หน้าต่างป๊อปอัปปุ่ม "?" แสดงรายละเอียดการทำงานของสกิลทุกอย่าง */}
+      {/* ป๊อปอัปรายละเอียดสกิล */}
       {inspectedAbility && (() => {
         const ab = inspectedAbility;
         const roleMeta = getAbilityRoleMeta(ab);
         const actionMeta = getAbilityActionType(ab);
         const costMeta = formatAbilityCost(ab, myToken);
         const notes = getAbilitySpecialNotes(ab);
-        const accent = ab.vfxColor || roleMeta.color || '#F2C679';
+        const accent = primaryColor;
 
         return (
           <div
@@ -1548,8 +1558,8 @@ export default function ActionHotbar({ character }) {
                 maxHeight: '82dvh',
                 overflowY: 'auto',
                 padding: '16px 18px',
-                borderColor: `${accent}88`,
-                boxShadow: `0 0 36px ${accent}33`,
+                background: hotbarSurfaceBg,
+                boxShadow: `0 0 34px ${accent}33`,
                 display: 'grid',
                 gap: 11,
               }}
@@ -1583,6 +1593,7 @@ export default function ActionHotbar({ character }) {
                   type="button"
                   className="btn-ghost"
                   onClick={() => setInspectedAbility(null)}
+                  aria-label="ปิดหน้าต่าง"
                   style={{ padding: 6, minWidth: 34, minHeight: 34 }}
                 >
                   <X size={16} />
@@ -1600,7 +1611,7 @@ export default function ActionHotbar({ character }) {
                     borderColor: actionMeta.border,
                   }}
                 >
-                  {actionMeta.labelTh}
+                  {cleanUiText(actionMeta.labelTh)}
                 </span>
                 <span
                   className="badge-pill"
@@ -1609,7 +1620,7 @@ export default function ActionHotbar({ character }) {
                   {roleMeta.label}
                 </span>
                 <span className="badge-pill" style={{ fontSize: '0.72rem', color: 'var(--gold)' }}>
-                  {costMeta.detailText}
+                  {cleanUiText(costMeta.detailText)}
                 </span>
               </div>
 
@@ -1624,17 +1635,17 @@ export default function ActionHotbar({ character }) {
                   fontSize: '0.78rem',
                 }}
               >
-                <div>
-                  <span style={{ color: 'var(--text-muted)' }}>ระยะและพื้นที่: </span>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>ระยะและพื้นที่</span>
                   <strong style={{ color: '#FFFBEB' }}>{formatAbilityRange(ab)}</strong>
                 </div>
-                <div>
-                  <span style={{ color: 'var(--text-muted)' }}>การทอยและผลลัพธ์: </span>
+                <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                  <span style={{ color: 'var(--text-muted)' }}>การทอยและผลลัพธ์</span>
                   <strong style={{ color: '#6EE7B7' }}>{formatAbilityRoll(ab)}</strong>
                 </div>
                 {ab.statusApplied && (
-                  <div>
-                    <span style={{ color: 'var(--text-muted)' }}>สถานะที่ทำให้ติด: </span>
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                    <span style={{ color: 'var(--text-muted)' }}>สถานะที่ทำให้ติด</span>
                     <strong style={{ color: '#C084FC' }}>{ab.statusApplied.label || ab.statusApplied.id}</strong>
                   </div>
                 )}
@@ -1646,7 +1657,7 @@ export default function ActionHotbar({ character }) {
 
               {notes.length > 0 && (
                 <div style={{ display: 'grid', gap: 5 }}>
-                  <div style={{ fontSize: '0.73rem', fontWeight: 700, color: 'var(--gold)' }}>
+                  <div style={{ fontSize: '0.73rem', fontWeight: 700, color: accent }}>
                     เงื่อนไขและลูกเล่นพิเศษ
                   </div>
                   <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
@@ -1661,7 +1672,8 @@ export default function ActionHotbar({ character }) {
                           whiteSpace: 'normal',
                         }}
                       >
-                        ✦ {note}
+                        <Sparkles size={10} color={accent} style={{ flexShrink: 0 }} />
+                        <span>{cleanUiText(note)}</span>
                       </span>
                     ))}
                   </div>
@@ -1672,7 +1684,7 @@ export default function ActionHotbar({ character }) {
         );
       })()}
 
-      {/* หน้าต่างคู่มือกติกา Action / Reaction / Movement / Burst / AVS */}
+      {/* คู่มือกติกาการต่อสู้ */}
       {guideOpen && (
         <div
           className="sheet-backdrop"
@@ -1700,19 +1712,15 @@ export default function ActionHotbar({ character }) {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
                 <BookOpen size={18} color="var(--gold)" />
-                <div>
-                  <div style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--gold)' }}>
-                    คู่มือกติกาการต่อสู้ Cinzel Horizon
-                  </div>
-                  <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                    สรุปการทำงานของ Action, Reaction, ระยะเดิน, พลังงาน และท่าไม้ตาย
-                  </div>
+                <div style={{ fontSize: '0.96rem', fontWeight: 700, color: 'var(--gold)' }}>
+                  กติกาการต่อสู้
                 </div>
               </div>
               <button
                 type="button"
                 className="btn-ghost"
                 onClick={() => setGuideOpen(false)}
+                aria-label="ปิดหน้าต่าง"
                 style={{ padding: 6, minWidth: 34, minHeight: 34 }}
               >
                 <X size={16} />
@@ -1734,7 +1742,7 @@ export default function ActionHotbar({ character }) {
                 >
                   <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.82rem', fontWeight: 700, color: item.color }}>
                     <RoleIcon roleKey={item.iconKey} size={14} color={item.color} />
-                    <span>{item.title}</span>
+                    <span>{cleanUiText(item.title)}</span>
                   </div>
                   <div style={{ fontSize: '0.76rem', fontWeight: 600, color: '#FFFBEB' }}>
                     {item.summary}

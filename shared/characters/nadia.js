@@ -4,10 +4,10 @@ export const nadia = {
   nameTh: 'นาเดีย ฟลอซาเรสต์',
   title: 'จอมอาคมพันธพฤกษา',
   className: 'Sylvan Pactweaver',
-  classArchetype: 'วาร์ล็อค (Warlock)',
+  classArchetype: 'วาร์ล็อค',
   icon: '🌸',
   avatar: '/avatars/nadia.png',
-  color: '#A4D0C1',
+  color: '#D5BEEB',
   palette: ['#979ABA', '#F4DDA7', '#A4D0C1'],
   primaryStats: ['CHA', 'CON'],
 
@@ -33,7 +33,7 @@ export const nadia = {
     name: 'Sylvan Pact',
     nameTh: 'พลังพงไพร',
     max: 6,
-    color: '#A4D0C1',
+    color: '#D5BEEB',
   },
 
   quickPreset: { STR: 8, DEX: 13, CON: 14, INT: 10, WIS: 12, CHA: 15 },

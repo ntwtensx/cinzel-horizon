@@ -61,6 +61,14 @@ function cleanLabelText(raw) {
     .trim();
 }
 
+function stripParens(raw) {
+  return String(raw || '')
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/[:;]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
 function SheetRoleIcon({ roleKey, size = 14, color }) {
   switch (roleKey) {
     case 'shield':
@@ -139,8 +147,32 @@ export default function CharacterDock({ character }) {
   if (!character) return null;
 
   const liveBlueprint = getCharacterBlueprint(character.blueprint?.id) || character.blueprint;
-  const blueprint = { ...character.blueprint, ...liveBlueprint };
+  const blueprint = {
+    ...character.blueprint,
+    ...liveBlueprint,
+    race: {
+      ...(character.blueprint?.race || {}),
+      ...(liveBlueprint?.race || {}),
+    },
+    resource: {
+      ...(character.blueprint?.resource || {}),
+      ...(liveBlueprint?.resource || {}),
+    },
+  };
   const { state, computed } = character;
+
+  const primaryColor = blueprint.color || '#F2C679';
+  const [p1, p2, p3] =
+    Array.isArray(blueprint.palette) && blueprint.palette.length >= 3
+      ? blueprint.palette
+      : [primaryColor, primaryColor, '#1D2A43'];
+  const themeSurfaceBg = `linear-gradient(125deg, ${p1}24 0%, ${p2}1C 52%, ${p3}2C 100%), rgba(18, 22, 34, 0.92)`;
+  const cardSurfaceBg = `linear-gradient(135deg, ${p1}18 0%, ${p2}12 52%, ${p3}22 100%), rgba(12, 14, 24, 0.86)`;
+
+  const displayTitle = stripParens(blueprint.title);
+  const displayArchetype = stripParens(blueprint.classArchetype || blueprint.className);
+  const displayRace = stripParens(blueprint.race?.nameTh || blueprint.race?.name);
+  const archetypeRaceLine = [displayArchetype, displayRace].filter(Boolean).join(' · ');
 
   const liveToken = tokens.find(
     (t) => t.characterId === blueprint.id || t.name === blueprint.nameTh
@@ -166,7 +198,7 @@ export default function CharacterDock({ character }) {
     0,
     Math.min(maxEnergy, Number(liveToken ? liveToken.energy : state.currentEnergy ?? maxEnergy))
   );
-  const energyColor = blueprint.resource?.color || '#38BDF8';
+  const energyColor = primaryColor;
   const curBurst = Math.max(
     0,
     Math.min(100, Number(liveToken ? liveToken.burstGauge ?? 0 : state.burstGauge ?? 0))
@@ -210,9 +242,10 @@ export default function CharacterDock({ character }) {
       token: {
         characterId: blueprint.id,
         name: blueprint.nameTh,
+        title: displayTitle,
         role: 'hero',
         icon: blueprint.icon,
-        color: blueprint.color,
+        color: primaryColor,
         hp: state.currentHp ?? computed.maxHp,
         maxHp: computed.maxHp,
         ac: computed.ac,
@@ -258,7 +291,7 @@ export default function CharacterDock({ character }) {
       label: `${skill.name} ${skill.th}`,
       mode: skillRollMode,
       actorName: blueprint.nameTh,
-      actorColor: blueprint.color,
+      actorColor: primaryColor,
       statModifiers: computed.modifiers,
       statKey: skill.stat,
       skillId: skill.id,
@@ -275,27 +308,27 @@ export default function CharacterDock({ character }) {
     <>
       <div
         className="glass-panel hud-interactive dock-card"
-        style={{
-          background: `linear-gradient(120deg, ${(blueprint.palette?.[0] || blueprint.color)}20 0%, rgba(22, 26, 40, 0.92) 65%)`,
-        }}
+        style={{ background: themeSurfaceBg }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0, flex: 1 }}>
           <CharacterAvatar
             src={blueprint.avatar}
             icon={blueprint.icon}
             alt={blueprint.nameTh}
             palette={blueprint.palette}
-            size={44}
+            size={48}
             dead={curHp <= 0}
             glow={curHp > 0}
           />
 
-          <div style={{ minWidth: 0, display: 'grid', gap: 3 }}>
+          <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+            {/* บรรทัดที่ 1 ชื่อจริง */}
             <div
               style={{
                 fontWeight: 700,
-                fontSize: '0.88rem',
-                color: blueprint.color,
+                fontSize: '0.9rem',
+                color: primaryColor,
+                lineHeight: 1.25,
                 overflow: 'hidden',
                 textOverflow: 'ellipsis',
                 whiteSpace: 'nowrap',
@@ -303,6 +336,42 @@ export default function CharacterDock({ character }) {
             >
               {blueprint.nameTh}
             </div>
+
+            {/* บรรทัดที่ 2 ฉายา */}
+            {displayTitle && (
+              <div
+                style={{
+                  fontSize: '0.73rem',
+                  fontWeight: 600,
+                  color: '#F3ECE0',
+                  opacity: 0.9,
+                  lineHeight: 1.25,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {displayTitle}
+              </div>
+            )}
+
+            {/* บรรทัดที่ 3 อาชีพจริง · เผ่าพันธุ์ */}
+            {archetypeRaceLine && (
+              <div
+                style={{
+                  fontSize: '0.68rem',
+                  color: 'var(--text-muted)',
+                  lineHeight: 1.25,
+                  overflow: 'hidden',
+                  textOverflow: 'ellipsis',
+                  whiteSpace: 'nowrap',
+                }}
+              >
+                {archetypeRaceLine}
+              </div>
+            )}
+
+            {/* แถบค่าพลังของเจ้าตัว */}
             <div
               style={{
                 display: 'flex',
@@ -310,6 +379,7 @@ export default function CharacterDock({ character }) {
                 gap: 8,
                 flexWrap: 'wrap',
                 fontSize: '0.72rem',
+                marginTop: 2,
               }}
             >
               <span
@@ -437,7 +507,7 @@ export default function CharacterDock({ character }) {
             onClick={() => setSheetOpen(!sheetOpen)}
             title="เปิดชีตตัวละคร"
           >
-            <BookOpen size={15} color="var(--gold)" />
+            <BookOpen size={15} color={primaryColor} />
             <span>ชีต</span>
           </button>
         </div>
@@ -468,37 +538,52 @@ export default function CharacterDock({ character }) {
               transition={{ duration: 0.2 }}
               className="glass-panel hud-interactive sheet-drawer"
             >
+              {/* หัวชีตตัวละคร ป้ายชื่อ 3 บรรทัด + พื้นหลังไล่เฉด 3 สี */}
               <div
                 style={{
                   display: 'flex',
                   justifyContent: 'space-between',
-                  alignItems: 'center',
+                  alignItems: 'flex-start',
                   gap: 10,
+                  padding: '10px 12px',
+                  borderRadius: 12,
+                  background: themeSurfaceBg,
+                  border: `1px solid ${primaryColor}44`,
                   marginBottom: 12,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0 }}>
                   <CharacterAvatar
                     src={blueprint.avatar}
                     icon={blueprint.icon}
                     alt={blueprint.nameTh}
                     palette={blueprint.palette}
-                    size={48}
+                    size={52}
                     dead={curHp <= 0}
                     glow
                   />
-                  <div style={{ minWidth: 0 }}>
+                  <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
                     <div
-                      className="font-display"
-                      style={{ color: blueprint.color, fontWeight: 700, fontSize: '0.98rem' }}
+                      style={{
+                        color: primaryColor,
+                        fontWeight: 700,
+                        fontSize: '0.98rem',
+                        lineHeight: 1.25,
+                      }}
                     >
-                      {blueprint.name}
+                      {blueprint.nameTh}
                     </div>
-                    <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)' }}>
-                      {blueprint.classArchetype || blueprint.className} เผ่า{' '}
-                      {blueprint.race?.nameTh || blueprint.race?.name}
-                    </div>
-                    <div style={{ fontSize: '0.72rem', color: 'var(--gold)', marginTop: 2 }}>
+                    {displayTitle && (
+                      <div style={{ fontSize: '0.78rem', fontWeight: 600, color: '#F5EFE6' }}>
+                        {displayTitle}
+                      </div>
+                    )}
+                    {archetypeRaceLine && (
+                      <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+                        {archetypeRaceLine}
+                      </div>
+                    )}
+                    <div style={{ fontSize: '0.71rem', color: 'var(--gold)', marginTop: 2 }}>
                       AC {liveAc} · เดิน {liveSpeedFt} ft · Init {formatMod(totalInitMod)}
                     </div>
                   </div>
@@ -897,7 +982,7 @@ export default function CharacterDock({ character }) {
                     <div
                       style={{
                         fontSize: '0.74rem',
-                        color: 'var(--gold)',
+                        color: primaryColor,
                         display: 'flex',
                         alignItems: 'center',
                         gap: 5,
@@ -1040,13 +1125,13 @@ export default function CharacterDock({ character }) {
                       padding: '10px 12px',
                       borderRadius: 11,
                       background: 'rgba(10, 12, 20, 0.74)',
-                      border: `1px solid ${blueprint.color}44`,
+                      border: `1px solid ${primaryColor}44`,
                       display: 'grid',
                       gap: 7,
                     }}
                   >
-                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: blueprint.color }}>
-                      โบนัสเผ่า {blueprint.race?.nameTh || blueprint.race?.name}
+                    <div style={{ fontSize: '0.78rem', fontWeight: 700, color: primaryColor }}>
+                      โบนัสเผ่า {displayRace}
                     </div>
                     {raceStatBonuses.map(([statKey, val]) => {
                       const meta = ABILITY_META[statKey];
@@ -1102,7 +1187,7 @@ export default function CharacterDock({ character }) {
 
                     {freeSkillNames.length > 0 && (
                       <div style={{ fontSize: '0.73rem', color: 'var(--text-muted)', paddingTop: 2 }}>
-                        <strong style={{ color: 'var(--gold)' }}>ทักษะชำนาญติดตัว</strong>{' '}
+                        <strong style={{ color: primaryColor }}>ทักษะชำนาญติดตัว</strong>{' '}
                         {freeSkillNames.join(' · ')}
                       </div>
                     )}
@@ -1113,7 +1198,7 @@ export default function CharacterDock({ character }) {
                       style={{
                         fontSize: '0.78rem',
                         fontWeight: 700,
-                        color: 'var(--gold)',
+                        color: primaryColor,
                         display: 'flex',
                         alignItems: 'center',
                         gap: 5,
@@ -1127,8 +1212,8 @@ export default function CharacterDock({ character }) {
                         style={{
                           padding: '9px 11px',
                           borderRadius: 10,
-                          background: 'rgba(242, 198, 121, 0.08)',
-                          border: '1px solid rgba(242, 198, 121, 0.25)',
+                          background: `${primaryColor}12`,
+                          border: `1px solid ${primaryColor}33`,
                           fontSize: '0.77rem',
                           lineHeight: 1.48,
                         }}
@@ -1143,10 +1228,10 @@ export default function CharacterDock({ character }) {
                             gap: 5,
                           }}
                         >
-                          <Sparkles size={12} color="var(--gold)" />
+                          <Sparkles size={12} color={primaryColor} />
                           <span>{t.name}</span>
                         </div>
-                        <div style={{ color: 'var(--text-muted)' }}>{t.desc}</div>
+                        <div style={{ color: 'var(--text-muted)' }}>{cleanLabelText(t.desc)}</div>
                       </div>
                     ))}
                   </div>
@@ -1160,7 +1245,7 @@ export default function CharacterDock({ character }) {
                     const actionMeta = getAbilityActionType(ab);
                     const costMeta = formatAbilityCost(ab, liveToken);
                     const notes = getAbilitySpecialNotes(ab);
-                    const accent = ab.vfxColor || roleMeta.color || '#F2C679';
+                    const accent = primaryColor;
                     const isBurst = costMeta.type === 'burst';
 
                     return (
@@ -1169,8 +1254,8 @@ export default function CharacterDock({ character }) {
                         style={{
                           padding: '10px 12px',
                           borderRadius: 11,
-                          background: 'rgba(12, 14, 22, 0.78)',
-                          border: `1px solid ${accent}44`,
+                          background: cardSurfaceBg,
+                          border: `1px solid ${accent}52`,
                           borderLeft: `3.5px solid ${accent}`,
                           display: 'grid',
                           gap: 6,
@@ -1201,7 +1286,7 @@ export default function CharacterDock({ character }) {
                                     fontWeight: 800,
                                     padding: '1px 6px',
                                     borderRadius: 6,
-                                    background: `${accent}22`,
+                                    background: `${accent}24`,
                                     color: accent,
                                   }}
                                 >
@@ -1233,7 +1318,7 @@ export default function CharacterDock({ character }) {
                             </span>
                             <span
                               className="badge-pill font-display"
-                              style={{ padding: '2px 7px', fontSize: '0.66rem', color: 'var(--gold)' }}
+                              style={{ padding: '2px 7px', fontSize: '0.66rem', color: accent }}
                             >
                               {isBurst ? `${curBurst}%` : costMeta.shortText}
                             </span>

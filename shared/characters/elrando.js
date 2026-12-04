@@ -2,13 +2,13 @@ export const elrando = {
   id: 'elrando',
   name: 'Elrando Tempertia',
   nameTh: 'เอลรันโด เทมเพอร์เทีย',
-  title: 'จอมอาคมสื่ออัสนี',
+  title: 'ผู้สื่อคลื่นอัสนี',
   className: 'Tempest Conduit',
-  classArchetype: 'จอมเวทอัสนี (Sorcerer)',
+  classArchetype: 'จอมเวท',
   icon: '⚡',
   avatar: '/avatars/elrando.png',
   color: '#FFD758',
-  palette: ['#FFD758', '#FFEDB9', '#FCE59A'],
+  palette: ['#FFD758', '#FFEDB9', '#ACD5E6'],
   primaryStats: ['INT', 'CON'],
 
   race: {

@@ -2,13 +2,13 @@ export const maple = {
   id: 'maple',
   name: 'Maple Nightshade',
   nameTh: 'เมเปิ้ล ไนท์เฉด',
-  title: 'คมมีดม่านรัตติกาล',
+  title: 'คมมีดม่านเงา',
   className: 'Umbral Veilblade',
-  classArchetype: 'นักลอบเร้น (Rogue)',
+  classArchetype: 'นักลอบเร้น',
   icon: '🗡️',
   avatar: '/avatars/maple.png',
-  color: '#90C4DA',
-  palette: ['#548CA6', '#CFF0FE', '#90C4DA'],
+  color: '#A0D2E7',
+  palette: ['#72BDDD', '#A8C2CE', '#0D5470'],
   primaryStats: ['DEX', 'WIS'],
 
   race: {
@@ -34,7 +34,7 @@ export const maple = {
     name: 'Shadow Focus',
     nameTh: 'สมาธิม่านเงา',
     max: 4,
-    color: '#90C4DA',
+    color: '#A0D2E7',
   },
 
   quickPreset: { STR: 8, DEX: 15, CON: 14, INT: 10, WIS: 13, CHA: 12 },

@@ -4,10 +4,10 @@ export const demian = {
   nameTh: 'เดเมียน มาเอสโตร',
   title: 'วาทยกรรัตติกาล',
   className: 'Nocturne Virtuoso',
-  classArchetype: 'นักกวี (Bard)',
+  classArchetype: 'นักกวี',
   icon: '🎻',
   avatar: '/avatars/demian.png',
-  color: '#ECC35A',
+  color: '#E49198',
   palette: ['#7C3B4F', '#ECC35A', '#4F374F'],
   primaryStats: ['CHA', 'DEX'],
 
@@ -34,7 +34,7 @@ export const demian = {
     name: 'Aether Note',
     nameTh: 'โน้ตอาร์เคน',
     max: 6,
-    color: '#ECC35A',
+    color: '#E49198',
   },
 
   quickPreset: { STR: 8, DEX: 14, CON: 13, INT: 11, WIS: 11, CHA: 15 },

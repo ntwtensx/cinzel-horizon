@@ -12,6 +12,7 @@ import {
   EyeOff,
   Flame,
   Footprints,
+  Heart,
   MessageSquare,
   Moon,
   Play,
@@ -127,21 +128,53 @@ const MONSTER_BLAST = {
   desc: 'ยิงพลังทมิฬระยะ 5 ft ทอย 1D20+INT ดาเมจ 1D8+2',
 };
 
+function stripParens(raw) {
+  return String(raw || '')
+    .replace(/\s*\([^)]*\)/g, '')
+    .replace(/[:;]/g, ' ')
+    .replace(/\s{2,}/g, ' ')
+    .trim();
+}
+
+function getInjuryStatus(hp, maxHp) {
+  const safeMax = Math.max(1, Number(maxHp || 1));
+  const safeHp = Math.max(0, Number(hp ?? 0));
+  const pct = Math.max(0, Math.min(100, Math.round((safeHp / safeMax) * 100)));
+  if (safeHp <= 0) return { label: 'หมดสติ', color: '#FB7185', pct: 0 };
+  if (pct <= 25) return { label: 'บาดเจ็บวิกฤต', color: '#FB7185', pct };
+  if (pct <= 50) return { label: 'บาดเจ็บหนัก', color: '#FB923C', pct };
+  if (pct <= 85) return { label: 'บาดเจ็บเล็กน้อย', color: '#FACC15', pct };
+  return { label: 'แข็งแรงดี', color: '#6EE7B7', pct };
+}
+
 function resolveTokenVisual(token) {
-  if (!token) return { avatar: '', palette: ['#F2C679', '#FFF3D1', '#3B3F58'], color: '#F2C679' };
+  if (!token) {
+    return {
+      avatar: '',
+      palette: ['#F2C679', '#FFF3D1', '#3B3F58'],
+      color: '#F2C679',
+      blueprint: null,
+    };
+  }
   const bp =
     (token.characterId && getCharacterBlueprint(token.characterId)) ||
     CHARACTER_LIST.find((c) => c.nameTh === token.name || c.name === token.name) ||
     null;
 
   if (bp) {
-    return { avatar: token.avatarUrl || bp.avatar, palette: bp.palette, color: bp.color };
+    return {
+      avatar: token.avatarUrl || bp.avatar,
+      palette: bp.palette,
+      color: bp.color,
+      blueprint: bp,
+    };
   }
   if (token.role === 'monster') {
     return {
       avatar: token.avatarUrl || '',
       palette: ['#881337', token.color || '#FB7185', '#4C0519'],
       color: token.color || '#FB7185',
+      blueprint: null,
     };
   }
   if (token.role === 'npc') {
@@ -149,12 +182,14 @@ function resolveTokenVisual(token) {
       avatar: token.avatarUrl || '',
       palette: ['#0F766E', token.color || '#A7F3D0', '#134E4A'],
       color: token.color || '#6EE7B7',
+      blueprint: null,
     };
   }
   return {
     avatar: token.avatarUrl || '',
     palette: [token.color || '#F2C679', '#FFF3D1', '#3B3F58'],
     color: token.color || '#F2C679',
+    blueprint: null,
   };
 }
 
@@ -338,7 +373,20 @@ export default function App() {
   const isPrepMode = Boolean(isGM && map?.sceneId && activeSceneId && map.sceneId !== activeSceneId);
   const cachedBp = session.character?.blueprint || null;
   const freshBp = cachedBp?.id ? getCharacterBlueprint(cachedBp.id) : null;
-  const myBlueprint = cachedBp ? { ...cachedBp, ...(freshBp || {}) } : null;
+  const myBlueprint = cachedBp
+    ? {
+        ...cachedBp,
+        ...(freshBp || {}),
+        race: {
+          ...(cachedBp.race || {}),
+          ...(freshBp?.race || {}),
+        },
+        resource: {
+          ...(cachedBp.resource || {}),
+          ...(freshBp?.resource || {}),
+        },
+      }
+    : null;
   const liveCharacter = session.character
     ? { ...session.character, blueprint: myBlueprint }
     : null;
@@ -355,13 +403,40 @@ export default function App() {
   const selectedVisual = resolveTokenVisual(selectedToken);
   const selectedDisplayName = getDisplayTokenName(selectedToken, isGM);
   const selectedScriptLines = parseDialogueScript(selectedToken?.dialogueScript);
+
+  // ป้ายชื่อ 3 บรรทัด + พื้นหลัง 3 สี + ตัวกรองความเป็นส่วนตัวสำหรับโทเคนฮีโร่
+  const selectedHeroBp = selectedToken?.role === 'hero' ? selectedVisual.blueprint : null;
+  const selectedHeroTitle = stripParens(selectedHeroBp?.title || selectedToken?.title);
+  const selectedHeroArchetype = stripParens(
+    selectedHeroBp?.classArchetype || selectedHeroBp?.className
+  );
+  const selectedHeroRace = stripParens(
+    selectedHeroBp?.race?.nameTh || selectedHeroBp?.race?.name
+  );
+  const selectedHeroMetaLine = [selectedHeroArchetype, selectedHeroRace]
+    .filter(Boolean)
+    .join(' · ');
+
+  const isViewingOwnHero = Boolean(
+    selectedToken && myToken && selectedToken.id === myToken.id
+  );
+  const isViewingOtherHero = Boolean(
+    !isGM && selectedToken?.role === 'hero' && !isViewingOwnHero
+  );
+  const selectedInjury = selectedToken
+    ? getInjuryStatus(selectedToken.hp, selectedToken.maxHp)
+    : null;
+
+  const selectedHeroCardBg =
+    selectedHeroBp && Array.isArray(selectedVisual.palette) && selectedVisual.palette.length >= 3
+      ? `linear-gradient(125deg, ${selectedVisual.palette[0]}24 0%, ${selectedVisual.palette[1]}1C 52%, ${selectedVisual.palette[2]}2C 100%), rgba(18, 22, 34, 0.92)`
+      : undefined;
+
   const canEditSelectedThought = Boolean(
-    selectedToken && (isGM || (myToken && selectedToken.id === myToken.id))
+    selectedToken && (isGM || isViewingOwnHero)
   );
   const canOpenSelectedBag = Boolean(
-    selectedToken &&
-      selectedToken.role === 'hero' &&
-      (isGM || (myToken && selectedToken.id === myToken.id))
+    selectedToken && selectedToken.role === 'hero' && (isGM || isViewingOwnHero)
   );
   const thoughtTargetToken = thoughtTokenId
     ? tokens.find((t) => t.id === thoughtTokenId) || null
@@ -601,6 +676,7 @@ export default function App() {
         <TurnEdgeGlow
           active={isMyTurn}
           color={myBlueprint?.color || '#F2C679'}
+          palette={myBlueprint?.palette || null}
           characterName={myBlueprint?.nameTh || ''}
           round={combatRound}
         />
@@ -1044,29 +1120,32 @@ export default function App() {
               <div
                 className="glass-panel hud-interactive selected-token-card"
                 style={{
-                  padding: '9px 12px',
+                  padding: '10px 13px',
                   display: 'flex',
                   flexDirection: 'column',
                   gap: 8,
                   maxWidth: 'min(560px, 100%)',
+                  background: selectedHeroCardBg,
                 }}
               >
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 9, minWidth: 0 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 10 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
                     <CharacterAvatar
                       src={selectedVisual.avatar}
                       icon={selectedToken.icon}
                       alt={selectedDisplayName}
                       palette={selectedVisual.palette}
-                      size={40}
+                      size={44}
                       dead={selectedDead}
                     />
-                    <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
+                    <div style={{ minWidth: 0, flex: 1, display: 'grid', gap: 2 }}>
+                      {/* บรรทัดที่ 1 ชื่อจริง */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span
                           style={{
                             fontWeight: 700,
-                            fontSize: '0.88rem',
+                            fontSize: '0.9rem',
+                            lineHeight: 1.25,
                             color: selectedDead ? 'var(--text-muted)' : selectedVisual.color,
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
@@ -1120,10 +1199,42 @@ export default function App() {
                         )}
                       </div>
 
-                      {selectedToken.title && (!selectedToken.hideName || isGM) && (
-                        <div style={{ fontSize: '0.7rem', color: '#E2E8F0', opacity: 0.85 }}>
-                          {selectedToken.title}
-                        </div>
+                      {/* บรรทัดที่ 2 ฉายา */}
+                      {selectedToken.role === 'hero' ? (
+                        <>
+                          {selectedHeroTitle && (
+                            <div
+                              style={{
+                                fontSize: '0.74rem',
+                                fontWeight: 600,
+                                color: '#F3ECE0',
+                                opacity: 0.9,
+                                lineHeight: 1.25,
+                              }}
+                            >
+                              {selectedHeroTitle}
+                            </div>
+                          )}
+                          {/* บรรทัดที่ 3 อาชีพจริง · เผ่าพันธุ์ */}
+                          {selectedHeroMetaLine && (
+                            <div
+                              style={{
+                                fontSize: '0.69rem',
+                                color: 'var(--text-muted)',
+                                lineHeight: 1.25,
+                              }}
+                            >
+                              {selectedHeroMetaLine}
+                            </div>
+                          )}
+                        </>
+                      ) : (
+                        selectedToken.title &&
+                        (!selectedToken.hideName || isGM) && (
+                          <div style={{ fontSize: '0.72rem', color: '#E2E8F0', opacity: 0.86 }}>
+                            {selectedToken.title}
+                          </div>
+                        )
                       )}
 
                       {selectedToken.thoughtText && !selectedDead && (
@@ -1137,6 +1248,7 @@ export default function App() {
                             overflow: 'hidden',
                             textOverflow: 'ellipsis',
                             whiteSpace: 'nowrap',
+                            marginTop: 1,
                           }}
                         >
                           {selectedToken.thoughtType === 'action' ? (
@@ -1150,49 +1262,111 @@ export default function App() {
                         </div>
                       )}
 
-                      <div
-                        style={{
-                          fontSize: '0.72rem',
-                          color: 'var(--text-muted)',
-                          display: 'flex',
-                          flexWrap: 'wrap',
-                          alignItems: 'center',
-                          gap: 7,
-                        }}
-                      >
-                        <span>
-                          HP {selectedToken.hp}/{selectedToken.maxHp}
-                        </span>
-                        {(selectedToken.shield || 0) > 0 && (
-                          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#6EE7B7' }}>
-                            <Shield size={11} />
-                            <span>
-                              {selectedToken.shield}
-                              {selectedSingleHitShield ? '×1' : ''}
+                      {/* ค่าพลัง: เพื่อนร่วมทีมดูโทเคนฮีโร่คนอื่นจะเห็นเฉพาะแถบสภาพบาดเจ็บ ซ่อนข้อมูลส่วนตัวทั้งหมด */}
+                      {isViewingOtherHero && selectedInjury ? (
+                        <div style={{ display: 'grid', gap: 4, marginTop: 4, maxWidth: 230 }}>
+                          <div
+                            style={{
+                              display: 'flex',
+                              alignItems: 'center',
+                              justifyContent: 'space-between',
+                              gap: 8,
+                              fontSize: '0.71rem',
+                              fontWeight: 700,
+                            }}
+                          >
+                            <span
+                              style={{
+                                color: selectedInjury.color,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 4,
+                              }}
+                            >
+                              {selectedDead ? <Skull size={12} /> : <Heart size={11} />}
+                              <span>{selectedInjury.label}</span>
                             </span>
+                            {(selectedToken.shield || 0) > 0 && (
+                              <span
+                                style={{
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 3,
+                                  color: '#6EE7B7',
+                                  fontSize: '0.68rem',
+                                }}
+                              >
+                                <Shield size={11} />
+                                <span>มีโล่ป้องกัน</span>
+                              </span>
+                            )}
+                          </div>
+                          <div
+                            style={{
+                              width: '100%',
+                              height: 6,
+                              borderRadius: 999,
+                              background: 'rgba(255, 255, 255, 0.12)',
+                              overflow: 'hidden',
+                            }}
+                          >
+                            <div
+                              style={{
+                                width: `${selectedInjury.pct}%`,
+                                height: '100%',
+                                borderRadius: 999,
+                                background: selectedInjury.color,
+                                transition: 'width 0.25s ease',
+                              }}
+                            />
+                          </div>
+                        </div>
+                      ) : (
+                        <div
+                          style={{
+                            fontSize: '0.72rem',
+                            color: 'var(--text-muted)',
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            alignItems: 'center',
+                            gap: 7,
+                            marginTop: 2,
+                          }}
+                        >
+                          <span>
+                            HP {selectedToken.hp}/{selectedToken.maxHp}
                           </span>
-                        )}
-                        {selectedToken.role === 'hero' && (
-                          <>
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#38BDF8' }}>
-                              <Zap size={11} />
+                          {(selectedToken.shield || 0) > 0 && (
+                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#6EE7B7' }}>
+                              <Shield size={11} />
                               <span>
-                                {selectedToken.energy ?? 0}/{selectedToken.maxEnergy ?? 6}
+                                {selectedToken.shield}
+                                {selectedSingleHitShield ? '×1' : ''}
                               </span>
                             </span>
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#E879F9' }}>
-                              <Star size={11} />
-                              <span>{selectedToken.burstGauge ?? 0}%</span>
-                            </span>
-                            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#FEF08A' }}>
-                              <CincoinIcon size={12} />
-                              <span>{formatCincoin(selectedToken.gold ?? 0)}</span>
-                            </span>
-                          </>
-                        )}
-                        {isGM && <span>AC {selectedToken.ac}</span>}
-                        <span>{selectedToken.speedFt} ft</span>
-                      </div>
+                          )}
+                          {selectedToken.role === 'hero' && (
+                            <>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: selectedVisual.color }}>
+                                <Zap size={11} />
+                                <span>
+                                  {selectedToken.energy ?? 0}/{selectedToken.maxEnergy ?? 6}
+                                </span>
+                              </span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#E879F9' }}>
+                                <Star size={11} />
+                                <span>{selectedToken.burstGauge ?? 0}%</span>
+                              </span>
+                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#FEF08A' }}>
+                                <CincoinIcon size={12} />
+                                <span>{formatCincoin(selectedToken.gold ?? 0)}</span>
+                              </span>
+                            </>
+                          )}
+                          {isGM && <span>AC {selectedToken.ac}</span>}
+                          <span>{selectedToken.speedFt} ft</span>
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -1857,7 +2031,7 @@ export default function App() {
                                 minHeight: 30,
                                 padding: '4px 8px',
                                 fontSize: '0.72rem',
-                                color: '#38BDF8',
+                                color: selectedVisual.color,
                                 display: 'inline-flex',
                                 alignItems: 'center',
                                 gap: 3,
