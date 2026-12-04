@@ -33,7 +33,6 @@ import {
 
 // ==================== เครื่องยนต์สร้างเสียง "วงแหวนเวทมนตร์" (Rising Mana Swell + Accelerando Runes) ====================
 
-// 1. คลื่นมานาเปิดวงแหวนเวทมนตร์: เสียงประสานสเตอริโอ + เปิดฟิลเตอร์ไล่ขึ้นสร้างความตื่นเต้นจนถึงจุดปล่อยสกิล
 function playMagicCircleSwell(
   engine,
   {
@@ -97,7 +96,6 @@ function playMagicCircleSwell(
     osc2.stop(now + duration + 0.05);
   });
 
-  // กระแสมานาหมุนวนดูดเข้าวงแหวน (Sweeping Bandpass Pink Noise)
   if (airGain > 0) {
     const src = ctx.createBufferSource();
     src.buffer = getPinkNoiseBuffer(ctx);
@@ -120,13 +118,12 @@ function playMagicCircleSwell(
   }
 }
 
-// 2. เสียงรูนเวทไล่จุดรอบวงแหวนแบบเร่งจังหวะ (Accelerando Orbit) — ยิ่งใกล้ปล่อยสกิลยิ่งถี่และสูงขึ้น
 function playAccelerandoRunes(
   engine,
   {
     notes = [659.25, 783.99, 987.77, 1174.66, 1318.51, 1567.98, 1975.53],
     times = [0.02, 0.13, 0.23, 0.32, 0.4, 0.47, 0.53],
-    mode = 'astral', // 'astral' | 'storm' | 'floral' | 'harmonic' | 'eclipse'
+    mode = 'astral',
     gain = 0.068,
     wet = 0.85,
   } = {}
@@ -137,7 +134,6 @@ function playAccelerandoRunes(
     const stepGain = gain * (0.72 + (i / Math.max(1, times.length - 1)) * 0.45);
 
     if (mode === 'storm') {
-      // รูนสายฟ้าคมใสกึ่งไฟฟ้า + เปรี๊ยะประจุสั้นๆ
       playFMVoice(engine, {
         freq: f,
         endFreq: f * 1.14,
@@ -167,7 +163,6 @@ function playAccelerandoRunes(
         });
       }
     } else if (mode === 'floral') {
-      // รูนบุปผา: พิณนุ่มผสานหยดน้ำมนตราและไม้ไผ่บางๆ
       playSoftHarp(engine, {
         freq: f,
         start: t,
@@ -187,7 +182,6 @@ function playAccelerandoRunes(
         });
       }
     } else if (mode === 'harmonic') {
-      // รูนดนตรี: ฮาร์ปซิคอร์ดทองไล่สเกลขึ้นอย่างสง่างาม
       playPluckString(engine, {
         freq: f,
         start: t,
@@ -198,7 +192,6 @@ function playAccelerandoRunes(
         pan,
       });
     } else if (mode === 'eclipse') {
-      // รูนเงาจันทร์เสี้ยว: คมเงินบางเย็นวาบสั้นๆ
       playSteelDraw(engine, {
         start: t,
         duration: 0.12,
@@ -208,7 +201,6 @@ function playAccelerandoRunes(
         pan,
       });
     } else {
-      // รูนดาราจักร: คริสตัลดาวระยิบไล่พิตช์ขึ้นเร็ว
       playCrystalChime(engine, {
         freq: f,
         start: t,
@@ -222,7 +214,6 @@ function playAccelerandoRunes(
   });
 }
 
-// 3. เสียง "ล็อกวงเวท" (Arcane Lock Peak) ช่วงท้ายก่อนปลดปล่อยสกิล
 function playArcaneLockFlash(engine, { start = 0.58, freqs = [1318.51, 1975.53], gain = 0.085, wet = 0.88 } = {}) {
   freqs.forEach((f, i) => {
     playCrystalChime(engine, {
@@ -237,13 +228,138 @@ function playArcaneLockFlash(engine, { start = 0.58, freqs = [1318.51, 1975.53],
   });
 }
 
-export const SFX_SYSTEM_HANDLERS = {
-  // ==================== เสียงสร้างวงแหวนเวทมนตร์ประจำสายทั้ง 5 คน (ตื่นเต้น & ได้อารมณ์เวทมนตร์) ====================
+// เสียงเหรียญทอง Cincoin 1 เหรียญกระทบกัน (โลหะแหลมใส กังวานสั้นแบบเหรียญจริง)
+function playSingleGoldCoin(engine, { freq = 2637.02, start = 0, gain = 0.08, pan = 0 } = {}) {
+  const { ctx } = engine;
+  const now = ctx.currentTime + Math.max(0, start);
+  const f0 = jitterPitch(freq, 0.025);
 
-  // 1. เอลิเซีย (จอมเวทดารา): คลื่นเวทดาราจักร E Lydian + รูนดาวเร่งจังหวะ + "วิ้ด-วึ้ง~" -> ปริซึมล็อกใสกังวาน
+  // สเปกตรัมเหรียญทอง (Fundamental + อินฮาร์มอนิกโลหะ 2.41x)
+  [
+    { r: 1.0, w: 1.0, d: 0.26 },
+    { r: 2.41, w: 0.48, d: 0.14 },
+    { r: 3.18, w: 0.22, d: 0.08 },
+  ].forEach((p) => {
+    const osc = ctx.createOscillator();
+    const amp = ctx.createGain();
+    osc.type = 'sine';
+    osc.frequency.setValueAtTime(f0 * p.r, now);
+
+    amp.gain.setValueAtTime(0.0001, now);
+    amp.gain.exponentialRampToValueAtTime(Math.max(0.0005, gain * p.w), now + 0.003);
+    amp.gain.exponentialRampToValueAtTime(0.0001, now + p.d);
+
+    osc.connect(amp);
+    routeWithReverb(engine, amp, 0.36, pan);
+    osc.start(now);
+    osc.stop(now + p.d + 0.03);
+  });
+}
+
+export const SFX_SYSTEM_HANDLERS = {
+  // ==================== ระบบกระเป๋า เศรษฐกิจ & การค้า (Inventory & Economy) ====================
+
+  // 1. เปิดหีบ / ค้นตัวศัตรู (สลักไม้คลิก + ถุงผ้าเสียดสีนุ่ม)
+  loot_open(engine) {
+    playTwigSnap(engine, { start: 0, freq: 1450, gain: 0.14, wet: 0.24, pan: -0.15 });
+    playWoodMarimba(engine, { freq: 246.94, start: 0.02, duration: 0.16, gain: 0.11, wet: 0.28 });
+    playFilteredNoise(engine, {
+      filterType: 'bandpass',
+      freq: 920,
+      endFreq: 1850,
+      q: 1.4,
+      start: 0.04,
+      duration: 0.22,
+      attack: 0.03,
+      gain: 0.13,
+      wet: 0.34,
+      soft: true,
+    });
+    playSoftHarp(engine, { freq: 587.33, start: 0.11, duration: 0.36, gain: 0.065, wet: 0.56, pan: 0.18 });
+  },
+
+  // 2. เหรียญทอง Cincoin กระทบกันกรุ๊งกริ๊ง (เก็บเงิน / แบ่งเงิน / โอนซินคอยน์)
+  coin_clink(engine) {
+    const drops = [
+      { t: 0, f: 2489.02, p: -0.3, g: 0.082 },
+      { t: 0.055, f: 3135.96, p: 0.25, g: 0.075 },
+      { t: 0.115, f: 2793.83, p: -0.1, g: 0.068 },
+      { t: 0.165, f: 3520.0, p: 0.32, g: 0.062 },
+    ];
+    drops.forEach((d) => {
+      playSingleGoldCoin(engine, { freq: d.f, start: d.t, gain: d.g, pan: d.p });
+    });
+  },
+
+  // 3. หยิบไอเทมเข้ากระเป๋า / โชว์ไอเทม (ป๊อปจับต้องได้ + ประกายใส)
+  item_grab(engine) {
+    playAirWhoosh(engine, {
+      start: 0,
+      duration: 0.12,
+      startFreq: 680,
+      peakFreq: 2100,
+      endFreq: 950,
+      q: 1.8,
+      gain: 0.12,
+      soft: true,
+      wet: 0.35,
+      panStart: -0.25,
+      panEnd: 0.25,
+    });
+    playWoodMarimba(engine, { freq: 440.0, start: 0.02, duration: 0.16, gain: 0.11, wet: 0.32 });
+    playCrystalChime(engine, { freq: 880.0, start: 0.045, duration: 0.32, gain: 0.068, shimmer: false, wet: 0.62, pan: -0.2 });
+    playCrystalChime(engine, { freq: 1318.51, start: 0.1, duration: 0.42, gain: 0.072, shimmer: true, wet: 0.72, pan: 0.2 });
+  },
+
+  // 4. กระดิ่งหน้าร้านทองเหลืองเตือน GM เมื่อมีผู้เล่นมาขอแลกเปลี่ยน ("กริ๊ง~ กริ๊ง~")
+  trade_alert(engine) {
+    playCrystalChime(engine, { freq: 1318.51, start: 0, duration: 0.62, gain: 0.095, shimmer: true, wet: 0.78, pan: -0.22 });
+    playCrystalChime(engine, { freq: 1661.22, start: 0.14, duration: 0.78, gain: 0.1, shimmer: true, wet: 0.84, pan: 0.22 });
+    playSoftHarp(engine, { freq: 659.25, start: 0.02, duration: 0.58, gain: 0.065, wet: 0.68 });
+  },
+
+  // 5. ประทับตราปิดดีลการค้าสำเร็จ ("ปึ๊ก! กรุ๊งกริ๊ง~")
+  trade_seal(engine) {
+    // เสียงประทับตราครั่งลงบนสัญญา
+    playPunchBoom(engine, {
+      start: 0,
+      startFreq: 135,
+      endFreq: 52,
+      duration: 0.24,
+      gain: 0.28,
+      bodyGain: 0.12,
+      wet: 0.38,
+    });
+    playWoodMarimba(engine, { freq: 293.66, start: 0.01, duration: 0.22, gain: 0.13, wet: 0.36 });
+
+    // เสียงเหรียญทองซินคอยน์โปรยรับดีล
+    [
+      { t: 0.08, f: 2349.32, p: -0.4 },
+      { t: 0.13, f: 2959.96, p: 0.35 },
+      { t: 0.185, f: 3520.0, p: -0.2 },
+      { t: 0.24, f: 3951.07, p: 0.3 },
+    ].forEach((c) => {
+      playSingleGoldCoin(engine, { freq: c.f, start: c.t, gain: 0.075, pan: c.p });
+    });
+
+    // คอร์ดปิดการค้าอุ่นหรู (D Major Gold)
+    [587.33, 739.99, 880.0, 1174.66].forEach((f, i) => {
+      playSoftHarp(engine, {
+        freq: f,
+        start: 0.1 + i * 0.045,
+        duration: 0.72,
+        gain: 0.075,
+        wet: 0.76,
+        pan: (i - 1.5) * 0.22,
+      });
+    });
+  },
+
+  // ==================== เสียงสร้างวงแหวนเวทมนตร์ประจำสายทั้ง 5 คน ====================
+
   charge_elysia(engine) {
     playMagicCircleSwell(engine, {
-      freqs: [329.63, 466.16, 493.88], // E4, A#4, B4 (Lydian Mystical Tension)
+      freqs: [329.63, 466.16, 493.88],
       pitchRise: 1.08,
       start: 0,
       duration: 0.68,
@@ -282,10 +398,9 @@ export const SFX_SYSTEM_HANDLERS = {
     });
   },
 
-  // 2. เอลรันโด (จอมเวทสายฟ้า): คลื่นเวทพายุอัสนีพุ่งสูง + รูนสายฟ้าหมุนเร่งจังหวะ + ล็อกประจุเปรี๊ยะ-วิ้ง
   charge_elrando(engine) {
     playMagicCircleSwell(engine, {
-      freqs: [220.0, 329.63, 440.0], // Power 5th Arcane Storm
+      freqs: [220.0, 329.63, 440.0],
       pitchRise: 1.18,
       start: 0,
       duration: 0.68,
@@ -312,7 +427,6 @@ export const SFX_SYSTEM_HANDLERS = {
       mode: 'storm',
       gain: 0.072,
     });
-    // ล็อกประจุสายฟ้าปลายวงเวทก่อนยิง (0.58s)
     playElectricCrack(engine, { start: 0.58, duration: 0.16, gain: 0.16, pitch: 1.35, withThunder: false, wet: 0.58 });
     playFMVoice(engine, {
       freq: 1318.51,
@@ -327,10 +441,9 @@ export const SFX_SYSTEM_HANDLERS = {
     });
   },
 
-  // 3. นาเดีย (จอมเวทพฤกษาบุปผา): คลื่นเวทมนตราป่าไม้ F Major + รูนพิณและหยดน้ำเร่งจังหวะผลิบาน + ล็อกดอกไม้ใสอุ่น
   charge_nadia(engine) {
     playMagicCircleSwell(engine, {
-      freqs: [261.63, 349.23, 440.0], // C4, F4, A4 (Warm Enchanted Forest)
+      freqs: [261.63, 349.23, 440.0],
       pitchRise: 1.04,
       start: 0,
       duration: 0.68,
@@ -349,7 +462,6 @@ export const SFX_SYSTEM_HANDLERS = {
       mode: 'floral',
       gain: 0.078,
     });
-    // ปลุกพลังบุปผาช่วงล็อกวงแหวน (0.56s)
     playWoodFlute(engine, {
       freq: 698.46,
       endFreq: 1046.5,
@@ -364,10 +476,9 @@ export const SFX_SYSTEM_HANDLERS = {
     playWaterDroplet(engine, { startFreq: 680, start: 0.58, duration: 0.1, gain: 0.11, wet: 0.52 });
   },
 
-  // 4. เดเมียน (วาทยกรเวทมนตร์): วงเครื่องสายโหมโรง + กลิสซานโดพิณทองเร่งจังหวะ + ล็อกระฆังคีตเวท
   charge_demian(engine) {
     playMagicCircleSwell(engine, {
-      freqs: [293.66, 369.99, 440.0], // D4, F#4, A4
+      freqs: [293.66, 369.99, 440.0],
       pitchRise: 1.05,
       start: 0,
       duration: 0.68,
@@ -398,10 +509,9 @@ export const SFX_SYSTEM_HANDLERS = {
     playArcaneLockFlash(engine, { start: 0.58, freqs: [1174.66, 1760.0], gain: 0.075, wet: 0.84 });
   },
 
-  // 5. เมเปิ้ล (นักฆ่าเงาจันทร์เสี้ยว — จังหวะไว 0.48s ตรงกับ FAST_CHARGE_STYLES 520ms)
   charge_maple(engine) {
     playMagicCircleSwell(engine, {
-      freqs: [185.0, 277.18], // F#3, C#4 (Sleek Dark Eclipse)
+      freqs: [185.0, 277.18],
       pitchRise: 1.15,
       start: 0,
       duration: 0.46,

@@ -18,6 +18,7 @@ import {
   Cloud,
   Package,
   Search,
+  Store,
 } from 'lucide-react';
 import {
   BOARD_CONFIG,
@@ -50,7 +51,7 @@ import { useMapStore, applyVfxOverrides } from './store/useMapStore.js';
 import { useCombatStore } from './store/useCombatStore.js';
 import { useInventoryStore } from './store/useInventoryStore.js';
 import { useSocketSync, socketActions } from './hooks/useSocketSync.js';
-import { unlockAudio } from './utils/sfxEngine.js';
+import { playSfx, unlockAudio } from './utils/sfxEngine.js';
 import BattleCanvas from './components/map/BattleCanvas.jsx';
 import PixiVfxOverlay from './components/map/PixiVfxOverlay.jsx';
 import MapSettingsModal from './components/map/MapSettingsModal.jsx';
@@ -79,6 +80,7 @@ import GmMapToolbar from './components/hud/GmMapToolbar.jsx';
 import InventoryModal from './components/inventory/InventoryModal.jsx';
 import ItemForgeModal from './components/inventory/ItemForgeModal.jsx';
 import LootModal from './components/inventory/LootModal.jsx';
+import TradeModal from './components/inventory/TradeModal.jsx';
 import EconomyOverlays from './components/inventory/EconomyOverlays.jsx';
 
 const GM_QUICK_SPAWNS = [
@@ -359,7 +361,8 @@ export default function App() {
 
   const activeEntry = combatPhase === 'active' ? combatOrder[combatTurnIndex] : null;
   const isMyTurn = Boolean(myToken && activeEntry?.tokenId === myToken.id);
-  const livingHeroes = tokens.filter((t) => t.role === 'hero' && (t.hp ?? 0) > 0);
+  const heroTokens = tokens.filter((t) => t.role === 'hero');
+  const livingHeroes = heroTokens.filter((t) => (t.hp ?? 0) > 0);
   const isPendingAttackActive = Boolean(reactionPrompt?.pendingAttack);
 
   const selectedEntry = selectedToken
@@ -379,7 +382,7 @@ export default function App() {
     selectedToken?.shieldBreakOnHit || selectedToken?.shieldCharges === 1
   );
 
-  // ข้อมูล Loot & ระยะเข้าใกล้สำหรับปุ่ม "🔍 สืบค้น"
+  // ข้อมูล Loot, พ่อค้า NPC และระยะเข้าใกล้ (ไม่เกิน 2 ช่อง)
   const selectedLootSummary = getTokenLootSummary(selectedToken);
   const selectedDistTiles =
     myToken && selectedToken ? getTokenTileDistance(myToken, selectedToken) : Infinity;
@@ -396,6 +399,12 @@ export default function App() {
   );
   const showGmQuickLootBtn = Boolean(
     isGM && selectedToken && selectedToken.role !== 'hero' && !selectedDead
+  );
+  const showMerchantTradeSection = Boolean(
+    selectedToken &&
+      selectedToken.role === 'npc' &&
+      !selectedDead &&
+      selectedToken.isMerchant
   );
 
   const activeMonsterAbility =
@@ -561,6 +570,8 @@ export default function App() {
       <InventoryModal />
 
       <LootModal />
+
+      <TradeModal />
 
       {isGM && <ItemForgeModal />}
 
@@ -1203,7 +1214,7 @@ export default function App() {
                               initialTab: 'forge',
                             })
                           }
-                          title="แก้ไขรูป, ขนาด 2×2, ค่าพลัง, ของดรอป และบทพูด"
+                          title="แก้ไขรูป, ขนาด 2×2, ค่าพลัง, ของดรอป, พ่อค้า และบทพูด"
                           style={{ color: '#7DD3FC' }}
                         >
                           <Edit3 size={14} />
@@ -1236,6 +1247,94 @@ export default function App() {
                   </div>
                 </div>
 
+                {/* ปุ่ม "⚖️ แลกเปลี่ยน" สำหรับพ่อค้า NPC (ผู้เล่นเช็กระยะ ≤ 2 ช่อง / GM เปิดโต๊ะกับฮีโร่ได้ทันที) */}
+                {showMerchantTradeSection && (
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    {!isGM ? (
+                      <button
+                        type="button"
+                        className="btn-gold"
+                        disabled={!selectedInInteractRange || !myToken}
+                        onClick={() =>
+                          socketActions.requestTrade({
+                            roomCode: room.code,
+                            playerTokenId: myToken.id,
+                            npcTokenId: selectedToken.id,
+                          })
+                        }
+                        style={{
+                          minHeight: 36,
+                          padding: '6px 13px',
+                          fontSize: '0.76rem',
+                          fontWeight: 800,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 6,
+                          opacity: selectedInInteractRange && myToken ? 1 : 0.48,
+                        }}
+                        title={
+                          selectedInInteractRange
+                            ? 'ส่งคำขอแลกเปลี่ยนสินค้าไปยัง GM เพื่อเปิดโต๊ะค้าขาย'
+                            : `ต้องเดินเข้าใกล้พ่อค้าในระยะไม่เกิน ${INTERACT_RANGE_TILES} ช่องจึงจะแลกเปลี่ยนได้`
+                        }
+                      >
+                        <Store size={14} />
+                        <span>
+                          {selectedInInteractRange
+                            ? '⚖️ แลกเปลี่ยนสินค้า'
+                            : `เข้าใกล้ ≤${INTERACT_RANGE_TILES} ช่องเพื่อแลกเปลี่ยน (${Number.isFinite(selectedDistTiles) ? `${selectedDistTiles} ช่อง` : 'ยังไม่ได้ลงแมพ'})`}
+                        </span>
+                      </button>
+                    ) : (
+                      <>
+                        <span
+                          style={{
+                            fontSize: '0.72rem',
+                            color: '#A7F3D0',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                          }}
+                        >
+                          <Store size={13} /> เปิดโต๊ะแลกเปลี่ยนกับ:
+                        </span>
+                        {heroTokens.length === 0 ? (
+                          <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
+                            ยังไม่มีฮีโร่บนกระดาน
+                          </span>
+                        ) : (
+                          heroTokens.map((h) => (
+                            <button
+                              key={h.id}
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() =>
+                                socketActions.requestTrade({
+                                  roomCode: room.code,
+                                  playerTokenId: h.id,
+                                  npcTokenId: selectedToken.id,
+                                })
+                              }
+                              style={{
+                                minHeight: 30,
+                                padding: '4px 9px',
+                                fontSize: '0.71rem',
+                                fontWeight: 700,
+                                color: '#FEF08A',
+                                borderColor: 'rgba(250, 204, 21, 0.45)',
+                                background: 'rgba(250, 204, 21, 0.12)',
+                              }}
+                            >
+                              ⚖️ {h.icon || '🛡️'} {h.name}
+                            </button>
+                          ))
+                        )}
+                      </>
+                    )}
+                  </div>
+                )}
+
                 {/* ปุ่ม "🔍 สืบค้น" สำหรับศพมอนสเตอร์/ศัตรู (เช็กระยะไม่เกิน 2 ช่องสำหรับผู้เล่น) */}
                 {showSearchCorpseBtn && (
                   <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
@@ -1243,7 +1342,10 @@ export default function App() {
                       type="button"
                       className={selectedLootSummary.hasLoot ? 'btn-gold' : 'btn-ghost'}
                       disabled={!selectedInInteractRange}
-                      onClick={() => openLoot(selectedToken.id)}
+                      onClick={() => {
+                        playSfx('loot_open');
+                        openLoot(selectedToken.id);
+                      }}
                       style={{
                         minHeight: 36,
                         padding: '6px 12px',
@@ -1289,7 +1391,10 @@ export default function App() {
                     <button
                       type="button"
                       className="btn-ghost"
-                      onClick={() => openLoot(selectedToken.id)}
+                      onClick={() => {
+                        playSfx('loot_open');
+                        openLoot(selectedToken.id);
+                      }}
                       style={{
                         minHeight: 32,
                         padding: '4px 10px',
