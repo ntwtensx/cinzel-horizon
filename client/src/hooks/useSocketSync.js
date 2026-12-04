@@ -258,19 +258,38 @@ export function useSocketSync() {
     };
 
     const onTradeState = (trade) => {
+      const invStore = useInventoryStore.getState();
       if (!trade) {
-        useInventoryStore.getState().setActiveTrade(null);
+        invStore.setActiveTrade(null);
         return;
       }
+
       if (trade.status === 'completed' || trade.status === 'cancelled') {
-        useInventoryStore.getState().dismissTradeAlert(trade.id);
-        const cur = useInventoryStore.getState().activeTrade;
-        if (cur?.id === trade.id) {
-          useInventoryStore.getState().setActiveTrade(null);
+        invStore.dismissTradeAlert(trade.id);
+        if (invStore.activeTrade?.id === trade.id) {
+          invStore.setActiveTrade(null);
         }
         return;
       }
-      useInventoryStore.getState().setActiveTrade(trade);
+
+      const isGM = useAuthStore.getState().session?.mode === 'gm';
+      if (isGM) {
+        // ฝั่ง GM ไม่บังคับเด้งหน้าต่างเองตอนคำขอยังรอรับ (ให้ GM กดเปิดจากแบนเนอร์เอง)
+        if (trade.status === 'pending_gm' && !trade.forceFocus) {
+          return;
+        }
+        // ล็อกโฟกัสหน้าจอ GM: ถ้ากำลังเปิดโต๊ะกับลูกค้ารายหนึ่งอยู่ ไม่ให้โต๊ะอื่นแย่งสลับหน้าจอ
+        if (
+          invStore.activeTrade &&
+          invStore.activeTrade.id !== trade.id &&
+          !trade.forceFocus
+        ) {
+          return;
+        }
+      }
+
+      const { forceFocus: _ignored, ...cleanTrade } = trade;
+      invStore.setActiveTrade(cleanTrade);
     };
 
     const onTradeAlertGm = (alert) => {

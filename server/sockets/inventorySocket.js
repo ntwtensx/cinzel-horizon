@@ -23,7 +23,7 @@ import { getTargetSceneForSocket } from '../utils/sceneHelper.js';
 
 const MAX_TEMPLATES_PER_ROOM = 120;
 
-// ล็อกคิวต่อห้องเพื่อรับประกันความ Atomic กันผู้เล่นกดหยิบของชิ้นเดียวกันพร้อมกัน
+// ล็อกคิวต่อห้องเพื่อรับประกันความ Atomic (กันหยิบของซ้ำ & กันแย่งกดพ่อค้าพร้อมกัน)
 const roomLocks = new Map();
 function withRoomLock(roomCode, fn) {
   const prev = roomLocks.get(roomCode) || Promise.resolve();
@@ -48,6 +48,15 @@ function isTokenOwner(socket, token) {
   if (socket.data.characterId && token.characterId === socket.data.characterId) return true;
   if (socket.data.playerName && token.name === socket.data.playerName) return true;
   return false;
+}
+
+function isTradePlayerSocket(socket, trade) {
+  if (!socket || !trade || socket.data.isGM) return false;
+  return (
+    socket.id === trade.playerSocketId ||
+    (Boolean(trade.playerCharacterId) && socket.data.characterId === trade.playerCharacterId) ||
+    (Boolean(trade.playerName) && socket.data.playerName === trade.playerName)
+  );
 }
 
 function findActorHeroToken(tokens, socket, requestedTokenId = '') {
@@ -118,21 +127,25 @@ function emitLootFeed(io, roomCode, text, color = '#F4DDA7', sfx = '') {
   });
 }
 
-async function emitTradeToParticipants(io, roomCode, trade, eventName, payload) {
+async function emitTradeState(
+  io,
+  roomCode,
+  trade,
+  { includeGM = true, includePlayer = true, forceFocusGM = false } = {}
+) {
   try {
     const sockets = await io.in(roomCode).fetchSockets();
+    const gmPayload = forceFocusGM ? { ...trade, forceFocus: true } : trade;
+
     for (const s of sockets) {
-      const isParticipant =
-        Boolean(s.data.isGM) ||
-        s.id === trade.playerSocketId ||
-        (Boolean(trade.playerCharacterId) && s.data.characterId === trade.playerCharacterId) ||
-        (Boolean(trade.playerName) && s.data.playerName === trade.playerName);
-      if (isParticipant) {
-        s.emit(eventName, payload);
+      if (s.data.isGM) {
+        if (includeGM) s.emit(INVENTORY_EVENTS.TRADE_STATE, gmPayload);
+      } else if (includePlayer && isTradePlayerSocket(s, trade)) {
+        s.emit(INVENTORY_EVENTS.TRADE_STATE, trade);
       }
     }
   } catch (err) {
-    console.error('emitTradeToParticipants error:', err);
+    console.error('emitTradeState error:', err);
   }
 }
 
@@ -151,17 +164,18 @@ async function emitAlertToGMs(io, roomCode, payload) {
 
 export function registerInventorySocket(io, socket) {
   // =========================================================================
-  // 1. คลังแม่แบบไอเทม (Item Forge)
+  // 1. คลังแม่แบบไอเทม (Item Forge) & ซิงค์สถานะแลกเปลี่ยนค้างเมื่อรีเฟรช
   // =========================================================================
   socket.on(INVENTORY_EVENTS.TEMPLATE_SYNC, async ({ roomCode } = {}) => {
     const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
     if (!code) return;
     try {
       await emitTemplateList(io, code, socket);
-      // ส่งรายการคำขอแลกเปลี่ยนที่ยังค้างอยู่ให้ GM กรณีรีเฟรชหน้า
-      if (socket.data.isGM) {
-        for (const tr of activeTrades.values()) {
-          if (tr.roomCode === code && tr.status === 'pending_gm') {
+
+      for (const tr of activeTrades.values()) {
+        if (tr.roomCode !== code) continue;
+        if (socket.data.isGM) {
+          if (tr.status === 'pending_gm') {
             socket.emit(INVENTORY_EVENTS.TRADE_ALERT_GM, {
               tradeId: tr.id,
               playerName: tr.playerName,
@@ -172,6 +186,12 @@ export function registerInventorySocket(io, socket) {
               createdAt: tr.createdAt,
             });
           }
+        } else if (
+          (tr.status === 'pending_gm' || tr.status === 'open') &&
+          isTradePlayerSocket(socket, tr)
+        ) {
+          tr.playerSocketId = socket.id;
+          socket.emit(INVENTORY_EVENTS.TRADE_STATE, tr);
         }
       }
     } catch (err) {
@@ -666,7 +686,6 @@ export function registerInventorySocket(io, socket) {
           const baseShare = Math.floor(avail / heroes.length);
           let remainder = avail % heroes.length;
 
-          // ให้เศษที่หารไม่ลงตัวแก่คนที่กดแบ่งก่อนแล้วค่อยไล่ตามลำดับ
           const orderedHeroes = actor
             ? [actor, ...heroes.filter((h) => h.id !== actor.id)]
             : heroes;
@@ -731,7 +750,7 @@ export function registerInventorySocket(io, socket) {
   );
 
   // =========================================================================
-  // 4. ระบบพ่อค้า NPC และหน้าต่างแลกเปลี่ยนสด 2 ช่อง (Double-Lock Handshake)
+  // 4. ระบบพ่อค้า NPC และโต๊ะแลกเปลี่ยนสด (Busy Lock: พ่อค้า 1 คน รับลูกค้าทีละ 1 คน)
   // =========================================================================
   socket.on(
     INVENTORY_EVENTS.TRADE_REQUEST,
@@ -739,81 +758,119 @@ export function registerInventorySocket(io, socket) {
       const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
       if (!code || !npcTokenId) return;
 
-      try {
-        const map = await getTargetSceneForSocket(socket, code);
-        if (!map) return;
+      await withRoomLock(code, async () => {
+        try {
+          const map = await getTargetSceneForSocket(socket, code);
+          if (!map) return;
 
-        const npc = (map.tokens || []).find((t) => t.id === npcTokenId);
-        const player = findActorHeroToken(map.tokens || [], socket, playerTokenId);
-        if (!npc || !player) {
-          socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ไม่พบพ่อค้าหรือตัวละครของคุณบนกระดาน' });
-          return;
-        }
-
-        if (!npc.isMerchant && !socket.data.isGM) {
-          socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'NPC ตัวนี้ไม่ได้เปิดโหมดพ่อค้าแลกเปลี่ยน' });
-          return;
-        }
-
-        if (!socket.data.isGM && !isWithinInteractRange(player, npc, INTERACT_RANGE_TILES)) {
-          socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
-            message: `ต้องเดินเข้าใกล้พ่อค้าในระยะไม่เกิน ${INTERACT_RANGE_TILES} ช่องจึงจะแลกเปลี่ยนได้`,
-          });
-          return;
-        }
-
-        // ถ้าผู้เล่นคนนี้เปิดโต๊ะกับ NPC ตัวนี้อยู่แล้ว ให้คืนโต๊ะเดิม
-        for (const existing of activeTrades.values()) {
-          if (
-            existing.roomCode === code &&
-            existing.playerTokenId === player.id &&
-            existing.npcTokenId === npc.id &&
-            (existing.status === 'pending_gm' || existing.status === 'open')
-          ) {
-            existing.playerSocketId = socket.id;
-            socket.emit(INVENTORY_EVENTS.TRADE_STATE, existing);
+          const npc = (map.tokens || []).find((t) => t.id === npcTokenId);
+          const player = findActorHeroToken(map.tokens || [], socket, playerTokenId);
+          if (!npc || !player) {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ไม่พบพ่อค้าหรือตัวละครของคุณบนกระดาน' });
             return;
           }
+
+          if (!npc.isMerchant && !socket.data.isGM) {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'NPC ตัวนี้ไม่ได้เปิดโหมดพ่อค้าแลกเปลี่ยน' });
+            return;
+          }
+
+          if (!socket.data.isGM && !isWithinInteractRange(player, npc, INTERACT_RANGE_TILES)) {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+              message: `ต้องเดินเข้าใกล้พ่อค้าในระยะไม่เกิน ${INTERACT_RANGE_TILES} ช่องจึงจะแลกเปลี่ยนได้`,
+            });
+            return;
+          }
+
+          // ตรวจ Busy Lock ฝั่งพ่อค้า (1 พ่อค้า รับลูกค้าทีละ 1 คน) และกันผู้เล่นเปิดซ้อนหลายร้าน
+          for (const existing of activeTrades.values()) {
+            if (existing.roomCode !== code) continue;
+            if (existing.status !== 'pending_gm' && existing.status !== 'open') continue;
+
+            // กู้โต๊ะเดิมกรณีผู้เล่นคนเดิมกดพ่อค้าตัวเดิมซ้ำ (หรือ GM กดเปิดโต๊ะที่ค้างอยู่)
+            if (existing.npcTokenId === npc.id && existing.playerTokenId === player.id) {
+              if (!socket.data.isGM) {
+                existing.playerSocketId = socket.id;
+                socket.emit(INVENTORY_EVENTS.TRADE_STATE, existing);
+              } else {
+                existing.status = 'open';
+                await emitTradeState(io, code, existing, {
+                  includeGM: true,
+                  includePlayer: true,
+                  forceFocusGM: true,
+                });
+              }
+              return;
+            }
+
+            // พ่อค้าตัวนี้กำลังติดลูกค้าคนอื่นอยู่ (Busy Lock)
+            if (existing.npcTokenId === npc.id) {
+              socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+                message: `🏪 ${existing.npcName} กำลังติดลูกค้าอยู่ (กำลังแลกเปลี่ยนกับ ${existing.playerName}) กรุณารอสักครู่`,
+              });
+              return;
+            }
+
+            // ผู้เล่นคนนี้กำลังเปิดโต๊ะกับพ่อค้าตัวอื่นอยู่แล้ว
+            if (existing.playerTokenId === player.id) {
+              socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+                message: `⚠️ ${player.name} กำลังเปิดโต๊ะแลกเปลี่ยนกับ ${existing.npcName} อยู่แล้ว กรุณาปิดดีลหรือยกเลิกโต๊ะเดิมก่อน`,
+              });
+              return;
+            }
+          }
+
+          const isGmInitiated = Boolean(socket.data.isGM);
+          const trade = {
+            id: createItemId('trd'),
+            roomCode: code,
+            sceneId: map.sceneId,
+            playerTokenId: player.id,
+            playerCharacterId: player.characterId || '',
+            playerName: player.name,
+            playerIcon: player.icon || '🛡️',
+            playerColor: player.color || '#F2C679',
+            playerSocketId: isGmInitiated ? '' : socket.id,
+            npcTokenId: npc.id,
+            npcName: getDisplayTokenName(npc, false),
+            npcIcon: npc.icon || '🏮',
+            npcColor: npc.color || '#6EE7B7',
+            merchantTitle: npc.merchantTitle || 'พ่อค้าแลกเปลี่ยน',
+            status: isGmInitiated ? 'open' : 'pending_gm',
+            playerOffer: { gold: 0, items: [], locked: false },
+            npcOffer: { gold: 0, items: [], locked: false },
+            createdAt: Date.now(),
+          };
+
+          activeTrades.set(trade.id, trade);
+
+          if (isGmInitiated) {
+            // GM เป็นคนกดเปิดโต๊ะเอง -> เปิดหน้าต่างให้ทั้ง GM และผู้เล่นทันที
+            await emitTradeState(io, code, trade, {
+              includeGM: true,
+              includePlayer: true,
+              forceFocusGM: true,
+            });
+          } else {
+            // ผู้เล่นส่งคำขอ -> เปิดหน้าต่างเฉพาะฝั่งผู้เล่น ส่วนฝั่ง GM ขึ้นเฉพาะแบนเนอร์ + กระดิ่งเตือน
+            await emitTradeState(io, code, trade, {
+              includeGM: false,
+              includePlayer: true,
+            });
+            await emitAlertToGMs(io, code, {
+              tradeId: trade.id,
+              playerName: trade.playerName,
+              playerTokenId: trade.playerTokenId,
+              npcTokenId: trade.npcTokenId,
+              npcName: trade.npcName,
+              merchantTitle: trade.merchantTitle,
+              createdAt: trade.createdAt,
+            });
+          }
+        } catch (err) {
+          console.error('TRADE_REQUEST error:', err);
         }
-
-        const trade = {
-          id: createItemId('trd'),
-          roomCode: code,
-          sceneId: map.sceneId,
-          playerTokenId: player.id,
-          playerCharacterId: player.characterId || '',
-          playerName: player.name,
-          playerIcon: player.icon || '🛡️',
-          playerColor: player.color || '#F2C679',
-          playerSocketId: socket.id,
-          npcTokenId: npc.id,
-          npcName: getDisplayTokenName(npc, false),
-          npcIcon: npc.icon || '🏮',
-          npcColor: npc.color || '#6EE7B7',
-          merchantTitle: npc.merchantTitle || 'พ่อค้าแลกเปลี่ยน',
-          status: socket.data.isGM ? 'open' : 'pending_gm',
-          playerOffer: { gold: 0, items: [], locked: false },
-          npcOffer: { gold: 0, items: [], locked: false },
-          createdAt: Date.now(),
-        };
-
-        activeTrades.set(trade.id, trade);
-        await emitTradeToParticipants(io, code, trade, INVENTORY_EVENTS.TRADE_STATE, trade);
-
-        if (!socket.data.isGM) {
-          await emitAlertToGMs(io, code, {
-            tradeId: trade.id,
-            playerName: trade.playerName,
-            playerTokenId: trade.playerTokenId,
-            npcTokenId: trade.npcTokenId,
-            npcName: trade.npcName,
-            merchantTitle: trade.merchantTitle,
-            createdAt: trade.createdAt,
-          });
-        }
-      } catch (err) {
-        console.error('TRADE_REQUEST error:', err);
-      }
+      });
     }
   );
 
@@ -825,7 +882,11 @@ export function registerInventorySocket(io, socket) {
     if (!trade || trade.roomCode !== code) return;
 
     trade.status = 'open';
-    await emitTradeToParticipants(io, code, trade, INVENTORY_EVENTS.TRADE_STATE, trade);
+    await emitTradeState(io, code, trade, {
+      includeGM: true,
+      includePlayer: true,
+      forceFocusGM: true,
+    });
   });
 
   socket.on(
@@ -878,7 +939,11 @@ export function registerInventorySocket(io, socket) {
           return;
         }
 
-        await emitTradeToParticipants(io, code, trade, INVENTORY_EVENTS.TRADE_STATE, trade);
+        // ถ้า GM ยังไม่ได้กดเปิดโต๊ะ (status === 'pending_gm') ไม่ต้องเด้งหน้าต่างทับจอ GM
+        await emitTradeState(io, code, trade, {
+          includeGM: trade.status === 'open',
+          includePlayer: true,
+        });
       } catch (err) {
         console.error('TRADE_UPDATE_OFFER error:', err);
       }
@@ -897,18 +962,17 @@ export function registerInventorySocket(io, socket) {
       trade.status = 'open';
       trade.npcOffer.locked = !trade.npcOffer.locked;
     } else if (side === 'player') {
-      const isPlayerSide =
-        socket.data.isGM ||
-        socket.id === trade.playerSocketId ||
-        (Boolean(trade.playerCharacterId) && socket.data.characterId === trade.playerCharacterId) ||
-        (Boolean(trade.playerName) && socket.data.playerName === trade.playerName);
+      const isPlayerSide = socket.data.isGM || isTradePlayerSocket(socket, trade);
       if (!isPlayerSide) return;
       trade.playerOffer.locked = !trade.playerOffer.locked;
     } else {
       return;
     }
 
-    await emitTradeToParticipants(io, code, trade, INVENTORY_EVENTS.TRADE_STATE, trade);
+    await emitTradeState(io, code, trade, {
+      includeGM: trade.status === 'open',
+      includePlayer: true,
+    });
   });
 
   socket.on(INVENTORY_EVENTS.TRADE_EXECUTE, async ({ roomCode, tradeId } = {}) => {
@@ -936,13 +1000,12 @@ export function registerInventorySocket(io, socket) {
           return;
         }
 
-        // ตรวจสิทธิ์เงินและไอเทมจริงของฝั่งผู้เล่นแบบ Atomic
         const curGold = sanitizeGold(playerTok.gold);
         const payGold = sanitizeGold(trade.playerOffer.gold);
         if (payGold > curGold) {
           trade.playerOffer.locked = false;
           trade.npcOffer.locked = false;
-          await emitTradeToParticipants(io, code, trade, INVENTORY_EVENTS.TRADE_STATE, trade);
+          await emitTradeState(io, code, trade, { includeGM: true, includePlayer: true });
           socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: `${CURRENCY.nameTh} ของผู้เล่นไม่เพียงพอ` });
           return;
         }
@@ -953,7 +1016,7 @@ export function registerInventorySocket(io, socket) {
           if (!removed.ok) {
             trade.playerOffer.locked = false;
             trade.npcOffer.locked = false;
-            await emitTradeToParticipants(io, code, trade, INVENTORY_EVENTS.TRADE_STATE, trade);
+            await emitTradeState(io, code, trade, { includeGM: true, includePlayer: true });
             socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
               message: `ไอเทม "${reqItem.name}" ในกระเป๋าผู้เล่นมีจำนวนไม่พอ`,
             });
@@ -962,7 +1025,6 @@ export function registerInventorySocket(io, socket) {
           nextInv = removed.nextList;
         }
 
-        // ส่งมอบของและเงินจากฝั่ง NPC ให้ผู้เล่น
         for (const npcItem of trade.npcOffer.items) {
           nextInv = mergeItemIntoList(nextInv, { ...npcItem, id: createItemId('itm') });
         }
@@ -977,7 +1039,7 @@ export function registerInventorySocket(io, socket) {
 
         activeTrades.delete(trade.id);
         const finished = { ...trade, status: 'completed' };
-        await emitTradeToParticipants(io, code, finished, INVENTORY_EVENTS.TRADE_STATE, finished);
+        await emitTradeState(io, code, finished, { includeGM: true, includePlayer: true });
 
         const playerGave = [
           ...(payGold > 0 ? [`${formatCincoin(payGold)} ${CURRENCY.name}`] : []),
@@ -1012,6 +1074,7 @@ export function registerInventorySocket(io, socket) {
 
     activeTrades.delete(trade.id);
     const cancelled = { ...trade, status: 'cancelled' };
-    await emitTradeToParticipants(io, code, cancelled, INVENTORY_EVENTS.TRADE_STATE, cancelled);
+    // ส่งให้ทั้ง GM และผู้เล่นเสมอเพื่อล้างแบนเนอร์แจ้งเตือนและปลดล็อกพ่อค้าทันที
+    await emitTradeState(io, code, cancelled, { includeGM: true, includePlayer: true });
   });
 }
