@@ -4,6 +4,7 @@ import {
   Crown,
   Flame,
   Gem,
+  Image as ImageIcon,
   Layers,
   Map as MapIcon,
   Megaphone,
@@ -42,6 +43,8 @@ export default function GmToolsPopover({
   onToggleMapBrush,
   onOpenTokenForge,
   onOpenNarratorDialogue,
+  onOpenHandoutManager,
+  hasActiveHandout = false,
   onOpenMasterBag,
   onOpenItemForge,
   sceneCount = 1,
@@ -362,6 +365,52 @@ export default function GmToolsPopover({
             >
               <ScrollText size={14} color="var(--gold)" />
               <span>กล่องบทสนทนา</span>
+            </button>
+
+            {/* ฉายภาพเอกสาร / สิ่งของให้ผู้เล่นดู */}
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => {
+                onClose();
+                onOpenHandoutManager?.();
+              }}
+              style={{
+                minHeight: 36,
+                padding: '7px 10px',
+                fontSize: '0.76rem',
+                fontWeight: 700,
+                display: 'inline-flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: 6,
+                color: hasActiveHandout ? '#A7F3D0' : '#FDE68A',
+                borderColor: hasActiveHandout
+                  ? 'rgba(74, 222, 128, 0.65)'
+                  : 'rgba(230, 207, 160, 0.44)',
+                background: hasActiveHandout
+                  ? 'rgba(16, 48, 36, 0.45)'
+                  : 'rgba(230, 207, 160, 0.11)',
+              }}
+            >
+              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                <ImageIcon size={14} color={hasActiveHandout ? "#4ADE80" : "#E6CFA0"} />
+                <span>ฉายภาพ / เอกสาร</span>
+              </span>
+              {hasActiveHandout && (
+                <span
+                  className="badge-pill"
+                  style={{
+                    padding: '1px 7px',
+                    fontSize: '0.63rem',
+                    color: '#4ADE80',
+                    borderColor: '#4ADE80',
+                    background: 'rgba(74, 222, 128, 0.16)',
+                  }}
+                >
+                  กำลังฉาย
+                </span>
+              )}
             </button>
 
             {/* เรียกทอยลูกเต๋า */}

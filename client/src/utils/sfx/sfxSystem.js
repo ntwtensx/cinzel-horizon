@@ -883,4 +883,43 @@ export const SFX_SYSTEM_HANDLERS = {
       wet: 0.72,
     });
   },
+
+  // เสียงคลี่กระดาษ/เปิดเอกสารและสิ่งของตัวอย่างขึ้นหน้าจอ
+  handout_open(engine) {
+    playFilteredNoise(engine, {
+      filterType: 'bandpass',
+      freq: 2200,
+      q: 1.8,
+      start: 0,
+      duration: 0.16,
+      gain: 0.12,
+      wet: 0.35,
+      soft: true,
+    });
+    playAirWhoosh(engine, {
+      start: 0.02,
+      duration: 0.24,
+      startFreq: 720,
+      peakFreq: 2100,
+      endFreq: 950,
+      q: 1.6,
+      gain: 0.09,
+      soft: true,
+      wet: 0.52,
+    });
+    playSoftHarp(engine, {
+      freq: 587.33,
+      start: 0.08,
+      duration: 0.56,
+      gain: 0.075,
+      wet: 0.78,
+    });
+    playCrystalChime(engine, {
+      freq: 880,
+      start: 0.16,
+      duration: 0.52,
+      gain: 0.055,
+      wet: 0.82,
+    });
+  },
 };

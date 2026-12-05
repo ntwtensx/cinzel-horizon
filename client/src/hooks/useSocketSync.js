@@ -11,12 +11,14 @@ import {
   TOKEN_FORGE_EVENTS,
 } from '@shared/tokenForge.js';
 import { INVENTORY_EVENTS } from '@shared/inventory.js';
+import { HANDOUT_EVENTS } from '@shared/handout.js';
 import { socket } from '../services/socket.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { useRoomStore } from '../store/useRoomStore.js';
 import { useMapStore } from '../store/useMapStore.js';
 import { useCombatStore } from '../store/useCombatStore.js';
 import { useInventoryStore } from '../store/useInventoryStore.js';
+import { useHandoutStore } from '../store/useHandoutStore.js';
 import { playSfx } from '../utils/sfxEngine.js';
 import { getVfxTimeline } from '../utils/vfxTimeline.js';
 
@@ -225,6 +227,18 @@ export function useSocketSync() {
 
     const onDialogueState = (dialogue) => {
       useMapStore.getState().setActiveDialogue(dialogue);
+    };
+
+    const onHandoutState = (handout) => {
+      const prevId = useHandoutStore.getState().activeHandout?.id;
+      useHandoutStore.getState().setActiveHandout(handout || null);
+      if (handout?.id && handout.id !== prevId) {
+        playSfx('handout_open');
+      }
+    };
+
+    const onHandoutList = (list) => {
+      useHandoutStore.getState().setLibrary(list);
     };
 
     const onSceneTransition = (payload) => {
@@ -575,6 +589,8 @@ export function useSocketSync() {
     socket.on(SCENE_EVENTS.TRANSITION, onSceneTransition);
     socket.on(TOKEN_FORGE_EVENTS.PRESET_LIST, onPresetList);
     socket.on(DIALOGUE_EVENTS.STATE, onDialogueState);
+    socket.on(HANDOUT_EVENTS.STATE, onHandoutState);
+    socket.on(HANDOUT_EVENTS.LIST, onHandoutList);
     socket.on(INVENTORY_EVENTS.TEMPLATE_LIST, onItemTemplates);
     socket.on(INVENTORY_EVENTS.ITEM_SHOWCASE_BROADCAST, onItemShowcase);
     socket.on(INVENTORY_EVENTS.LOOT_FEED, onLootFeed);
@@ -612,6 +628,8 @@ export function useSocketSync() {
       socket.off(SCENE_EVENTS.TRANSITION, onSceneTransition);
       socket.off(TOKEN_FORGE_EVENTS.PRESET_LIST, onPresetList);
       socket.off(DIALOGUE_EVENTS.STATE, onDialogueState);
+      socket.off(HANDOUT_EVENTS.STATE, onHandoutState);
+      socket.off(HANDOUT_EVENTS.LIST, onHandoutList);
       socket.off(INVENTORY_EVENTS.TEMPLATE_LIST, onItemTemplates);
       socket.off(INVENTORY_EVENTS.ITEM_SHOWCASE_BROADCAST, onItemShowcase);
       socket.off(INVENTORY_EVENTS.LOOT_FEED, onLootFeed);
@@ -804,6 +822,22 @@ export const socketActions = {
   },
   gmRemoveBagItem(roomCode, tokenId, itemId) {
     socket.emit(INVENTORY_EVENTS.BAG_GM_REMOVE_ITEM, { roomCode, tokenId, itemId });
+  },
+  // ==================== Handout Showcase Actions ====================
+  syncHandouts(roomCode) {
+    socket.emit(HANDOUT_EVENTS.SYNC, { roomCode });
+  },
+  saveHandout(payload) {
+    socket.emit(HANDOUT_EVENTS.SAVE, payload);
+  },
+  showHandout(payload) {
+    socket.emit(HANDOUT_EVENTS.SHOW, payload);
+  },
+  deleteHandout(roomCode, handoutId) {
+    socket.emit(HANDOUT_EVENTS.DELETE, { roomCode, handoutId });
+  },
+  closeHandout(roomCode) {
+    socket.emit(HANDOUT_EVENTS.CLOSE, { roomCode });
   },
   gmSetTokenGold(roomCode, tokenId, gold) {
     socket.emit(INVENTORY_EVENTS.BAG_GM_SET_GOLD, { roomCode, tokenId, gold });

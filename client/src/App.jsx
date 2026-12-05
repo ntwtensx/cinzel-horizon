@@ -79,6 +79,9 @@ import SceneTransitionOverlay from './components/map/SceneTransitionOverlay.jsx'
 import TokenForgeModal from './components/token/TokenForgeModal.jsx';
 import ThoughtBubblePopover from './components/token/ThoughtBubblePopover.jsx';
 import DialogueOverlay, { GmDialogueComposerModal } from './components/dialogue/DialogueOverlay.jsx';
+import HandoutOverlay from './components/handout/HandoutOverlay.jsx';
+import HandoutManagerModal from './components/handout/HandoutManagerModal.jsx';
+import { useHandoutStore } from './store/useHandoutStore.js';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
 import CharacterAvatar from './components/character/CharacterAvatar.jsx';
@@ -227,6 +230,8 @@ export default function App() {
     editingToken: null,
     initialTab: 'forge',
   });
+  const [handoutManagerOpen, setHandoutManagerOpen] = useState(false);
+  const activeHandout = useHandoutStore((s) => s.activeHandout);
   const [dialogueComposer, setDialogueComposer] = useState({
     open: false,
     token: null,
@@ -751,6 +756,14 @@ export default function App() {
       <SceneTransitionOverlay />
 
       <DialogueOverlay isGM={isGM} roomCode={room.code} />
+      <HandoutOverlay isGM={isGM} roomCode={room.code} />
+      {isGM && (
+        <HandoutManagerModal
+          isOpen={handoutManagerOpen}
+          onClose={() => setHandoutManagerOpen(false)}
+          roomCode={room.code}
+        />
+      )}
 
       <EconomyOverlays />
 
@@ -937,6 +950,8 @@ export default function App() {
                   onOpenNarratorDialogue={() =>
                     setDialogueComposer({ open: true, token: null, isNarrator: true })
                   }
+                  onOpenHandoutManager={() => setHandoutManagerOpen(true)}
+                  hasActiveHandout={Boolean(activeHandout)}
                   onOpenMasterBag={() => {
                     openBag(null);
                     setGmMasterBagOpen(true);
