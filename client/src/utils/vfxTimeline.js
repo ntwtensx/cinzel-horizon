@@ -53,7 +53,7 @@ export function resolveRollOutcome(vfx) {
 }
 
 function getImpactOffsetMs(style, outcome) {
-  if (outcome === 'fumble') return 80;
+  if (outcome === 'fumble' || (style === 'monster_magic_mega_beam' && outcome === 'failed')) return 80;
 
   switch (style) {
     case 'phantom_eclipse':
@@ -144,8 +144,8 @@ function getImpactOffsetMs(style, outcome) {
   }
 }
 
-function getCleanupDurationMs(style, isBurst, isFumble) {
-  if (isFumble) return 1450;
+function getCleanupDurationMs(style, isBurst, isFumble, outcome) {
+  if (isFumble || (style === 'monster_magic_mega_beam' && outcome === 'failed')) return 1450;
   if (style === 'wrath_of_the_ancient_tree') return 4200;
   if (style === 'astral_dragons_breath') return 3550;
   if (style === 'monster_magic_mega_beam') return 3100;

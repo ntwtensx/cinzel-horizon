@@ -156,9 +156,16 @@ function previewMonsterAffectedHeroes(map, casterToken, ability, targetTokenId, 
       return [];
     }
     const r = targeting.radiusFt ?? 1;
+    const landedTiles = getTokenOccupiedTiles({
+      col: Number(targetTile.col),
+      row: Number(targetTile.row),
+      size: getTokenSpan(casterToken),
+    });
     return livingHeroes.filter((t) =>
       getTokenOccupiedTiles(t).some((cell) =>
-        isWithinRadiusFt(Number(targetTile.col), Number(targetTile.row), cell.col, cell.row, r)
+        landedTiles.some((originCell) =>
+          isWithinRadiusFt(originCell.col, originCell.row, cell.col, cell.row, r)
+        )
       )
     );
   }

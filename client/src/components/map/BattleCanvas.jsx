@@ -767,10 +767,15 @@ export default function BattleCanvas({
       aoeCenter &&
       aoeInRange
     ) {
+      const warpLandedTiles = isWarpExplode
+        ? getTokenOccupiedTiles({ col: aoeCenter.col, row: aoeCenter.row, size: casterSpan })
+        : [{ col: aoeCenter.col, row: aoeCenter.row }];
       highlightedTokens = livingTokens.filter((t) => {
         if (isWarpExplode && t.id === caster.id) return false;
         const hitAny = getTokenOccupiedTiles(t).some((cell) =>
-          isWithinRadiusFt(aoeCenter.col, aoeCenter.row, cell.col, cell.row, radiusFt)
+          warpLandedTiles.some((originCell) =>
+            isWithinRadiusFt(originCell.col, originCell.row, cell.col, cell.row, radiusFt)
+          )
         );
         if (!hitAny) return false;
         if (spec.affects === 'enemies') return t.role !== caster.role && t.role !== 'npc';

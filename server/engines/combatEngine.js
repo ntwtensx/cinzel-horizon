@@ -886,10 +886,17 @@ export function resolveAbilityCast({
     centerRow = destRow;
     if (ability.flags?.warpExplode) {
       const r = targeting.radiusFt ?? 1;
+      const landedTiles = getTokenOccupiedTiles({
+        col: centerCol,
+        row: centerRow,
+        size: casterSpan,
+      });
       targets = livingTokens.filter((t) => {
         if (t.id === casterToken.id) return false;
         const hitAny = getTokenOccupiedTiles(t).some((cell) =>
-          isWithinRadiusFt(centerCol, centerRow, cell.col, cell.row, r)
+          landedTiles.some((originCell) =>
+            isWithinRadiusFt(originCell.col, originCell.row, cell.col, cell.row, r)
+          )
         );
         if (!hitAny) return false;
         if (targeting.affects === 'enemies') return t.role !== casterToken.role && t.role !== 'npc';
@@ -1976,7 +1983,7 @@ export function resolveAbilityCast({
     (targets.length > 0 &&
       !anyHit &&
       !blockedOrShatteredByDome &&
-      targeting.shape !== 'tile' &&
+      (targeting.shape !== 'tile' || (Boolean(ability.flags?.warpExplode) && targets.length > 0)) &&
       rollSpec.effectType !== 'negate');
 
   const rollOutcome = attackRoll
@@ -2033,7 +2040,7 @@ export function resolveAbilityCast({
       abilityId: ability.id,
       color: ability.vfxColor || casterToken.color || '#F2C679',
       style: presentation.style,
-      sfx: allMissed ? 'miss' : presentation.sfx,
+      sfx: allMissed && presentation.style === 'monster_magic_mega_beam' ? 'fumble_fizzle' : allMissed ? 'miss' : presentation.sfx,
       missed: allMissed,
       shape: targeting.shape,
       radiusFt: targeting.radiusFt ?? 1,

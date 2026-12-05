@@ -463,11 +463,11 @@ export const PIXI_MONSTER_HANDLERS = {
   },
 
   // เวทย์ 4: วาร์ปไปจุดหมายแล้วระเบิด 3×3
-  monster_magic_warp_blast3x3(fx, { fxOrigin, fxCenter, areaR = 96, color }) {
+  monster_magic_warp_blast3x3(fx, { fxOrigin, fxDest, fxCenter, areaR = 96, color }) {
     fx.setDuration(1720);
     const pal = buildDynamicPalette(color, '#A855F7');
     const p1 = fxOrigin;
-    const p2 = fxCenter || fxOrigin;
+    const p2 = fxDest || fxCenter || fxOrigin;
     const blastR = Math.max(96, areaR);
     const warpHitAt = 270;
 
@@ -542,7 +542,9 @@ export const PIXI_MONSTER_HANDLERS = {
 
   // เวทย์ 5: เวทย์ใหญ่ยิงลำแสงเส้นตรงกว้าง 3 ช่องสุดขอบแมพ
   monster_magic_mega_beam(fx, ctx) {
-    const { fxOrigin, fxCenter, hitPoints = [], color, tileSize = 64, widthFt = 3 } = ctx;
+    const { fxOrigin, fxCenter, hitPoints = [], color } = ctx;
+    const tileSize = ctx.ts || ctx.tileSize || 64;
+    const widthFt = ctx.data?.widthFt || ctx.widthFt || 3;
     const endPt = ctx.fxDest || ctx.dest || fxCenter || hitPoints[0] || fxOrigin;
     fx.setDuration(2450);
     const pal = buildDynamicPalette(color, '#E11D48');
@@ -783,12 +785,13 @@ export const PIXI_MONSTER_HANDLERS = {
   },
 
   // กายภาพ 3: ฟันกวาดด้านหน้าพื้นที่ 2×2
-  monster_phys_cleave2x2(fx, { fxOrigin, fxCenter, hitPoints = [], color, tileSize = 64 }) {
+  monster_phys_cleave2x2(fx, { fxOrigin, fxCenter, hitPoints = [], color, ts, tileSize }) {
+    const cellPx = ts || tileSize || 64;
     fx.setDuration(1520);
     const pal = buildDynamicPalette(color, '#FACC15');
     const c = fxCenter || hitPoints[0] || fxOrigin;
     const rad = Math.atan2(c.y - fxOrigin.y, c.x - fxOrigin.x);
-    const cleaveSize = Math.max(138, tileSize * 2.25);
+    const cleaveSize = Math.max(138, cellPx * 2.25);
 
     const crescent = new Sprite(getCrescentTexture(pal.main, pal.core));
     crescent.anchor.set(0.5);
@@ -818,7 +821,7 @@ export const PIXI_MONSTER_HANDLERS = {
       if (mt > 540) return;
       const u = easeOutExpo(Math.min(1, mt / 200));
       const fade = mt < 200 ? 0.95 : Math.max(0, 0.95 * (1 - (mt - 200) / 340));
-      const r = tileSize * (0.7 + u * 0.65);
+      const r = cellPx * (0.7 + u * 0.65);
       const startA = rad - 1.15;
       const endA = rad - 1.15 + 2.3 * u;
       arcG.arc(fxOrigin.x, fxOrigin.y, r, startA, endA);
@@ -828,8 +831,8 @@ export const PIXI_MONSTER_HANDLERS = {
     });
 
     fx.addGlowBurst(c.x, c.y, pal.main, 34, cleaveSize * 1.35, 65, 580, 0.96);
-    fx.addShockwave(c.x, c.y, pal.main, 14, tileSize * 1.25, 75, 600, 0.95);
-    fx.addShockwave(c.x, c.y, pal.core, 10, tileSize * 0.95, 135, 520, 0.85);
+    fx.addShockwave(c.x, c.y, pal.main, 14, cellPx * 1.25, 75, 600, 0.95);
+    fx.addShockwave(c.x, c.y, pal.core, 10, cellPx * 0.95, 135, 520, 0.85);
 
     fx.spawnParticles(c.x, c.y, 12, [pal.smoke, pal.deep], {
       kind: 'smoke',

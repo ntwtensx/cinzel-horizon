@@ -458,24 +458,28 @@ export function useSocketSync() {
         }
 
         if (tl.castDurationMs > 0) {
-          const chargeSfx =
-            tl.style === 'monster_strike'
-              ? 'monster_growl'
-              : tl.style === 'monster_blast'
-                ? 'monster_dark_charge'
-                : heroProfile
-                  ? `charge_${heroProfile}`
-                  : 'cast_charge';
+          const isMonsterPhys =
+            tl.style === 'monster_strike' || String(tl.style || '').startsWith('monster_phys_');
+          const isMonsterMagic =
+            tl.style === 'monster_blast' || String(tl.style || '').startsWith('monster_magic_');
+          const chargeSfx = isMonsterPhys
+            ? 'monster_growl'
+            : isMonsterMagic
+              ? 'monster_dark_charge'
+              : heroProfile
+                ? `charge_${heroProfile}`
+                : 'cast_charge';
           scheduleSceneTimer(() => playSfx(chargeSfx), tl.castStartMs);
         }
 
-        if (tl.outcome === 'fumble') {
+        const isFailedMegaBeam =
+          tl.style === 'monster_magic_mega_beam' && tl.outcome === 'failed';
+
+        if (tl.outcome === 'fumble' || isFailedMegaBeam) {
           scheduleSceneTimer(() => playSfx('fumble_fizzle'), tl.launchMs);
         } else {
-          const launchSfx =
-            tl.style === 'monster_blast' || tl.style === 'monster_strike'
-              ? tl.style
-              : vfx?.sfx;
+          const isMonsterSkill = String(tl.style || '').startsWith('monster_');
+          const launchSfx = isMonsterSkill ? tl.style : vfx?.sfx;
           if (launchSfx && launchSfx !== 'dice') {
             scheduleSceneTimer(() => playSfx(launchSfx), tl.launchMs);
           }

@@ -31,6 +31,7 @@ import {
   Trash2,
   Upload,
   User,
+  Volume2,
   Wand2,
   X,
 } from 'lucide-react';
@@ -58,6 +59,7 @@ import { useMapStore } from '../../store/useMapStore.js';
 import { useInventoryStore } from '../../store/useInventoryStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import { compressPortraitToWebp } from '../../utils/imageCompress.js';
+import { playSfx } from '../../utils/sfxEngine.js';
 import { CincoinIcon, ItemCard } from '../inventory/ItemCard.jsx';
 import ItemComposerModal from '../inventory/ItemComposerModal.jsx';
 
@@ -417,6 +419,18 @@ export default function TokenForgeModal({
         ab.id === abilityId ? { ...ab, ...patch } : ab
       ),
     }));
+  };
+
+  const handleMoveMonsterAbility = (abilityId, delta) => {
+    setForm((prev) => {
+      const list = Array.isArray(prev.abilities) ? prev.abilities.slice() : [];
+      const idx = list.findIndex((ab) => ab.id === abilityId);
+      const nextIdx = idx + delta;
+      if (idx < 0 || nextIdx < 0 || nextIdx >= list.length) return prev;
+      const [moved] = list.splice(idx, 1);
+      list.splice(nextIdx, 0, moved);
+      return { ...prev, abilities: list };
+    });
   };
 
   const handleRemoveMonsterAbility = (abilityId) => {
@@ -1402,7 +1416,7 @@ export default function TokenForgeModal({
                           </div>
                         ) : (
                           <div style={{ display: 'grid', gap: 8 }}>
-                            {form.abilities.map((ab) => {
+                            {form.abilities.map((ab, abIdx) => {
                               const tpl = MONSTER_TEMPLATE_MAP[ab.templateId];
                               if (!tpl) return null;
                               const isLine = tpl.targeting?.shape === 'line';
@@ -1447,6 +1461,41 @@ export default function TokenForgeModal({
                                       placeholder={tpl.nameTh}
                                       style={{ flex: '1 1 150px', padding: '5px 8px', fontSize: '0.78rem', fontWeight: 700 }}
                                     />
+
+                                    <button
+                                      type="button"
+                                      className="btn-ghost"
+                                      onClick={() => playSfx(tpl.sfx || tpl.templateId)}
+                                      aria-label="ลองฟังเสียงสกิล"
+                                      title="ลองฟังเสียงเอฟเฟกต์สกิลนี้"
+                                      style={{ minHeight: 30, minWidth: 30, padding: '4px 6px', color: colorHex, borderColor: `${colorHex}55` }}
+                                    >
+                                      <Volume2 size={13} />
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      className="btn-ghost"
+                                      disabled={abIdx === 0}
+                                      onClick={() => handleMoveMonsterAbility(ab.id, -1)}
+                                      aria-label="เลื่อนสกิลขึ้น"
+                                      title="เลื่อนขึ้น (ท่าแรกจะถูกเลือกอัตโนมัติเมื่อถึงเทิร์น)"
+                                      style={{ minHeight: 30, minWidth: 28, padding: '4px 4px', opacity: abIdx === 0 ? 0.32 : 1 }}
+                                    >
+                                      <ChevronUp size={13} />
+                                    </button>
+
+                                    <button
+                                      type="button"
+                                      className="btn-ghost"
+                                      disabled={abIdx === form.abilities.length - 1}
+                                      onClick={() => handleMoveMonsterAbility(ab.id, 1)}
+                                      aria-label="เลื่อนสกิลลง"
+                                      title="เลื่อนลง"
+                                      style={{ minHeight: 30, minWidth: 28, padding: '4px 4px', opacity: abIdx === form.abilities.length - 1 ? 0.32 : 1 }}
+                                    >
+                                      <ChevronDown size={13} />
+                                    </button>
 
                                     <button
                                       type="button"

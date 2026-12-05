@@ -453,7 +453,8 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
 
   // ==================== เฟส 4: เอฟเฟกต์หลักทุกตัวละครบน GPU ====================
   const fx = createPixiVfxBuilder(mainGroup);
-  if (isFumble) {
+  const suppressFailedBeam = style === 'monster_magic_mega_beam' && isMissed;
+  if (isFumble || suppressFailedBeam) {
     runPixiFumbleFizzle(fx, { fxOrigin });
   } else {
     const handler = PIXI_VFX_REGISTRY[style] || runPixiFallbackVfx;
