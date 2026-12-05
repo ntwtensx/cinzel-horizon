@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Backpack,
@@ -105,14 +106,16 @@ export default function GmToolsPopover({
         )}
       </button>
 
-      <AnimatePresence>
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
         {isOpen && (
           <motion.div
             initial={{ opacity: 0, y: -10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.96 }}
             transition={{ duration: 0.16 }}
-            className="glass-panel hud-interactive hud-popover-panel"
+            className="glass-panel hud-interactive hud-top-popover"
             style={{
               position: 'fixed',
               right: 'calc(12px + var(--safe-right))',
@@ -590,7 +593,9 @@ export default function GmToolsPopover({
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
     </>
   );
 }

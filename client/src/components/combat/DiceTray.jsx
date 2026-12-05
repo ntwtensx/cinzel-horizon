@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Dices, X, Send, Eye, EyeOff, Sparkles } from 'lucide-react';
@@ -148,14 +149,16 @@ export default function DiceTray({
         </span>
       </button>
 
-      <AnimatePresence>
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
         {open && (
           <motion.div
             initial={{ opacity: 0, y: -10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.96 }}
             transition={{ duration: 0.16 }}
-            className="glass-panel hud-interactive hud-popover-panel"
+            className="glass-panel hud-interactive hud-top-popover"
             style={{
               position: 'fixed',
               right: 12,
@@ -488,7 +491,9 @@ export default function DiceTray({
             )}
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
     </>
   );
 }

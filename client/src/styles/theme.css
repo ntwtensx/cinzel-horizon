@@ -915,13 +915,13 @@ body,
   }
 }
 
-/* ===== Mobile Compact & Symmetry Upgrade ===== */
-@media (max-width: 640px) {
-  :root {
-    --radius-lg: 14px;
-    --radius-md: 10px;
-  }
+/* ===== Mobile Compact & Symmetry (Portal-Safe) ===== */
+.hud-top-popover {
+  z-index: 48 !important;
+  box-sizing: border-box;
+}
 
+@media (max-width: 640px) {
   .hud-layer {
     padding: calc(6px + var(--safe-top)) calc(8px + var(--safe-right))
       calc(7px + var(--safe-bottom)) calc(8px + var(--safe-left));
@@ -933,73 +933,63 @@ body,
     min-height: 32px;
   }
 
-  /* แถบเครื่องมือบนขวา + ปุ่มห้องด้านซ้าย สูงเท่ากันเป๊ะ 32px สมมาตรซ้าย-ขวา */
+  /* แถบบนซ้าย (รหัสห้อง) และขวา (เครื่องมือ) สูง 32px เท่ากันเป๊ะ สมมาตรสองฝั่ง */
+  .hud-room-pill {
+    height: 32px !important;
+    min-height: 32px !important;
+    padding: 0 8px !important;
+    gap: 4px !important;
+    border-radius: 10px !important;
+  }
+
   .hud-top-actions {
     height: 32px !important;
     min-height: 32px !important;
     padding: 0 4px !important;
     gap: 3px !important;
-    border-radius: 11px !important;
+    border-radius: 10px !important;
   }
 
-  .hud-row > button,
-  .hud-row > .glass-panel:not(.hud-popover-panel):not(.hud-top-actions) {
-    height: 32px !important;
-    min-height: 32px !important;
-    padding: 0 8px !important;
-    border-radius: 11px !important;
-    font-size: 0.73rem !important;
-  }
-
-  .hud-icon-btn {
+  .hud-top-actions .hud-icon-btn {
     min-width: 26px !important;
     min-height: 26px !important;
     height: 26px !important;
-    padding: 0 6px !important;
+    padding: 0 5px !important;
     gap: 3px !important;
+    border-radius: 7px !important;
     font-size: 0.7rem !important;
-    border-radius: 8px !important;
   }
 
-  .hud-icon-btn svg {
+  .hud-top-actions .hud-icon-btn svg {
     width: 14px;
     height: 14px;
   }
 
   .badge-pill {
-    padding: 2px 7px !important;
-    font-size: 0.66rem !important;
-    gap: 3px !important;
+    padding: 2px 7px;
+    font-size: 0.67rem;
+  }
+
+  /* ป๊อปอัปด้านบนทั้ง 5 ตัว (อยู่ใน document.body แล้ว) กางสมมาตรขอบซ้าย-ขวา 8px เท่ากัน */
+  .hud-top-popover {
+    left: calc(8px + var(--safe-left)) !important;
+    right: calc(8px + var(--safe-right)) !important;
+    top: calc(46px + var(--safe-top)) !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: calc(100dvh - 58px - var(--safe-bottom)) !important;
+    padding: 10px 11px !important;
+    border-radius: 14px !important;
   }
 
   /* แถบลำดับเทิร์นกะทัดรัด */
   .init-bar-track {
     padding: 4px 7px !important;
     gap: 5px !important;
-    border-radius: 12px !important;
+    border-radius: 11px !important;
   }
 
-  /* ป๊อปอัปด้านบนทุกตัว (GM / เต๋า / ตั้งค่า / ห้อง / บันทึก) จัดกึ่งกลางสมมาตรซ้าย-ขวา */
-  .hud-popover-panel {
-    left: calc(8px + var(--safe-left)) !important;
-    right: calc(8px + var(--safe-right)) !important;
-    top: calc(44px + var(--safe-top)) !important;
-    width: auto !important;
-    max-width: none !important;
-    max-height: calc(100dvh - 56px - var(--safe-bottom)) !important;
-    padding: 10px 11px !important;
-    border-radius: 14px !important;
-    gap: 6px !important;
-  }
-
-  .hud-popover-panel .btn-gold,
-  .hud-popover-panel .btn-ghost {
-    min-height: 32px !important;
-    font-size: 0.73rem !important;
-    border-radius: 9px !important;
-  }
-
-  /* แถบด้านล่างเต็มความกว้างสมมาตรเท่ากันทุกชั้น */
+  /* แถบด้านล่างทุกชั้นกว้างเต็ม 100% ตรงแนวกันหมด */
   .hud-bottom-stack,
   .hud-bottom-row {
     width: 100%;
@@ -1011,21 +1001,15 @@ body,
     padding: 6px 9px !important;
     gap: 7px !important;
     border-radius: 13px !important;
-  }
-
-  .dock-card button {
-    min-height: 29px !important;
-    padding: 4px 8px !important;
-    font-size: 0.71rem !important;
-    border-radius: 9px !important;
+    box-sizing: border-box;
   }
 
   .action-hotbar-collapsed {
     width: 100% !important;
     min-height: 32px !important;
     padding: 4px 10px !important;
-    gap: 6px !important;
-    border-radius: 12px !important;
+    border-radius: 11px !important;
+    box-sizing: border-box;
   }
 
   .action-hotbar-expanded {
@@ -1033,84 +1017,41 @@ body,
     padding: 7px 8px !important;
     gap: 5px !important;
     border-radius: 13px !important;
-  }
-
-  .action-hotbar-expanded button {
-    border-radius: 9px !important;
+    box-sizing: border-box;
   }
 
   .selected-token-card {
     width: 100% !important;
     padding: 8px 10px !important;
     border-radius: 13px !important;
-    max-height: 32dvh !important;
+    max-height: 33dvh !important;
+    box-sizing: border-box;
   }
 
-  .selected-token-card button {
-    min-height: 27px !important;
-    padding: 3px 7px !important;
-    font-size: 0.69rem !important;
-    border-radius: 8px !important;
-  }
-
-  /* หน้าต่าง Modal กึ่งกลาง (ฉาก / ฉายภาพ / โรงหลอม) กระชับสมมาตร */
+  /* Modal กึ่งกลาง (ไม่ล้นขอบขวาเพราะใช้ width: 100% ตาม padding ของฉากหลัง) */
   .mobile-modal-card {
-    width: calc(100vw - 16px) !important;
+    width: 100% !important;
+    max-width: 100% !important;
     max-height: 90dvh !important;
     padding: 12px !important;
     border-radius: 14px !important;
-    gap: 9px !important;
+    box-sizing: border-box;
   }
 
-  .mobile-modal-card .input-cozy {
-    padding: 7px 9px !important;
-    font-size: 0.8rem !important;
-  }
-
-  /* ป้ายภาพ Handout ตอนพับเก็บ ชิดใต้แถบบนสมมาตร */
+  /* ป้าย Handout ตอนพับเก็บ วางตรงแนวใต้แถบบนสมมาตรซ้าย-ขวา */
   .handout-minimized-pill {
     left: calc(8px + var(--safe-left)) !important;
     right: calc(8px + var(--safe-right)) !important;
-    top: calc(44px + var(--safe-top)) !important;
+    top: calc(46px + var(--safe-top)) !important;
     max-width: none !important;
     padding: 5px 9px !important;
-    border-radius: 11px !important;
+    border-radius: 10px !important;
+    box-sizing: border-box;
   }
 
-  /* ลิ้นชักชีตตัวละครด้านล่างให้กระชับและสมมาตร */
   .sheet-drawer {
     max-height: 80dvh;
     border-radius: 16px 16px 0 0;
     padding: 12px 11px calc(16px + var(--safe-bottom));
-  }
-
-  .sheet-stats-mini {
-    gap: 5px;
-    margin-bottom: 10px;
-  }
-
-  .sheet-tabs-grid,
-  .sheet-light-grid {
-    gap: 4px;
-  }
-
-  .input-cozy {
-    padding: 8px 10px;
-    font-size: 14px;
-  }
-}
-
-@media (max-width: 390px) {
-  .hud-icon-btn {
-    min-width: 24px !important;
-    min-height: 24px !important;
-    height: 24px !important;
-    padding: 0 5px !important;
-  }
-
-  .hud-top-actions {
-    height: 30px !important;
-    min-height: 30px !important;
-    gap: 2px !important;
   }
 }

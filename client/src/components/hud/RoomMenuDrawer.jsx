@@ -1,3 +1,4 @@
+import { createPortal } from 'react-dom';
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Flame, Copy, Check, Users, Crown, LogOut, ChevronDown, X } from 'lucide-react';
@@ -23,7 +24,7 @@ export default function RoomMenuDrawer({
       {/* ปุ่มเม็ดยาซ้ายบนความสูง 38px เท่ากล่องขวา อยู่ระนาบเดียวกันเป๊ะบนมือถือ */}
       <button
         type="button"
-        className="glass-panel hud-interactive"
+        className="glass-panel hud-interactive hud-room-pill"
         onClick={onToggle}
         title="เปิดเมนูห้อง, รายชื่อผู้เล่น และสลับตัวละคร"
         style={{
@@ -54,14 +55,16 @@ export default function RoomMenuDrawer({
       </button>
 
       {/* ลิ้นชักเมนูห้องซ้ายบน */}
-      <AnimatePresence>
+      {typeof document !== 'undefined' &&
+        createPortal(
+          <AnimatePresence>
         {isOpen && (
           <motion.div
             initial={{ opacity: 0, y: -10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.96 }}
             transition={{ duration: 0.16 }}
-            className="glass-panel hud-interactive hud-popover-panel"
+            className="glass-panel hud-interactive hud-top-popover"
             style={{
               position: 'fixed',
               left: 12,
@@ -200,7 +203,9 @@ export default function RoomMenuDrawer({
             </div>
           </motion.div>
         )}
-      </AnimatePresence>
+      </AnimatePresence>,
+          document.body
+        )}
     </div>
   );
 }
