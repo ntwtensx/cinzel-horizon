@@ -165,6 +165,62 @@ export function getLineBeamTiles(
   };
 }
 
+// คำนวณกรอบพื้นที่ 2×2 ด้านหน้าของตัวละครตามทิศทางที่เล็ง (ไม่ทับตัวผู้ร่าย รองรับทั้ง 1×1 และบอส 2×2)
+export function getFrontBox2x2Tiles(
+  caster,
+  aimCol,
+  aimRow,
+  cols = BOARD_CONFIG.DEFAULT_COLS,
+  rows = BOARD_CONFIG.DEFAULT_ROWS
+) {
+  const span = getTokenSpan(caster);
+  const c = Math.round(Number(caster?.col ?? 0));
+  const r = Math.round(Number(caster?.row ?? 0));
+  const aCol = Number.isFinite(Number(aimCol)) ? Math.round(Number(aimCol)) : c + span;
+  const aRow = Number.isFinite(Number(aimRow)) ? Math.round(Number(aimRow)) : r;
+
+  let best = null;
+  let bestScore = Infinity;
+
+  for (let bc = c - 2; bc <= c + span; bc++) {
+    for (let br = r - 2; br <= r + span; br++) {
+      const overlapsCaster =
+        bc <= c + span - 1 && bc + 1 >= c && br <= r + span - 1 && br + 1 >= r;
+      if (overlapsCaster) continue;
+
+      const cells = [];
+      let containsAim = false;
+      for (let dc = 0; dc < 2; dc++) {
+        for (let dr = 0; dr < 2; dr++) {
+          const tc = bc + dc;
+          const tr = br + dr;
+          if (isInsideBoard(tc, tr, cols, rows)) {
+            cells.push({ col: tc, row: tr });
+            if (tc === aCol && tr === aRow) containsAim = true;
+          }
+        }
+      }
+      if (cells.length === 0) continue;
+
+      const cx = bc + 0.5;
+      const cy = br + 0.5;
+      const distToAim = Math.hypot(cx - aCol, cy - aRow);
+      const score = distToAim - (containsAim ? 10 : 0);
+      if (score < bestScore) {
+        bestScore = score;
+        best = {
+          baseCol: bc,
+          baseRow: br,
+          center: { col: cx, row: cy },
+          tiles: cells,
+        };
+      }
+    }
+  }
+
+  return best || { baseCol: c + span, baseRow: r, center: { col: c + span + 0.5, row: r + 0.5 }, tiles: [] };
+}
+
 export function isWithinRadiusFt(originCol, originRow, targetCol, targetRow, radiusFt) {
   return getGridDistanceFt(originCol, originRow, targetCol, targetRow) <= radiusFt;
 }

@@ -77,8 +77,9 @@ function resolveChargePalette(variant, style, baseColor, isCrit, isFumble) {
   if (variant === 'maple') {
     return { primary: baseColor || '#38BDF8', secondary: '#818CF8', tertiary: '#CFF0FE' };
   }
-  if (variant === 'monster_ranged') {
-    return { primary: '#E11D48', secondary: '#A855F7', tertiary: '#FEF08A' };
+  if (variant === 'monster_ranged' || String(style || '').startsWith('monster_')) {
+    const main = baseColor || '#E11D48';
+    return { primary: main, secondary: '#FFFBEB', tertiary: main };
   }
   return {
     primary: baseColor || '#FFD758',
@@ -224,7 +225,7 @@ function createPixiSkillInstance(vfx, curTokens, tileSize) {
   const isElysia = ELYSIA_STYLES.has(style) || casterTok?.characterId === 'elysia';
   const usePlainFootRing = PLAIN_FOOT_RING_STYLES.has(style);
   const sigilVariant = resolveSigilVariant(style, casterTok?.characterId || '');
-  const isMeleePredator = sigilVariant === 'monster_melee';
+  const isMeleePredator = sigilVariant === 'monster_melee' || String(style || '').startsWith('monster_phys_');
 
   const origin = vfx.origin
     ? getTokenCenterPx({ col: vfx.origin.col, row: vfx.origin.row, size: casterSpan }, tileSize)

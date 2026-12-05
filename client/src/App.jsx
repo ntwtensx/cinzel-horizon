@@ -5,6 +5,7 @@ import {
   Ban,
   Clock,
   Cloud,
+  Crosshair,
   Crown,
   DoorOpen,
   Edit3,
@@ -44,6 +45,10 @@ import {
 } from '@shared/tokenForge.js';
 import { computeSceneVisibility } from '@shared/visionEngine.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
+import {
+  getEffectiveMonsterAbilities,
+  isMonsterBoardTargetShape,
+} from '@shared/monsterAbilities.js';
 import {
   INTERACT_RANGE_TILES,
   formatCincoin,
@@ -98,35 +103,29 @@ const GM_QUICK_SPAWNS = [
 
 const DARKVISION_STEPS = [0, 4, 6, 8];
 
-const MONSTER_STRIKE = {
-  id: 'monster_strike',
-  name: 'Monster Strike',
-  nameTh: 'กรงเล็บจู่โจม',
-  category: 'basic',
-  tier: 'M',
-  cost: { type: 'free', amount: 0 },
-  targeting: { shape: 'single', rangeFt: 2, affects: 'enemies' },
-  roll: { casterStat: 'STR', contestedStat: null, effectDice: '1d8+2', effectType: 'damage' },
-  vfxColor: '#FB7185',
-  vfxStyle: 'monster_strike',
-  sfx: 'monster_strike',
-  desc: 'กระโจนโจมตีระยะประชิด 2 ft ทอย 1D20+STR ดาเมจ 1D8+2',
-};
+function getMonsterTargetingHint(ability) {
+  const shape = ability?.targeting?.shape || 'single';
+  const rangeFt = ability?.targeting?.rangeFt ?? 0;
+  if (shape === 'circle') return 'แตะช่องพื้นหรือฮีโร่ในระยะ ' + rangeFt + ' ft เพื่อระเบิด 3×3';
+  if (shape === 'tile') return 'แตะช่องพื้นว่างในระยะ ' + rangeFt + ' ft เพื่อวาร์ปและระเบิด 3×3';
+  if (shape === 'box2x2') return 'แตะช่องด้านหน้าเพื่อเลือกทิศฟันกวาดพื้นที่ 2×2';
+  if (shape === 'line') return 'แตะเลือกทิศทางบนกระดานเพื่อยิงลำแสงกว้าง 3 ช่องสุดขอบแมพ';
+  return 'แตะเลือกเป้าหมายบนกระดาน';
+}
 
-const MONSTER_BLAST = {
-  id: 'monster_blast',
-  name: 'Dark Blast',
-  nameTh: 'พลังทมิฬทำลายล้าง',
-  category: 'basic',
-  tier: 'M',
-  cost: { type: 'free', amount: 0 },
-  targeting: { shape: 'single', rangeFt: 5, affects: 'enemies' },
-  roll: { casterStat: 'INT', contestedStat: null, effectDice: '1d8+2', effectType: 'damage' },
-  vfxColor: '#A855F7',
-  vfxStyle: 'monster_blast',
-  sfx: 'monster_blast',
-  desc: 'ยิงพลังทมิฬระยะ 5 ft ทอย 1D20+INT ดาเมจ 1D8+2',
-};
+function formatMonsterSkillMeta(ab) {
+  const shape = ab?.targeting?.shape || 'single';
+  const parts = [];
+  if (ab?.roll?.effectDice) parts.push((ab.roll.effectType === 'heal' ? 'ฮีล ' : 'ดาเมจ ') + ab.roll.effectDice);
+  if (shape === 'line') parts.push('ลำแสง 3 ช่องสุดแมพ');
+  else if (shape === 'circle') parts.push('ระเบิด 3×3 · ' + (ab.targeting.rangeFt || 5) + 'ft');
+  else if (shape === 'tile') parts.push('วาร์ประเบิด 3×3 · ' + (ab.targeting.rangeFt || 5) + 'ft');
+  else if (shape === 'box2x2') parts.push('ฟันกวาด 2×2 ด้านหน้า');
+  else parts.push('ระยะ ' + (ab?.targeting?.rangeFt ?? 2) + 'ft');
+  if (ab?.flags?.hitCount > 1) parts.push('ตีต่อเนื่อง ' + ab.flags.hitCount + ' ที');
+  if (ab?.flags?.movement === 'dash_to_target') parts.push('พุ่งประชิด');
+  return parts.join(' · ');
+}
 
 function stripParens(raw) {
   return String(raw || '')
@@ -213,7 +212,7 @@ export default function App() {
   });
   const [thoughtTokenId, setThoughtTokenId] = useState(null);
   const [selectedPortalId, setSelectedPortalId] = useState(null);
-  const [monsterAttackMode, setMonsterAttackMode] = useState('melee');
+  const [selectedMonsterAbilityId, setSelectedMonsterAbilityId] = useState('');
   const [monsterRollMode, setMonsterRollMode] = useState('normal');
 
   const session = useAuthStore((s) => s.session);
@@ -243,6 +242,10 @@ export default function App() {
   const combatTurnIndex = useCombatStore((s) => s.turnIndex);
   const reactionPrompt = useCombatStore((s) => s.reactionPrompt);
   const rollPrompt = useCombatStore((s) => s.rollPrompt);
+  const targetingAbility = useCombatStore((s) => s.targetingAbility);
+  const hoverTile = useCombatStore((s) => s.hoverTile);
+  const setTargetingAbility = useCombatStore((s) => s.setTargetingAbility);
+  const clearTargeting = useCombatStore((s) => s.clearTargeting);
 
   const itemTemplates = useInventoryStore((s) => s.templates);
   const openBag = useInventoryStore((s) => s.openBag);
@@ -327,6 +330,19 @@ export default function App() {
     setSelectedPortalId(null);
     setThoughtTokenId(null);
   }, [map?.sceneId]);
+
+  useEffect(() => {
+    if (!isGMSession || !targetingAbility) return;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape') clearTargeting();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [isGMSession, targetingAbility, clearTargeting]);
+
+  useEffect(() => {
+    if (combatPhase !== 'active') clearTargeting();
+  }, [combatPhase, clearTargeting]);
 
   useEffect(() => {
     if (!session || !isConnected) return;
@@ -497,8 +513,28 @@ export default function App() {
       selectedToken.isMerchant
   );
 
+  const livingMonsters = tokens.filter((t) => t.role === 'monster' && (t.hp ?? 0) > 0);
+  const selectedMonsterAbilities =
+    selectedToken?.role === 'monster' ? getEffectiveMonsterAbilities(selectedToken) : [];
   const activeMonsterAbility =
-    monsterAttackMode === 'ranged' ? MONSTER_BLAST : MONSTER_STRIKE;
+    selectedMonsterAbilities.find((a) => a.id === selectedMonsterAbilityId) ||
+    selectedMonsterAbilities[0] ||
+    null;
+  const activeMonsterUsesLeft =
+    selectedToken && activeMonsterAbility?.cost?.type === 'per_combat'
+      ? Number(selectedToken.usesRemaining?.[activeMonsterAbility.id] ?? activeMonsterAbility.cost.amount)
+      : null;
+  const isActiveMonsterOutOfUses =
+    activeMonsterUsesLeft !== null && activeMonsterUsesLeft <= 0 && !gmBypass;
+  const isActiveMonsterBoardTarget = isMonsterBoardTargetShape(
+    activeMonsterAbility?.targeting?.shape
+  );
+  const isArmedThisMonsterAbility = Boolean(
+    targetingAbility &&
+      selectedToken &&
+      targetingAbility.casterTokenId === selectedToken.id &&
+      targetingAbility.ability?.id === activeMonsterAbility?.id
+  );
 
   const canGmAttackSelected =
     Boolean(selectedToken) &&
@@ -944,6 +980,88 @@ export default function App() {
               onOpenSceneManager={() => setSceneManagerOpen(true)}
             />
           )}
+
+          {isGM && combatPhase === 'active' && targetingAbility && (() => {
+            const armedAb = targetingAbility.ability;
+            const armedCaster = tokens.find((t) => t.id === targetingAbility.casterTokenId);
+            const accent = armedAb?.vfxColor || '#FB7185';
+            return (
+              <div
+                data-banner="gm-targeting-banner"
+                className="glass-panel hud-interactive"
+                style={{
+                  alignSelf: 'center',
+                  padding: '8px 12px',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 10,
+                  flexWrap: 'wrap',
+                  maxWidth: 'min(640px, 100%)',
+                  background: `${accent}22`,
+                  border: `1.5px solid ${accent}`,
+                  boxShadow: `0 0 22px ${accent}44`,
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap', fontSize: '0.76rem' }}>
+                  <Crosshair size={15} color={accent} />
+                  <strong style={{ color: '#FFFBEB' }}>
+                    {armedCaster?.name || "มอนสเตอร์"} · {armedAb?.nameTh}
+                  </strong>
+                  <span style={{ color: '#E2E8F0', fontSize: '0.72rem' }}>
+                    {getMonsterTargetingHint(armedAb)}
+                  </span>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  {hoverTile && (
+                    <button
+                      type="button"
+                      className="btn-gold"
+                      onClick={() => {
+                        socketActions.castAbility({
+                          roomCode: room.code,
+                          casterTokenId: targetingAbility.casterTokenId,
+                          abilityId: armedAb.id,
+                          targetTokenId: targetingAbility.casterTokenId,
+                          targetTile: hoverTile,
+                          customAbility: targetingAbility.customAbility || armedAb,
+                          rollMode: targetingAbility.rollMode || monsterRollMode,
+                          gmBypass: Boolean(targetingAbility.gmBypass),
+                        });
+                        clearTargeting();
+                      }}
+                      style={{
+                        minHeight: 32,
+                        padding: '4px 10px',
+                        fontSize: '0.72rem',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 4,
+                      }}
+                    >
+                      <Sparkles size={12} /> ยืนยันช่อง {hoverTile.col} · {hoverTile.row}
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={clearTargeting}
+                    style={{
+                      minHeight: 32,
+                      padding: '4px 9px',
+                      fontSize: '0.72rem',
+                      color: '#FDA4AF',
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 3,
+                    }}
+                  >
+                    <X size={13} /> ยกเลิก
+                  </button>
+                </div>
+              </div>
+            );
+          })()}
 
           <ReactionPromptModal
             isGM={isGM}
@@ -2116,70 +2234,76 @@ export default function App() {
                   !isPrepMode &&
                   selectedToken.role === 'monster' &&
                   combatPhase === 'active' &&
-                  !selectedDead && (
+                  !selectedDead &&
+                  activeMonsterAbility && (
                     <div
                       style={{
                         display: 'flex',
                         flexDirection: 'column',
-                        gap: 6,
-                        paddingTop: 6,
-                        borderTop: '1px solid rgba(255, 255, 255, 0.08)',
+                        gap: 7,
+                        paddingTop: 7,
+                        borderTop: '1px solid rgba(255, 255, 255, 0.09)',
                       }}
                     >
+                      {/* แถบเลือกสกิลของมอนสเตอร์ + ปุ่มสลับโหมดทอย */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
-                        <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)', marginRight: 2 }}>
-                          รูปแบบโจมตี
-                        </span>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          onClick={() => setMonsterAttackMode('melee')}
-                          style={{
-                            minHeight: 30,
-                            padding: '3px 9px',
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            color: monsterAttackMode === 'melee' ? '#FFE4E6' : 'var(--text-muted)',
-                            borderColor:
-                              monsterAttackMode === 'melee'
-                                ? '#FB7185'
-                                : 'rgba(255, 255, 255, 0.14)',
-                            background:
-                              monsterAttackMode === 'melee'
-                                ? 'rgba(225, 29, 72, 0.28)'
-                                : 'transparent',
-                          }}
-                        >
-                          <Swords size={12} /> ประชิด 2ft
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          onClick={() => setMonsterAttackMode('ranged')}
-                          style={{
-                            minHeight: 30,
-                            padding: '3px 9px',
-                            fontSize: '0.72rem',
-                            fontWeight: 700,
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: 4,
-                            color: monsterAttackMode === 'ranged' ? '#F3E8FF' : 'var(--text-muted)',
-                            borderColor:
-                              monsterAttackMode === 'ranged'
-                                ? '#A855F7'
-                                : 'rgba(255, 255, 255, 0.14)',
-                            background:
-                              monsterAttackMode === 'ranged'
-                                ? 'rgba(168, 85, 247, 0.28)'
-                                : 'transparent',
-                          }}
-                        >
-                          <Flame size={12} /> ยิงพลัง 5ft
-                        </button>
+                        {selectedMonsterAbilities.map((ab) => {
+                          const isSelected = activeMonsterAbility.id === ab.id;
+                          const abColor = ab.vfxColor || '#FB7185';
+                          const isHeal = ab.roll?.effectType === 'heal';
+                          const isMagic = ab.categoryGroup === 'magic';
+                          const usesLeft =
+                            ab.cost?.type === 'per_combat'
+                              ? Number(selectedToken.usesRemaining?.[ab.id] ?? ab.cost.amount)
+                              : null;
+                          const spent = usesLeft !== null && usesLeft <= 0 && !gmBypass;
+
+                          return (
+                            <button
+                              key={ab.id}
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() => {
+                                setSelectedMonsterAbilityId(ab.id);
+                                if (
+                                  targetingAbility &&
+                                  (targetingAbility.casterTokenId !== selectedToken.id ||
+                                    targetingAbility.ability?.id !== ab.id)
+                                ) {
+                                  clearTargeting();
+                                }
+                              }}
+                              style={{
+                                minHeight: 30,
+                                padding: '3px 9px',
+                                fontSize: '0.72rem',
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                                opacity: spent ? 0.42 : 1,
+                                color: isSelected ? '#FFFBEB' : 'var(--text-muted)',
+                                borderColor: isSelected ? abColor : `${abColor}55`,
+                                background: isSelected ? `${abColor}32` : 'rgba(12, 14, 24, 0.55)',
+                                boxShadow: isSelected ? `0 0 12px ${abColor}44` : 'none',
+                              }}
+                            >
+                              {isHeal ? (
+                                <Heart size={12} color={abColor} />
+                              ) : isMagic ? (
+                                <Sparkles size={12} color={abColor} />
+                              ) : (
+                                <Swords size={12} color={abColor} />
+                              )}
+                              <span>{ab.nameTh}</span>
+                              {usesLeft !== null && (
+                                <span className="font-display" style={{ fontSize: '0.64rem', color: '#FDE68A' }}>
+                                  {usesLeft}/{ab.cost.amount}
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })}
 
                         <button
                           type="button"
@@ -2190,6 +2314,7 @@ export default function App() {
                             padding: '3px 9px',
                             fontSize: '0.71rem',
                             fontWeight: 700,
+                            marginLeft: 'auto',
                             color:
                               monsterRollMode === 'avs'
                                 ? '#6EE7B7'
@@ -2203,10 +2328,23 @@ export default function App() {
                                   ? '#FB7185'
                                   : 'rgba(255, 255, 255, 0.14)',
                           }}
-                          title="สลับโหมดทอยโจมตี ปกติ AVS หรือ DIS"
+                          title="สลับโหมดทอย ปกติ AVS หรือ DIS"
                         >
                           ทอย {monsterRollMode === 'normal' ? 'ปกติ' : monsterRollMode.toUpperCase()}
                         </button>
+                      </div>
+
+                      <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <span
+                          style={{
+                            width: 8,
+                            height: 8,
+                            borderRadius: '50%',
+                            background: activeMonsterAbility.vfxColor || '#FB7185',
+                            flexShrink: 0,
+                          }}
+                        />
+                        <span>{formatMonsterSkillMeta(activeMonsterAbility)}</span>
                       </div>
 
                       {isPendingAttackActive && (
@@ -2225,51 +2363,158 @@ export default function App() {
                         </div>
                       )}
 
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                        {livingHeroes.map((hero) => {
-                          const distFt = getTokenDistanceFt(selectedToken, hero);
-                          const maxRange = activeMonsterAbility.targeting.rangeFt;
-                          const outOfRange = !gmBypass && distFt > maxRange;
-                          const disabled = !canGmAttackSelected || outOfRange;
-                          const isRanged = monsterAttackMode === 'ranged';
-                          return (
-                            <button
-                              key={hero.id}
-                              type="button"
-                              className="btn-gold"
-                              disabled={disabled}
-                              onClick={() =>
-                                socketActions.castAbility({
-                                  roomCode: room.code,
-                                  casterTokenId: selectedToken.id,
-                                  targetTokenId: hero.id,
-                                  customAbility: activeMonsterAbility,
-                                  rollMode: monsterRollMode,
-                                  gmBypass,
-                                })
+                      {/* กลุ่มสั่งใช้งาน: โหมดเล็งบนกระดาน (3×3 / วาร์ประเบิด / กวาด 2×2 / ลำแสง 3 ช่อง) หรือจิ้มเป้าหมายเดี่ยว */}
+                      {isActiveMonsterBoardTarget ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                          <button
+                            type="button"
+                            className={isArmedThisMonsterAbility ? 'btn-ghost' : 'btn-gold'}
+                            disabled={!canGmAttackSelected || isActiveMonsterOutOfUses}
+                            onClick={() => {
+                              if (isArmedThisMonsterAbility) {
+                                clearTargeting();
+                                return;
                               }
-                              style={{
-                                minHeight: 34,
-                                padding: '5px 10px',
-                                fontSize: '0.72rem',
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 5,
-                                opacity: disabled ? 0.38 : 1,
-                                background: isRanged
-                                  ? 'linear-gradient(135deg, #9333EA, #E11D48)'
-                                  : undefined,
-                                color: isRanged ? '#FFFBEB' : undefined,
-                              }}
-                            >
-                              {isRanged ? <Flame size={12} /> : <Swords size={12} />}
-                              <span>
-                                {hero.name} {distFt}ft
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
+                              setTargetingAbility({
+                                ability: activeMonsterAbility,
+                                casterTokenId: selectedToken.id,
+                                rollMode: monsterRollMode,
+                                customAbility: activeMonsterAbility,
+                                gmBypass,
+                              });
+                            }}
+                            style={{
+                              minHeight: 36,
+                              padding: '6px 13px',
+                              fontSize: '0.75rem',
+                              fontWeight: 800,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                              opacity: !canGmAttackSelected || isActiveMonsterOutOfUses ? 0.42 : 1,
+                              ...(isArmedThisMonsterAbility
+                                ? {
+                                    color: '#FDA4AF',
+                                    borderColor: '#FB7185',
+                                    background: 'rgba(225, 29, 72, 0.2)',
+                                  }
+                                : {
+                                    background: `linear-gradient(135deg, ${activeMonsterAbility.vfxColor || '#E11D48'}, #1E1B2E)`,
+                                    borderColor: activeMonsterAbility.vfxColor || '#FB7185',
+                                    color: '#FFFBEB',
+                                  }),
+                            }}
+                          >
+                            {isArmedThisMonsterAbility ? <X size={14} /> : <Crosshair size={14} />}
+                            <span>
+                              {isActiveMonsterOutOfUses
+                                ? 'ใช้ครบโควต้าแล้ว'
+                                : isArmedThisMonsterAbility
+                                  ? 'ยกเลิกการเล็งบนกระดาน'
+                                  : `เล็ง ${activeMonsterAbility.nameTh} บนกระดาน`}
+                            </span>
+                          </button>
+                        </div>
+                      ) : activeMonsterAbility.targeting?.affects === 'allies' ? (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                          {[
+                            selectedToken,
+                            ...livingMonsters.filter((m) => m.id !== selectedToken.id),
+                          ].map((ally) => {
+                            const distFt =
+                              ally.id === selectedToken.id
+                                ? 0
+                                : getTokenDistanceFt(selectedToken, ally);
+                            const maxRange = activeMonsterAbility.targeting?.rangeFt ?? 5;
+                            const outOfRange = !gmBypass && maxRange > 0 && distFt > maxRange;
+                            const disabled =
+                              !canGmAttackSelected || outOfRange || isActiveMonsterOutOfUses;
+                            const abColor = activeMonsterAbility.vfxColor || '#4ADE80';
+                            return (
+                              <button
+                                key={ally.id}
+                                type="button"
+                                className="btn-gold"
+                                disabled={disabled}
+                                onClick={() =>
+                                  socketActions.castAbility({
+                                    roomCode: room.code,
+                                    casterTokenId: selectedToken.id,
+                                    abilityId: activeMonsterAbility.id,
+                                    targetTokenId: ally.id,
+                                    customAbility: activeMonsterAbility,
+                                    rollMode: monsterRollMode,
+                                    gmBypass,
+                                  })
+                                }
+                                style={{
+                                  minHeight: 34,
+                                  padding: '5px 10px',
+                                  fontSize: '0.72rem',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 5,
+                                  opacity: disabled ? 0.38 : 1,
+                                  background: `linear-gradient(135deg, ${abColor}, #065F46)`,
+                                  color: '#FFFBEB',
+                                }}
+                              >
+                                <Heart size={12} />
+                                <span>
+                                  {ally.id === selectedToken.id ? 'ตัวเอง' : ally.name} {ally.hp}/{ally.maxHp}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      ) : (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                          {livingHeroes.map((hero) => {
+                            const distFt = getTokenDistanceFt(selectedToken, hero);
+                            const maxRange = activeMonsterAbility.targeting?.rangeFt ?? 2;
+                            const outOfRange = !gmBypass && maxRange > 0 && distFt > maxRange;
+                            const disabled =
+                              !canGmAttackSelected || outOfRange || isActiveMonsterOutOfUses;
+                            const abColor = activeMonsterAbility.vfxColor || '#FB7185';
+                            const isMagic = activeMonsterAbility.categoryGroup === 'magic';
+                            return (
+                              <button
+                                key={hero.id}
+                                type="button"
+                                className="btn-gold"
+                                disabled={disabled}
+                                onClick={() =>
+                                  socketActions.castAbility({
+                                    roomCode: room.code,
+                                    casterTokenId: selectedToken.id,
+                                    abilityId: activeMonsterAbility.id,
+                                    targetTokenId: hero.id,
+                                    customAbility: activeMonsterAbility,
+                                    rollMode: monsterRollMode,
+                                    gmBypass,
+                                  })
+                                }
+                                style={{
+                                  minHeight: 34,
+                                  padding: '5px 10px',
+                                  fontSize: '0.72rem',
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 5,
+                                  opacity: disabled ? 0.38 : 1,
+                                  background: `linear-gradient(135deg, ${abColor}, #1E1B2E)`,
+                                  color: '#FFFBEB',
+                                }}
+                              >
+                                {isMagic ? <Sparkles size={12} /> : <Swords size={12} />}
+                                <span>
+                                  {hero.name} {distFt}ft
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
                     </div>
                   )}
               </div>

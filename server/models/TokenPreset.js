@@ -16,6 +16,19 @@ const presetItemSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const monsterAbilitySchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    templateId: { type: String, required: true },
+    nameTh: { type: String, default: '' },
+    vfxColor: { type: String, default: '#FB7185' },
+    effectDice: { type: String, default: '1d8+2' },
+    rangeFt: { type: Number, default: 2 },
+    maxUses: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
 const tokenPresetSchema = new mongoose.Schema(
   {
     roomCode: {
@@ -44,6 +57,8 @@ const tokenPresetSchema = new mongoose.Schema(
     ac: { type: Number, default: 13 },
     speedFt: { type: Number, default: BOARD_CONFIG.DEFAULT_SPEED_FT },
     dexMod: { type: Number, default: 1 },
+    statMods: { type: mongoose.Schema.Types.Mixed, default: null },
+    abilities: { type: [monsterAbilitySchema], default: [] },
     lightRadiusFt: { type: Number, default: 0 },
     lightColor: { type: String, default: '#FB923C' },
     darkvisionFt: { type: Number, default: 0 },

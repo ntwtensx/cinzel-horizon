@@ -10,7 +10,10 @@ import {
   ChevronDown,
   ChevronUp,
   Coins,
+  Crosshair,
   Crown,
+  Heart,
+  Palette,
   Edit3,
   Eye,
   EyeOff,
@@ -38,6 +41,12 @@ import {
   TOKEN_ICON_CHOICES,
   parseDialogueScript,
 } from '@shared/tokenForge.js';
+import {
+  MONSTER_SKILL_TEMPLATES,
+  MONSTER_TEMPLATE_MAP,
+  MONSTER_VFX_COLOR_PRESETS,
+  sanitizeMonsterAbilities,
+} from '@shared/monsterAbilities.js';
 import {
   CURRENCY,
   createItemId,
@@ -117,6 +126,7 @@ function createDefaultForm(role = 'monster') {
     isMerchant: false,
     merchantTitle: '',
     shopStock: [],
+    abilities: [],
   };
 }
 
@@ -151,6 +161,7 @@ function formFromSource(src) {
     isMerchant: src.role === 'npc' ? Boolean(src.isMerchant) : false,
     merchantTitle: src.merchantTitle || '',
     shopStock: src.role === 'npc' ? sanitizeInventoryList(src.shopStock) : [],
+    abilities: src.role === 'monster' ? sanitizeMonsterAbilities(src.abilities) : [],
   };
 }
 
@@ -380,6 +391,41 @@ export default function TokenForgeModal({
     setItemComposer({ open: false, targetField: 'inventory', editingItem: null });
   };
 
+  const handleAddMonsterAbility = (templateId) => {
+    const tpl = MONSTER_TEMPLATE_MAP[templateId];
+    if (!tpl) return;
+    setForm((prev) => {
+      const list = Array.isArray(prev.abilities) ? prev.abilities : [];
+      if (list.length >= 8) return prev;
+      const nextItem = {
+        id: `${tpl.templateId}_${Date.now().toString(36).slice(-4)}${list.length}`,
+        templateId: tpl.templateId,
+        nameTh: tpl.nameTh,
+        vfxColor: tpl.defaultColor,
+        effectDice: tpl.defaultDice,
+        rangeFt: tpl.defaultRangeFt,
+        maxUses: tpl.defaultMaxUses || 0,
+      };
+      return { ...prev, abilities: [...list, nextItem] };
+    });
+  };
+
+  const handleUpdateMonsterAbility = (abilityId, patch) => {
+    setForm((prev) => ({
+      ...prev,
+      abilities: (prev.abilities || []).map((ab) =>
+        ab.id === abilityId ? { ...ab, ...patch } : ab
+      ),
+    }));
+  };
+
+  const handleRemoveMonsterAbility = (abilityId) => {
+    setForm((prev) => ({
+      ...prev,
+      abilities: (prev.abilities || []).filter((ab) => ab.id !== abilityId),
+    }));
+  };
+
   const handleRemoveListItem = (field, itemId) => {
     setForm((prev) => ({
       ...prev,
@@ -457,6 +503,7 @@ export default function TokenForgeModal({
       base.isMerchant = form.role === 'npc' ? Boolean(form.isMerchant) : false;
       base.merchantTitle = form.role === 'npc' ? form.merchantTitle.trim().slice(0, 48) : '';
       base.shopStock = form.role === 'npc' ? sanitizeInventoryList(form.shopStock) : [];
+      base.abilities = form.role === 'monster' ? sanitizeMonsterAbilities(form.abilities) : [];
     }
 
     return base;
@@ -1231,6 +1278,345 @@ export default function TokenForgeModal({
                       </div>
                     </div>
 
+                    {/* แผงตั้งค่าสกิลและท่าโจมตีของมอนสเตอร์ (8 แม่แบบ ปรับสี VFX อิสระ) */}
+                    {!isEditingHero && form.role === 'monster' && (
+                      <div
+                        style={{
+                          display: 'grid',
+                          gap: 9,
+                          padding: '10px 12px',
+                          borderRadius: 12,
+                          background: 'linear-gradient(155deg, rgba(42, 16, 30, 0.78), rgba(16, 12, 26, 0.92))',
+                          border: '1px solid rgba(251, 113, 133, 0.38)',
+                        }}
+                      >
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                          <span
+                            style={{
+                              fontSize: '0.77rem',
+                              fontWeight: 700,
+                              color: '#FFE4E6',
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 6,
+                            }}
+                          >
+                            <Swords size={15} color="#FB7185" />
+                            <span>สกิลและท่าโจมตีศัตรู</span>
+                          </span>
+                          <span
+                            className="badge-pill font-display"
+                            style={{
+                              padding: '1px 8px',
+                              fontSize: '0.67rem',
+                              color: form.abilities.length > 0 ? '#FDA4AF' : 'var(--text-muted)',
+                              borderColor: form.abilities.length > 0 ? 'rgba(251, 113, 133, 0.5)' : 'var(--border-subtle)',
+                            }}
+                          >
+                            {form.abilities.length}/8 ท่า
+                          </span>
+                        </div>
+
+                        <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)', lineHeight: 1.4 }}>
+                          หากไม่ตั้งค่า ระบบจะใช้ท่าพื้นฐาน กรงเล็บจู่โจม และ พลังทมิฬทำลายล้าง ให้อัตโนมัติ
+                        </div>
+
+                        {/* ปุ่มเพิ่มด่วนแยกหมวดเวทย์ และหมวดกายภาพ */}
+                        <div style={{ display: 'grid', gap: 6 }}>
+                          {[
+                            { key: 'magic', label: 'หมวดเวทย์', accent: '#C084FC', Icon: Sparkles },
+                            { key: 'physical', label: 'หมวดกายภาพ', accent: '#FDBA74', Icon: Swords },
+                          ].map(({ key, label, accent, Icon }) => (
+                            <div key={key} style={{ display: 'grid', gap: 4 }}>
+                              <div
+                                style={{
+                                  fontSize: '0.68rem',
+                                  fontWeight: 700,
+                                  color: accent,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                }}
+                              >
+                                <Icon size={12} />
+                                <span>{label}</span>
+                              </div>
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                                {MONSTER_SKILL_TEMPLATES.filter((t) => t.categoryGroup === key).map((tpl) => {
+                                  const isFull = form.abilities.length >= 8;
+                                  return (
+                                    <button
+                                      key={tpl.templateId}
+                                      type="button"
+                                      disabled={isFull}
+                                      className="btn-ghost"
+                                      onClick={() => handleAddMonsterAbility(tpl.templateId)}
+                                      title={tpl.summary}
+                                      style={{
+                                        minHeight: 30,
+                                        padding: '4px 9px',
+                                        fontSize: '0.7rem',
+                                        fontWeight: 700,
+                                        display: 'inline-flex',
+                                        alignItems: 'center',
+                                        gap: 5,
+                                        color: '#FFFBEB',
+                                        borderColor: `${tpl.defaultColor}66`,
+                                        background: `${tpl.defaultColor}18`,
+                                        opacity: isFull ? 0.42 : 1,
+                                      }}
+                                    >
+                                      <span
+                                        style={{
+                                          width: 7,
+                                          height: 7,
+                                          borderRadius: '50%',
+                                          background: tpl.defaultColor,
+                                          flexShrink: 0,
+                                        }}
+                                      />
+                                      <Plus size={11} />
+                                      <span>{tpl.nameTh}</span>
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+
+                        {/* รายการสกิลที่เพิ่มไว้ ปรับชื่อ ลูกเต๋า ระยะ โควต้า และสี VFX ได้ทุกท่า */}
+                        {form.abilities.length === 0 ? (
+                          <div
+                            style={{
+                              fontSize: '0.72rem',
+                              color: '#CBD5E1',
+                              opacity: 0.72,
+                              padding: '9px 10px',
+                              borderRadius: 9,
+                              border: '1px dashed rgba(251, 113, 133, 0.28)',
+                              textAlign: 'center',
+                            }}
+                          >
+                            กำลังใช้ท่าพื้นฐาน 2 ท่า · แตะปุ่มด้านบนเพื่อเพิ่มสกิลเฉพาะตัว
+                          </div>
+                        ) : (
+                          <div style={{ display: 'grid', gap: 8 }}>
+                            {form.abilities.map((ab) => {
+                              const tpl = MONSTER_TEMPLATE_MAP[ab.templateId];
+                              if (!tpl) return null;
+                              const isLine = tpl.targeting?.shape === 'line';
+                              const isHeal = tpl.roll?.effectType === 'heal';
+                              const colorHex = ab.vfxColor || tpl.defaultColor;
+
+                              return (
+                                <div
+                                  key={ab.id}
+                                  style={{
+                                    padding: '9px 10px',
+                                    borderRadius: 10,
+                                    background: 'rgba(10, 12, 22, 0.84)',
+                                    border: `1px solid ${colorHex}55`,
+                                    borderLeft: `3.5px solid ${colorHex}`,
+                                    display: 'grid',
+                                    gap: 7,
+                                  }}
+                                >
+                                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                    <span
+                                      className="badge-pill"
+                                      style={{
+                                        padding: '2px 7px',
+                                        fontSize: '0.64rem',
+                                        fontWeight: 700,
+                                        color: colorHex,
+                                        borderColor: `${colorHex}66`,
+                                        background: `${colorHex}1A`,
+                                      }}
+                                    >
+                                      {isHeal ? <Heart size={10} /> : tpl.categoryGroup === 'magic' ? <Sparkles size={10} /> : <Swords size={10} />}
+                                      <span>{tpl.tier}</span>
+                                    </span>
+
+                                    <input
+                                      className="input-cozy"
+                                      value={ab.nameTh}
+                                      onChange={(e) =>
+                                        handleUpdateMonsterAbility(ab.id, { nameTh: e.target.value.slice(0, 32) })
+                                      }
+                                      placeholder={tpl.nameTh}
+                                      style={{ flex: '1 1 150px', padding: '5px 8px', fontSize: '0.78rem', fontWeight: 700 }}
+                                    />
+
+                                    <button
+                                      type="button"
+                                      className="btn-ghost"
+                                      onClick={() => handleRemoveMonsterAbility(ab.id)}
+                                      aria-label="ลบสกิล"
+                                      style={{ minHeight: 30, minWidth: 30, padding: '4px 6px', color: '#FDA4AF' }}
+                                    >
+                                      <Trash2 size={13} />
+                                    </button>
+                                  </div>
+
+                                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: 6 }}>
+                                    <label style={{ display: 'grid', gap: 2, fontSize: '0.66rem', color: isHeal ? '#6EE7B7' : '#FDA4AF', fontWeight: 700 }}>
+                                      <span>{isHeal ? 'ลูกเต๋าฮีล' : 'ลูกเต๋าดาเมจ'}</span>
+                                      <input
+                                        type="text"
+                                        className="input-cozy font-display"
+                                        value={ab.effectDice}
+                                        onChange={(e) =>
+                                          handleUpdateMonsterAbility(ab.id, {
+                                            effectDice: e.target.value.replace(/[^0-9dD+-]/g, '').slice(0, 14),
+                                          })
+                                        }
+                                        placeholder={tpl.defaultDice}
+                                        style={{ padding: '5px 7px', fontSize: '0.78rem', textAlign: 'center' }}
+                                      />
+                                    </label>
+
+                                    <label style={{ display: 'grid', gap: 2, fontSize: '0.66rem', color: '#7DD3FC', fontWeight: 700 }}>
+                                      <span>ระยะ ft</span>
+                                      {isLine ? (
+                                        <div
+                                          style={{
+                                            padding: '5px 7px',
+                                            borderRadius: 8,
+                                            fontSize: '0.72rem',
+                                            textAlign: 'center',
+                                            color: '#E0F2FE',
+                                            background: 'rgba(56, 189, 248, 0.14)',
+                                            border: '1px solid rgba(56, 189, 248, 0.35)',
+                                          }}
+                                        >
+                                          สุดขอบแมพ
+                                        </div>
+                                      ) : (
+                                        <input
+                                          type="text"
+                                          inputMode="numeric"
+                                          className="input-cozy font-display"
+                                          value={String(ab.rangeFt ?? tpl.defaultRangeFt)}
+                                          onChange={(e) => {
+                                            const rawNum = sanitizeIntDraft(e.target.value, false);
+                                            handleUpdateMonsterAbility(ab.id, {
+                                              rangeFt: rawNum === '' ? '' : Math.max(1, Math.min(12, Number(rawNum))),
+                                            });
+                                          }}
+                                          onBlur={() =>
+                                            handleUpdateMonsterAbility(ab.id, {
+                                              rangeFt: parseClampedInt(ab.rangeFt, tpl.defaultRangeFt, 1, 12),
+                                            })
+                                          }
+                                          style={{ padding: '5px 7px', fontSize: '0.78rem', textAlign: 'center' }}
+                                        />
+                                      )}
+                                    </label>
+
+                                    <label style={{ display: 'grid', gap: 2, fontSize: '0.66rem', color: '#FDE68A', fontWeight: 700 }}>
+                                      <span>โควต้าต่อศึก 0 ไม่จำกัด</span>
+                                      <input
+                                        type="text"
+                                        inputMode="numeric"
+                                        className="input-cozy font-display"
+                                        value={String(ab.maxUses ?? 0)}
+                                        onChange={(e) => {
+                                          const rawNum = sanitizeIntDraft(e.target.value, false);
+                                          handleUpdateMonsterAbility(ab.id, {
+                                            maxUses: rawNum === '' ? 0 : Math.max(0, Math.min(9, Number(rawNum))),
+                                          });
+                                        }}
+                                        style={{ padding: '5px 7px', fontSize: '0.78rem', textAlign: 'center' }}
+                                      />
+                                    </label>
+                                  </div>
+
+                                  {/* ตัวปรับสี VFX ของสกิลนี้ */}
+                                  <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                                      <span
+                                        style={{
+                                          fontSize: '0.66rem',
+                                          color: 'var(--text-muted)',
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 3,
+                                        }}
+                                      >
+                                        <Palette size={11} color={colorHex} /> สีเอฟเฟกต์
+                                      </span>
+                                      {MONSTER_VFX_COLOR_PRESETS.map((c) => {
+                                        const active = colorHex.toLowerCase() === c.hex.toLowerCase();
+                                        return (
+                                          <button
+                                            key={c.hex}
+                                            type="button"
+                                            title={c.label}
+                                            onClick={() => handleUpdateMonsterAbility(ab.id, { vfxColor: c.hex })}
+                                            style={{
+                                              width: 18,
+                                              height: 18,
+                                              borderRadius: '50%',
+                                              background: c.hex,
+                                              border: active
+                                                ? '2px solid #FFFBEB'
+                                                : '1px solid rgba(255,255,255,0.28)',
+                                              boxShadow: active ? `0 0 7px ${c.hex}` : 'none',
+                                              cursor: 'pointer',
+                                              padding: 0,
+                                            }}
+                                          />
+                                        );
+                                      })}
+                                      <label
+                                        title="เลือกสีอิสระ"
+                                        style={{
+                                          display: 'inline-flex',
+                                          alignItems: 'center',
+                                          gap: 4,
+                                          cursor: 'pointer',
+                                          fontSize: '0.64rem',
+                                          color: '#E2E8F0',
+                                          padding: '1px 6px',
+                                          borderRadius: 999,
+                                          border: `1px solid ${colorHex}66`,
+                                          background: 'rgba(255,255,255,0.06)',
+                                        }}
+                                      >
+                                        <input
+                                          type="color"
+                                          value={/^#[0-9a-fA-F]{6}$/.test(colorHex) ? colorHex : '#E11D48'}
+                                          onChange={(e) =>
+                                            handleUpdateMonsterAbility(ab.id, {
+                                              vfxColor: e.target.value.toUpperCase(),
+                                            })
+                                          }
+                                          style={{
+                                            width: 14,
+                                            height: 14,
+                                            padding: 0,
+                                            border: 'none',
+                                            background: 'transparent',
+                                            cursor: 'pointer',
+                                          }}
+                                        />
+                                        <span className="font-display">{colorHex}</span>
+                                      </label>
+                                    </div>
+                                  </div>
+
+                                  <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>
+                                    {tpl.summary}
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        )}
+                      </div>
+                    )}
+
                     {/* แผงสิ่งของติดตัว โทนน้ำตาลหนังอุ่น */}
                     {!isEditingHero && (
                       <div
@@ -1728,6 +2114,7 @@ export default function TokenForgeModal({
                         {filteredPresets.map((preset) => {
                           const lineCount = parseDialogueScript(preset.dialogueScript).length;
                           const lootCount = Array.isArray(preset.inventory) ? preset.inventory.length : 0;
+                          const abilityCount = Array.isArray(preset.abilities) ? preset.abilities.length : 0;
                           const presetGold = sanitizeGold(preset.gold);
                           const confirming = confirmDeleteId === preset.presetId;
 
@@ -1817,6 +2204,11 @@ export default function TokenForgeModal({
                                   >
                                     {preset.title && <span>{preset.title}</span>}
                                     <span>HP {preset.hp} · AC {preset.ac} · {preset.speedFt}ft</span>
+                                    {abilityCount > 0 && (
+                                      <span style={{ color: '#FDA4AF', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
+                                        <Swords size={11} /> {abilityCount} สกิล
+                                      </span>
+                                    )}
                                     {presetGold > 0 && (
                                       <span style={{ color: '#FACC15', display: 'inline-flex', alignItems: 'center', gap: 3 }}>
                                         <Coins size={11} /> {formatCincoin(presetGold)}

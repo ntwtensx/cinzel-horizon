@@ -37,6 +37,19 @@ const inventoryItemSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const monsterAbilitySchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    templateId: { type: String, required: true },
+    nameTh: { type: String, default: '' },
+    vfxColor: { type: String, default: '#FB7185' },
+    effectDice: { type: String, default: '1d8+2' },
+    rangeFt: { type: Number, default: 2 },
+    maxUses: { type: Number, default: 0 },
+  },
+  { _id: false }
+);
+
 const tokenSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
@@ -85,6 +98,7 @@ const tokenSchema = new mongoose.Schema(
     lightColor: { type: String, default: '#FB923C' },
     darkvisionFt: { type: Number, default: 0 },
     statuses: { type: [activeStatusSchema], default: [] },
+    abilities: { type: [monsterAbilitySchema], default: [] },
     usesRemaining: { type: mongoose.Schema.Types.Mixed, default: {} },
     ownerName: { type: String, default: '' },
     // Inventory & Economy

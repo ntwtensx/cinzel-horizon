@@ -1,4 +1,4 @@
-export const BURST_STYLES = new Set([
+﻿export const BURST_STYLES = new Set([
   'grand_finale',
   'wrath_of_the_ancient_tree',
   'phantom_eclipse',
@@ -18,6 +18,13 @@ export const HEAVY_STYLES = new Set([
   'astral_stasis',
   'monster_strike',
   'monster_blast',
+  'monster_magic_beam',
+  'monster_magic_blast3x3',
+  'monster_magic_warp_blast3x3',
+  'monster_magic_mega_beam',
+  'monster_phys_double_hit',
+  'monster_phys_dash_strike',
+  'monster_phys_cleave2x2',
 ]);
 
 const FAST_CHARGE_STYLES = new Set([
@@ -25,6 +32,10 @@ const FAST_CHARGE_STYLES = new Set([
   'shadow_evasion',
   'razor_dash',
   'starlight_mend',
+  'monster_magic_heal',
+  'monster_phys_double_hit',
+  'monster_phys_dash_strike',
+  'monster_phys_cleave2x2',
 ]);
 
 export function resolveRollOutcome(vfx) {
@@ -41,16 +52,14 @@ export function resolveRollOutcome(vfx) {
   return null;
 }
 
-// จังหวะปะทะเป้าหมาย (นับจากวินาทีเริ่มปล่อยสกิล launchMs)
 function getImpactOffsetMs(style, outcome) {
   if (outcome === 'fumble') return 80;
 
   switch (style) {
-    // --- ท่าไม้ตาย Burst ---
     case 'phantom_eclipse':
       return 1560;
     case 'wrath_of_the_ancient_tree':
-      return 1500; // ช่วง 1 วงแหวน 3 ชั้น -> ช่วง 2 ดอกไม้โปร่งแสง 4 ชั้น -> ช่วง 3 ระเบิดแสง 16 แฉก + ผีเสื้อ 24 ตัว
+      return 1500;
     case 'cataclysmic_horizon':
       return 1360;
     case 'astral_dragons_breath':
@@ -58,7 +67,6 @@ function getImpactOffsetMs(style, outcome) {
     case 'grand_finale':
       return 1260;
 
-    // --- เอลิเซีย (Elysia) ---
     case 'starfall_bolts':
       return 520;
     case 'celestial_aegis_dome':
@@ -70,7 +78,6 @@ function getImpactOffsetMs(style, outcome) {
     case 'astral_stasis':
       return 420;
 
-    // --- เอลรันโด (Elrando) ---
     case 'luminous_bolt':
       return 980;
     case 'lightning_shackles':
@@ -80,7 +87,6 @@ function getImpactOffsetMs(style, outcome) {
     case 'wrath_of_lightning':
       return 280;
 
-    // --- เมเปิ้ล (Maple) ---
     case 'vanish_strike':
       return 800;
     case 'razor_dash':
@@ -90,7 +96,6 @@ function getImpactOffsetMs(style, outcome) {
     case 'shadow_evasion':
       return 260;
 
-    // --- เดเมียน (Demian) ---
     case 'vicious_chord':
       return 620;
     case 'epic_tale_of_resilience':
@@ -102,7 +107,6 @@ function getImpactOffsetMs(style, outcome) {
     case 'symphony_of_healing':
       return 420;
 
-    // --- นาเดีย (Nadia) ---
     case 'thorn_whip':
       return 580;
     case 'vine_ensnarement':
@@ -113,11 +117,27 @@ function getImpactOffsetMs(style, outcome) {
     case 'blossom_of_benevolence':
       return 420;
 
-    // --- มอนสเตอร์ 2 โหมด ---
+    // มอนสเตอร์ทั้งหมด (2 ท่าพื้นฐาน + 8 ท่าปรับแต่ง)
     case 'monster_blast':
       return 220;
     case 'monster_strike':
       return 60;
+    case 'monster_magic_heal':
+      return 280;
+    case 'monster_magic_beam':
+      return 150;
+    case 'monster_magic_blast3x3':
+      return 360;
+    case 'monster_magic_warp_blast3x3':
+      return 300;
+    case 'monster_magic_mega_beam':
+      return 420;
+    case 'monster_phys_double_hit':
+      return 260;
+    case 'monster_phys_dash_strike':
+      return 230;
+    case 'monster_phys_cleave2x2':
+      return 140;
 
     default:
       return 220;
@@ -126,8 +146,9 @@ function getImpactOffsetMs(style, outcome) {
 
 function getCleanupDurationMs(style, isBurst, isFumble) {
   if (isFumble) return 1450;
-  if (style === 'wrath_of_the_ancient_tree') return 4200; // รองรับ 4 ช่วงเต็ม (วงแหวน -> ดอกไม้ -> ระเบิด -> ทุ่งดอกไม้ 38 ดอก)
+  if (style === 'wrath_of_the_ancient_tree') return 4200;
   if (style === 'astral_dragons_breath') return 3550;
+  if (style === 'monster_magic_mega_beam') return 3100;
   if (isBurst) return 3350;
   return 2650;
 }
@@ -183,8 +204,8 @@ export function getVfxTimeline(vfx) {
       : style === 'monster_strike'
         ? 420
         : FAST_CHARGE_STYLES.has(style)
-          ? 520
-          : 720;
+          ? 480
+          : 680;
 
   const launchMs = castStartMs + castDurationMs;
   const impactMs = launchMs + getImpactOffsetMs(style, outcome);

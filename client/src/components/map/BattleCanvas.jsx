@@ -16,7 +16,7 @@ import {
   canOccupyFootprint,
   findShortestPathFt,
   getGridDistanceFt,
-  getLineBeamTiles,
+  getFrontBox2x2Tiles, getLineBeamTiles,
   getTokenCenterPx,
   getTokenDistanceFt,
   getTokenOccupiedTiles,
@@ -649,6 +649,7 @@ export default function BattleCanvas({
     const widthFt = spec.widthFt ?? 3;
     const accent = ab.vfxColor || caster.color || '#F2C679';
     const casterSpan = getTokenSpan(caster);
+    const isWarpExplode = Boolean(ab.flags?.warpExplode);
 
     const selectedToken = visibleDisplayTokens.find((t) => t.id === selectedTokenId) || null;
     const livingTokens = visibleDisplayTokens.filter((t) => (t.hp ?? 0) > 0);
@@ -673,6 +674,8 @@ export default function BattleCanvas({
     let aoeInRange = true;
     let lineTiles = [];
     let lineEnd = null;
+    let box2x2Tiles = [];
+    let box2x2Base = null;
 
     if (shape === 'self_aura') {
       aoeCenter = { col: Math.round(caster.col), row: Math.round(caster.row) };
@@ -714,6 +717,26 @@ export default function BattleCanvas({
       const beam = getLineBeamTiles(cCol, cRow, aim.col, aim.row, widthFt, cols, rows);
       lineTiles = beam.tiles;
       lineEnd = beam.end;
+    } else if (shape === 'tile' && isWarpExplode) {
+      if (
+        hoverTile &&
+        validTiles.some((t) => t.col === hoverTile.col && t.row === hoverTile.row)
+      ) {
+        aoeCenter = hoverTile;
+        aoeInRange = true;
+      }
+    } else if (shape === 'box2x2') {
+      const cCol = Math.round(caster.col);
+      const cRow = Math.round(caster.row);
+      const aim =
+        hoverTile && isInsideBoard(hoverTile.col, hoverTile.row, cols, rows)
+          ? hoverTile
+          : selectedToken && selectedToken.id !== caster.id && (selectedToken.hp ?? 0) > 0
+            ? { col: Math.round(selectedToken.col), row: Math.round(selectedToken.row) }
+            : { col: cCol + casterSpan, row: cRow };
+      const box = getFrontBox2x2Tiles(caster, aim.col, aim.row, cols, rows);
+      box2x2Tiles = box.tiles;
+      box2x2Base = box;
     }
 
     let highlightedTokens = [];
@@ -739,8 +762,13 @@ export default function BattleCanvas({
         if (spec.affects === 'enemies') return t.role !== caster.role && t.role !== 'npc';
         return t.role !== 'npc';
       });
-    } else if (shape === 'circle' && aoeCenter && aoeInRange) {
+    } else if (
+      (shape === 'circle' || (shape === 'tile' && isWarpExplode)) &&
+      aoeCenter &&
+      aoeInRange
+    ) {
       highlightedTokens = livingTokens.filter((t) => {
+        if (isWarpExplode && t.id === caster.id) return false;
         const hitAny = getTokenOccupiedTiles(t).some((cell) =>
           isWithinRadiusFt(aoeCenter.col, aoeCenter.row, cell.col, cell.row, radiusFt)
         );
@@ -748,6 +776,14 @@ export default function BattleCanvas({
         if (spec.affects === 'enemies') return t.role !== caster.role && t.role !== 'npc';
         if (spec.affects === 'allies') return t.role === caster.role;
         return t.role !== 'npc';
+      });
+    } else if (shape === 'box2x2' && box2x2Tiles.length > 0) {
+      const boxSet = new Set(box2x2Tiles.map((cell) => cell.col + ',' + cell.row));
+      highlightedTokens = livingTokens.filter((t) => {
+        if (t.id === caster.id) return false;
+        if (spec.affects === 'enemies' && (t.role === caster.role || t.role === 'npc')) return false;
+        if (spec.affects === 'allies' && t.role !== caster.role) return false;
+        return getTokenOccupiedTiles(t).some((cell) => boxSet.has(cell.col + ',' + cell.row));
       });
     } else if (shape === 'single' || shape === 'chain') {
       highlightedTokens = livingTokens.filter((t) => {
@@ -814,8 +850,11 @@ export default function BattleCanvas({
       validTiles,
       aoeCenter,
       aoeInRange,
+      isWarpExplode,
       lineTiles,
       lineEnd,
+      box2x2Tiles,
+      box2x2Base,
       highlightedTokens,
       chainSequence,
     };
@@ -889,7 +928,12 @@ export default function BattleCanvas({
   };
 
   const finishAbilityCast = (payload) => {
-    socketActions.castAbility(payload);
+    const enriched = {
+      ...payload,
+      ...(targetingAbility?.customAbility ? { customAbility: targetingAbility.customAbility } : {}),
+      ...(targetingAbility?.gmBypass ? { gmBypass: true } : {}),
+    };
+    socketActions.castAbility(enriched);
     if (targetingAbility?.fromReactionPromptId) {
       clearReactionPrompt(targetingAbility.fromReactionPromptId);
     }
@@ -938,12 +982,31 @@ export default function BattleCanvas({
       return;
     }
 
+    const bypassRange = Boolean(targetingAbility?.gmBypass);
+
     if (shape === 'circle') {
       const dist = getTokenDistanceFt(caster, clicked);
-      if (rangeFt > 0 && dist > rangeFt) {
-        useRoomStore.getState().setError(`ไกลเกินระยะวาง AoE! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
+      if (!bypassRange && rangeFt > 0 && dist > rangeFt) {
+        useRoomStore.getState().setError('ไกลเกินระยะวาง AoE (ห่าง ' + dist + ' ft / สูงสุด ' + rangeFt + ' ft)');
         return;
       }
+      const aimTile = { col: Math.round(clicked.col), row: Math.round(clicked.row) };
+      if (isTouch && (hoverTile?.col !== aimTile.col || hoverTile?.row !== aimTile.row)) {
+        setHoverTile(aimTile);
+        return;
+      }
+      finishAbilityCast({
+        roomCode: room.code,
+        casterTokenId: caster.id,
+        abilityId: ab.id,
+        targetTokenId: clicked.id,
+        targetTile: aimTile,
+        rollMode: targetingAbility.rollMode,
+      });
+      return;
+    }
+
+    if (shape === 'box2x2') {
       const aimTile = { col: Math.round(clicked.col), row: Math.round(clicked.row) };
       if (isTouch && (hoverTile?.col !== aimTile.col || hoverTile?.row !== aimTile.row)) {
         setHoverTile(aimTile);
@@ -984,7 +1047,7 @@ export default function BattleCanvas({
       return;
     }
     const dist = getTokenDistanceFt(caster, clicked);
-    if (rangeFt > 0 && clicked.id !== caster.id && dist > rangeFt) {
+    if (!bypassRange && rangeFt > 0 && clicked.id !== caster.id && dist > rangeFt) {
       useRoomStore.getState().setError(`เป้าหมายไกลเกินระยะ! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
       return;
     }
@@ -1104,12 +1167,14 @@ export default function BattleCanvas({
       return;
     }
 
+    const bypassStageRange = Boolean(targetingAbility?.gmBypass);
+
     if (shape === 'tile') {
       if (dist === 0) {
         useRoomStore.getState().setError('กรุณาแตะช่องพื้นอื่นที่ไม่ใช่ช่องที่ยืนอยู่');
         return;
       }
-      if (rangeFt > 0 && dist > rangeFt) {
+      if (!bypassStageRange && rangeFt > 0 && dist > rangeFt) {
         useRoomStore.getState().setError(`ไกลเกินระยะวาร์ป! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
         return;
       }
@@ -1142,10 +1207,26 @@ export default function BattleCanvas({
     }
 
     if (shape === 'circle') {
-      if (rangeFt > 0 && dist > rangeFt) {
-        useRoomStore.getState().setError(`จุดวาง AoE ไกลเกินระยะ! (ห่าง ${dist} ft / สูงสุด ${rangeFt} ft)`);
+      if (!bypassStageRange && rangeFt > 0 && dist > rangeFt) {
+        useRoomStore.getState().setError('จุดวาง AoE ไกลเกินระยะ (ห่าง ' + dist + ' ft / สูงสุด ' + rangeFt + ' ft)');
         return;
       }
+      if (isTouch && (hoverTile?.col !== tile.col || hoverTile?.row !== tile.row)) {
+        setHoverTile(tile);
+        return;
+      }
+      finishAbilityCast({
+        roomCode: room.code,
+        casterTokenId: caster.id,
+        abilityId: ab.id,
+        targetTokenId: caster.id,
+        targetTile: tile,
+        rollMode: targetingAbility.rollMode,
+      });
+      return;
+    }
+
+    if (shape === 'box2x2') {
       if (isTouch && (hoverTile?.col !== tile.col || hoverTile?.row !== tile.row)) {
         setHoverTile(tile);
         return;
@@ -1638,7 +1719,43 @@ export default function BattleCanvas({
                 );
               })}
 
-            {(targetingVisual.shape === 'self_aura' || targetingVisual.shape === 'circle') &&
+            {targetingVisual.shape === 'box2x2' &&
+              targetingVisual.box2x2Tiles?.length > 0 && (
+                <Group>
+                  {targetingVisual.box2x2Tiles.map((t) => (
+                    <Rect
+                      key={'cleave-' + t.col + '-' + t.row}
+                      x={t.col * tileSize + 2}
+                      y={t.row * tileSize + 2}
+                      width={tileSize - 4}
+                      height={tileSize - 4}
+                      cornerRadius={7}
+                      fill={targetingVisual.accent + '38'}
+                      stroke={targetingVisual.accent}
+                      strokeWidth={2.2}
+                      perfectDrawEnabled={false}
+                    />
+                  ))}
+                  {targetingVisual.box2x2Base && (
+                    <Text
+                      x={Math.max(8, targetingVisual.box2x2Base.baseCol * tileSize + 4)}
+                      y={Math.max(6, targetingVisual.box2x2Base.baseRow * tileSize - 18)}
+                      text={'กวาดโจมตี 2×2 · โดน ' + targetingVisual.highlightedTokens.length + ' เป้า'}
+                      fontSize={11}
+                      fontStyle="bold"
+                      fontFamily="Noto Sans Thai"
+                      fill="#FFFBEB"
+                      stroke="#0A0C12"
+                      strokeWidth={3}
+                      fillAfterStrokeEnabled
+                    />
+                  )}
+                </Group>
+              )}
+
+            {(targetingVisual.shape === 'self_aura' ||
+              targetingVisual.shape === 'circle' ||
+              (targetingVisual.shape === 'tile' && targetingVisual.isWarpExplode)) &&
               targetingVisual.aoeCenter && (() => {
                 const aoeBox = getAreaBoxPx(
                   targetingVisual.aoeCenter.col,
