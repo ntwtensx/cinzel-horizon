@@ -238,17 +238,16 @@ export function useSocketSync() {
         applyMapSceneUpdate(flushMap);
       }
       const isSealWarp = payload.transitionType === 'seal_warp';
-      playSfx(isSealWarp ? 'scene_seal_warp' : 'turn');
+      const isQuickCut = payload.transitionType === 'quick_cut';
+      const normalizedType = isSealWarp ? 'seal_warp' : isQuickCut ? 'quick_cut' : 'standard';
+      playSfx(isSealWarp ? 'scene_seal_warp' : isQuickCut ? 'scene_quick_cut' : 'turn');
       useMapStore.getState().setSceneTransition({
         ...payload,
-        transitionType: isSealWarp ? 'seal_warp' : 'standard',
+        transitionType: normalizedType,
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       });
       clearTimeout(transitionTimer);
-      clearTimeout(warpSwapTimer);
-      pendingWarpSceneId = '';
-      bufferedWarpMap = null;
-      if (isSealWarp) {
+      if (isSealWarp || isQuickCut) {
         pendingWarpSceneId = payload.sceneId || '';
         bufferedWarpMap = null;
         warpSwapTimer = setTimeout(() => {
@@ -256,10 +255,10 @@ export function useSocketSync() {
           bufferedWarpMap = null;
           pendingWarpSceneId = '';
           if (toApply) applyMapSceneUpdate(toApply);
-        }, 3950);
+        }, isSealWarp ? 3950 : 420);
         transitionTimer = setTimeout(() => {
           useMapStore.getState().clearSceneTransition();
-        }, 6450);
+        }, isSealWarp ? 6450 : 1260);
       } else {
         pendingWarpSceneId = '';
         bufferedWarpMap = null;
@@ -718,6 +717,9 @@ export const socketActions = {
   createScene(payload) {
     socket.emit(SCENE_EVENTS.CREATE, payload);
   },
+  updateSceneMeta(roomCode, sceneId, patch = {}) {
+    socket.emit(SCENE_EVENTS.UPDATE_META, { roomCode, sceneId, ...patch });
+  },
   deleteScene(roomCode, sceneId) {
     socket.emit(SCENE_EVENTS.DELETE, { roomCode, sceneId });
   },
@@ -736,8 +738,8 @@ export const socketActions = {
   deletePortal(roomCode, portalId) {
     socket.emit(SCENE_EVENTS.PORTAL_DELETE, { roomCode, portalId });
   },
-  triggerPortal(roomCode, portalId, carryHeroes = true) {
-    socket.emit(SCENE_EVENTS.TRIGGER_PORTAL, { roomCode, portalId, carryHeroes });
+  triggerPortal(roomCode, portalId, carryHeroes = true, transitionType = 'quick_cut') {
+    socket.emit(SCENE_EVENTS.TRIGGER_PORTAL, { roomCode, portalId, carryHeroes, transitionType });
   },
   rollDice(payload) {
     socket.emit(SOCKET_EVENTS.DICE_ROLL, payload);

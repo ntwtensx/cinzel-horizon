@@ -20,6 +20,7 @@ export const MAP_SCENE_EVENTS = {
 export const SCENE_EVENTS = {
   LIST_UPDATE: 'scene:list_update',
   CREATE: 'scene:create',
+  UPDATE_META: 'scene:update_meta',
   DELETE: 'scene:delete',
   GM_PREVIEW: 'scene:gm_preview',
   ACTIVATE: 'scene:activate',
@@ -145,6 +146,39 @@ export const MAP_PRESETS = [
 ];
 
 export const MAP_PRESET_MAP = Object.fromEntries(MAP_PRESETS.map((p) => [p.id, p]));
+
+// ศูนย์กลางไอคอนสถานที่แทนอิโมจิ (ใช้ร่วมกันทั้งคัตซีนตัดฉากและหน้าจัดการฉาก)
+export const SCENE_LOCATION_ICONS = [
+  { id: 'map', label: 'แผนที่', defaultColor: '#F2C679' },
+  { id: 'forest', label: 'ป่า', defaultColor: '#4ADE80' },
+  { id: 'place', label: 'สถานที่', defaultColor: '#38BDF8' },
+  { id: 'interior', label: 'อินทิเรีย', defaultColor: '#FDE68A' },
+  { id: 'dungeon', label: 'ดันเจี้ยน / ถ้ำ', defaultColor: '#A78BFA' },
+  { id: 'town', label: 'เมือง / ป้อม', defaultColor: '#FDBA74' },
+  { id: 'camp', label: 'แคมป์ / โรงเตี๊ยม', defaultColor: '#FB923C' },
+  { id: 'water', label: 'สายน้ำ / ชายฝั่ง', defaultColor: '#67E8F9' },
+  { id: 'ruins', label: 'โบราณสถาน', defaultColor: '#C4B5FD' },
+  { id: 'arena', label: 'สมรภูมิ', defaultColor: '#FB7185' },
+];
+
+export const SCENE_LOCATION_ICON_MAP = Object.fromEntries(
+  SCENE_LOCATION_ICONS.map((item) => [item.id, item])
+);
+
+const PRESET_DEFAULT_LOCATION_ICON = {
+  horizon_torch: 'place',
+  tavern_hearth: 'interior',
+  ancient_forest: 'forest',
+  obsidian_ruins: 'ruins',
+  crimson_arena: 'arena',
+  frozen_citadel: 'dungeon',
+};
+
+export function resolveSceneLocationIcon(locationIcon, presetId = 'horizon_torch') {
+  const clean = String(locationIcon || '').trim().toLowerCase();
+  if (SCENE_LOCATION_ICON_MAP[clean]) return clean;
+  return PRESET_DEFAULT_LOCATION_ICON[presetId] || 'map';
+}
 
 export function getMapPreset(presetId) {
   return MAP_PRESET_MAP[presetId] || MAP_PRESETS[0];

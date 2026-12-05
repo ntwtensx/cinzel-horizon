@@ -4,6 +4,8 @@ import { BOARD_CONFIG } from '../../shared/gameRules.js';
 import {
   MAP_LIMITS,
   MAP_PRESET_MAP,
+  SCENE_LOCATION_ICON_MAP,
+  resolveSceneLocationIcon,
   MAP_SCENE_EVENTS,
   SCENE_EVENTS,
   getMapPreset,
@@ -27,7 +29,12 @@ async function activateSceneForRoom(
   socket,
   { roomCode, sceneId, carryHeroes = true, transitionType = 'standard' }
 ) {
-  const safeTransitionType = transitionType === 'seal_warp' ? 'seal_warp' : 'standard';
+  const safeTransitionType =
+    transitionType === 'seal_warp'
+      ? 'seal_warp'
+      : transitionType === 'quick_cut'
+        ? 'quick_cut'
+        : 'standard';
   const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
   if (!code || !sceneId || !socket.data.isGM) return;
 
@@ -130,11 +137,13 @@ async function activateSceneForRoom(
     io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
   }
 
+  const resolvedIcon = resolveSceneLocationIcon(targetScene.locationIcon, preset.id);
   // ส่งสัญญาณเฟดตัดฉาก + ข้อมูลฉากใหม่ + อัปเดตรายชื่อฉากให้ทั้งห้อง
   io.to(code).emit(SCENE_EVENTS.TRANSITION, {
     sceneId: targetScene.sceneId,
     name: targetScene.name,
     icon: preset.icon,
+    locationIcon: resolvedIcon,
     presetId: preset.id,
     carriedCount,
     transitionType: safeTransitionType,
@@ -154,6 +163,7 @@ export function registerSceneSocket(io, socket) {
       roomCode,
       name = 'ฉากใหม่',
       presetId = 'horizon_torch',
+      locationIcon = '',
       cols = BOARD_CONFIG.DEFAULT_COLS,
       rows = BOARD_CONFIG.DEFAULT_ROWS,
       switchToPreview = true,
@@ -188,6 +198,7 @@ export function registerSceneSocket(io, socket) {
           order: count,
           name: cleanName,
           presetId: preset.id,
+          locationIcon: resolveSceneLocationIcon(locationIcon, preset.id),
           gridColor: preset.gridColor,
           gridOpacity: preset.defaultGridOpacity,
           cols: safeCols,
@@ -430,10 +441,55 @@ export function registerSceneSocket(io, socket) {
     }
   });
 
-  // 8. GM แตะหมุดประตูวาร์ปบนกระดานเพื่อตัดเข้าฉากปลายทางทันที
+  // อัปเดตไอคอนสถานที่หรือชื่อของฉากที่มีอยู่แล้ว
+  socket.on(
+    SCENE_EVENTS.UPDATE_META,
+    async ({ roomCode, sceneId, locationIcon = '', name } = {}) => {
+      const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
+      if (!code || !sceneId || !socket.data.isGM) return;
+
+      try {
+        const target = await MapScene.findOne({ roomCode: code, sceneId });
+        if (!target) return;
+
+        let changed = false;
+        const cleanIcon = String(locationIcon || '').trim().toLowerCase();
+        if (cleanIcon && SCENE_LOCATION_ICON_MAP[cleanIcon] && target.locationIcon !== cleanIcon) {
+          target.locationIcon = cleanIcon;
+          changed = true;
+        }
+        if (typeof name === 'string') {
+          const cleanName = name.trim().slice(0, 60);
+          if (cleanName && target.name !== cleanName) {
+            target.name = cleanName;
+            changed = true;
+          }
+        }
+        if (!changed) return;
+
+        await target.save();
+        const [summaries, activeDoc] = await Promise.all([
+          getSceneSummaries(code),
+          getActiveSceneDoc(code),
+        ]);
+        io.to(code).emit(SCENE_EVENTS.LIST_UPDATE, {
+          scenes: summaries,
+          activeSceneId: activeDoc?.sceneId || '',
+        });
+        io.to(getSceneSocketRoom(code, target.sceneId)).emit(
+          MAP_SCENE_EVENTS.STATE_UPDATE,
+          target.toObject()
+        );
+      } catch (error) {
+        console.error('SCENE_UPDATE_META error:', error);
+      }
+    }
+  );
+
+  // 8. GM แตะหมุดประตูวาร์ปบนกระดานเพื่อตัดเข้าฉากปลายทาง (ค่าเริ่มต้นใช้คัตเปลี่ยนธรรมดาสำหรับแมพเชื่อมกัน)
   socket.on(
     SCENE_EVENTS.TRIGGER_PORTAL,
-    async ({ roomCode, portalId, carryHeroes = true } = {}) => {
+    async ({ roomCode, portalId, carryHeroes = true, transitionType = 'quick_cut' } = {}) => {
       const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
       if (!code || !portalId || !socket.data.isGM) return;
 
@@ -446,6 +502,7 @@ export function registerSceneSocket(io, socket) {
           roomCode: code,
           sceneId: portal.targetSceneId,
           carryHeroes,
+          transitionType,
         });
       } catch (error) {
         console.error('SCENE_TRIGGER_PORTAL error:', error);

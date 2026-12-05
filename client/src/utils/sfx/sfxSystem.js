@@ -861,4 +861,26 @@ export const SFX_SYSTEM_HANDLERS = {
       style: 'chime',
     });
   },
+
+  // เสียงคัตเปลี่ยนฉากธรรมดาแบบนุ่มและกระชับสำหรับแมพที่เชื่อมกัน
+  scene_quick_cut(engine) {
+    playAirWhoosh(engine, {
+      start: 0,
+      duration: 0.42,
+      startFreq: 320,
+      peakFreq: 760,
+      endFreq: 240,
+      q: 1.5,
+      gain: 0.11,
+      soft: true,
+      wet: 0.58,
+    });
+    playSoftHarp(engine, {
+      freq: 523.25,
+      start: 0.34,
+      duration: 0.52,
+      gain: 0.055,
+      wet: 0.72,
+    });
+  },
 };

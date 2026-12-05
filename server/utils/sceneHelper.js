@@ -3,6 +3,7 @@ import { BOARD_CONFIG } from '../../shared/gameRules.js';
 import {
   getMapPreset,
   getSceneSocketRoom,
+  resolveSceneLocationIcon,
   tileKey,
 } from '../../shared/mapPresets.js';
 import { buildMovementBlockedSet } from '../../shared/visionEngine.js';
@@ -62,6 +63,7 @@ export function toSceneSummary(doc) {
     name: doc.name || preset.nameTh,
     presetId: preset.id,
     icon: preset.icon,
+    locationIcon: resolveSceneLocationIcon(doc.locationIcon, preset.id),
     cols: Number(doc.cols || BOARD_CONFIG.DEFAULT_COLS),
     rows: Number(doc.rows || BOARD_CONFIG.DEFAULT_ROWS),
     isActive: Boolean(doc.isActive),
@@ -155,6 +157,7 @@ export async function getSceneSummaries(roomCode) {
       sceneId: 1,
       name: 1,
       presetId: 1,
+      locationIcon: 1,
       cols: 1,
       rows: 1,
       isActive: 1,

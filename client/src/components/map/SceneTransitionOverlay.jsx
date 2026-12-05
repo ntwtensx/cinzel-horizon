@@ -1,8 +1,8 @@
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Compass, Flame } from 'lucide-react';
-import { getMapPreset } from '@shared/mapPresets.js';
+import { getMapPreset, resolveSceneLocationIcon } from '@shared/mapPresets.js';
 import { useMapStore } from '../../store/useMapStore.js';
+import SceneLocationIcon from './SceneLocationIcon.jsx';
 
 const RUNE_GLYPHS = ['ᚠ', 'ᚢ', 'ᚦ', 'ᚨ', 'ᚱ', 'ᚲ', 'ᚷ', 'ᚹ', 'ᚺ', 'ᚾ', 'ᛁ', 'ᛃ'];
 
@@ -74,7 +74,86 @@ const HEX_TRI_A = buildStarPolygonPoints(3, 128, 64, -90);
 const HEX_TRI_B = buildStarPolygonPoints(3, 128, 64, 90);
 const OCTA_STAR = buildStarPolygonPoints(8, 178, 134, -90);
 
-function QuestSealWarpOverlay({ transition }) {
+function TopLocationCrest({ iconId, presetId, accent, bg, size = 28 }) {
+  return (
+    <div
+      style={{
+        width: size + 24,
+        height: size + 24,
+        borderRadius: '50%',
+        display: 'grid',
+        placeItems: 'center',
+        background: bg || `radial-gradient(circle, ${accent}30 0%, rgba(10, 14, 22, 0.72) 72%)`,
+        border: `1.5px solid ${accent}99`,
+        boxShadow: `0 0 22px ${accent}55, inset 0 0 12px ${accent}26`,
+      }}
+    >
+      <SceneLocationIcon iconId={iconId} presetId={presetId} size={size} color={accent} strokeWidth={1.9} />
+    </div>
+  );
+}
+
+// 1. คัตเปลี่ยนธรรมดาสำหรับแมพที่เชื่อมกัน (เฟดดำนุ่มไว ~1.2 วิ สลับฉากกลางจังหวะมืดที่ 0.42s)
+function QuickCutOverlay({ transition, iconId }) {
+  return (
+    <motion.div
+      key={transition.id}
+      initial={{ opacity: 0 }}
+      animate={{ opacity: [0, 1, 1, 0] }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 1.2, times: [0, 0.3, 0.58, 1], ease: 'easeInOut' }}
+      style={{
+        position: 'fixed',
+        inset: 0,
+        zIndex: 95,
+        display: 'flex',
+        alignItems: 'center',
+        justifyContent: 'center',
+        padding: 24,
+        pointerEvents: 'none',
+        background: 'rgba(5, 7, 13, 0.96)',
+      }}
+    >
+      <motion.div
+        initial={{ opacity: 0, y: 6, scale: 0.96 }}
+        animate={{ opacity: [0, 1, 1, 0], y: [6, 0, 0, -4], scale: [0.96, 1, 1, 1.02] }}
+        transition={{ duration: 1.05, delay: 0.1, times: [0, 0.25, 0.72, 1], ease: 'easeOut' }}
+        style={{
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 10,
+          textAlign: 'center',
+          maxWidth: 'min(480px, 92vw)',
+        }}
+      >
+        <TopLocationCrest
+          iconId={iconId}
+          presetId={transition.presetId}
+          accent="#E2E8F0"
+          bg="radial-gradient(circle, rgba(226, 232, 240, 0.16) 0%, rgba(15, 23, 42, 0.65) 75%)"
+          size={24}
+        />
+
+        <div
+          style={{
+            fontSize: 'clamp(1.2rem, 3.4vw, 1.7rem)',
+            fontWeight: 800,
+            color: '#F8FAFC',
+            letterSpacing: '0.03em',
+            textShadow: '0 2px 14px rgba(0, 0, 0, 0.9)',
+            lineHeight: 1.25,
+          }}
+        >
+          {transition.name}
+        </div>
+      </motion.div>
+    </motion.div>
+  );
+}
+
+// 2. คัตซีนวาร์ปตราประทับภารกิจโทนเขียว #758C42
+function QuestSealWarpOverlay({ transition, iconId }) {
   return (
     <motion.div
       key={transition.id}
@@ -113,7 +192,6 @@ function QuestSealWarpOverlay({ transition }) {
         }
       `}</style>
 
-      {/* 1. ขอบจอมืดลงทีละขั้น (0 - 3.9s) แล้วจางออกหลังเพลิงเขียวเผยฉากใหม่ */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: [0, 0.55, 0.88, 1, 0.96, 0] }}
@@ -126,18 +204,12 @@ function QuestSealWarpOverlay({ transition }) {
         }}
       />
 
-      {/* 2. ออร่าเพลิงสีเขียวโทน #758C42 ลุกพลิ้วรอบขอบจอทั้ง 4 ด้าน (0.2 - 4.3s) */}
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: [0, 0.55, 0.92, 1, 0] }}
         transition={{ duration: 4.5, times: [0, 0.22, 0.58, 0.78, 1], ease: 'easeInOut' }}
-        style={{
-          position: 'absolute',
-          inset: 0,
-          mixBlendMode: 'screen',
-        }}
+        style={{ position: 'absolute', inset: 0, mixBlendMode: 'screen' }}
       >
-        {/* ขอบล่าง */}
         <div
           style={{
             position: 'absolute',
@@ -152,7 +224,6 @@ function QuestSealWarpOverlay({ transition }) {
             filter: 'blur(12px)',
           }}
         />
-        {/* ขอบบน */}
         <div
           style={{
             position: 'absolute',
@@ -167,7 +238,6 @@ function QuestSealWarpOverlay({ transition }) {
             filter: 'blur(14px)',
           }}
         />
-        {/* ขอบซ้าย */}
         <div
           style={{
             position: 'absolute',
@@ -182,7 +252,6 @@ function QuestSealWarpOverlay({ transition }) {
             filter: 'blur(14px)',
           }}
         />
-        {/* ขอบขวา */}
         <div
           style={{
             position: 'absolute',
@@ -198,7 +267,6 @@ function QuestSealWarpOverlay({ transition }) {
           }}
         />
 
-        {/* สะเก็ดไฟสีเขียวลอยพลิ้วรอบขอบจอ */}
         {EDGE_FLAME_EMBERS.map((em) => {
           const posStyle =
             em.edge === 0
@@ -221,12 +289,7 @@ function QuestSealWarpOverlay({ transition }) {
               key={em.id}
               initial={{ opacity: 0, scale: 0.4 }}
               animate={{ opacity: [0, 0.95, 0], scale: [0.4, 1.15, 0.2], ...drift }}
-              transition={{
-                duration: em.dur,
-                delay: em.delay,
-                repeat: 2,
-                ease: 'easeOut',
-              }}
+              transition={{ duration: em.dur, delay: em.delay, repeat: 2, ease: 'easeOut' }}
               style={{
                 position: 'absolute',
                 width: em.size,
@@ -241,13 +304,9 @@ function QuestSealWarpOverlay({ transition }) {
         })}
       </motion.div>
 
-      {/* 3. แสงออร่าเรืองรองหลังวงแหวนกลางจอ (ค่อยๆ สว่างขึ้นเรื่อยๆ ช่วง 0 - 3.6s) */}
       <motion.div
         initial={{ opacity: 0, scale: 0.45 }}
-        animate={{
-          opacity: [0, 0.35, 0.72, 1, 0],
-          scale: [0.45, 0.82, 1.05, 1.28, 1.6],
-        }}
+        animate={{ opacity: [0, 0.35, 0.72, 1, 0], scale: [0.45, 0.82, 1.05, 1.28, 1.6] }}
         transition={{ duration: 4.1, times: [0, 0.25, 0.58, 0.85, 1], ease: 'easeInOut' }}
         style={{
           position: 'absolute',
@@ -261,17 +320,7 @@ function QuestSealWarpOverlay({ transition }) {
         }}
       />
 
-      {/* 4. ละอองเวทถูกดูดเข้าหาตราประทับกลางจอ (0.8 - 3.5s) */}
-      <div
-        style={{
-          position: 'absolute',
-          left: '50%',
-          top: '50%',
-          width: 0,
-          height: 0,
-          mixBlendMode: 'screen',
-        }}
-      >
+      <div style={{ position: 'absolute', left: '50%', top: '50%', width: 0, height: 0, mixBlendMode: 'screen' }}>
         {INWARD_MOTES.map((m) => (
           <motion.span
             key={m.id}
@@ -292,13 +341,9 @@ function QuestSealWarpOverlay({ transition }) {
         ))}
       </div>
 
-      {/* 5. วงแหวนตราประทับเวทมนตร์ 4 ชั้น หมุนสวนทางและเรืองแสงแรงขึ้นทีละชั้น (0 - 3.72s) */}
       <motion.div
         initial={{ opacity: 0, scale: 0.72 }}
-        animate={{
-          opacity: [0, 1, 1, 1, 0],
-          scale: [0.72, 0.96, 1.02, 0.92, 1.38],
-        }}
+        animate={{ opacity: [0, 1, 1, 1, 0], scale: [0.72, 0.96, 1.02, 0.92, 1.38] }}
         transition={{ duration: 3.9, times: [0, 0.14, 0.76, 0.88, 1], ease: 'easeInOut' }}
         style={{
           position: 'relative',
@@ -308,10 +353,7 @@ function QuestSealWarpOverlay({ transition }) {
           placeItems: 'center',
         }}
       >
-        <svg
-          viewBox="-260 -260 520 520"
-          style={{ width: '100%', height: '100%', overflow: 'visible' }}
-        >
+        <svg viewBox="-260 -260 520 520" style={{ width: '100%', height: '100%', overflow: 'visible' }}>
           <defs>
             <filter id="qswGlowSoft" x="-35%" y="-35%" width="170%" height="170%">
               <feGaussianBlur stdDeviation="4" result="blur" />
@@ -335,7 +377,6 @@ function QuestSealWarpOverlay({ transition }) {
             </radialGradient>
           </defs>
 
-          {/* ชั้นที่ 1 (0.0s+): วงแหวนอักขระรอบนอกสุด หมุนตามเข็ม */}
           <motion.g
             initial={{ opacity: 0, scale: 0.78 }}
             animate={{ opacity: [0, 0.92, 1], scale: 1 }}
@@ -385,7 +426,6 @@ function QuestSealWarpOverlay({ transition }) {
             </g>
           </motion.g>
 
-          {/* ชั้นที่ 2 (0.85s+): วงแหวนดาวแปดแฉก หมุนทวนเข็ม เริ่มเรืองแสงแรงขึ้น */}
           <motion.g
             initial={{ opacity: 0, scale: 0.65 }}
             animate={{ opacity: [0, 0.95, 1], scale: 1 }}
@@ -394,12 +434,7 @@ function QuestSealWarpOverlay({ transition }) {
           >
             <g style={{ animation: 'qswSpinCCW 9.5s linear infinite' }}>
               <circle cx="0" cy="0" r="182" fill="none" stroke="#9AB856" strokeWidth="2.6" opacity="0.95" />
-              <polygon
-                points={OCTA_STAR}
-                fill="rgba(117, 140, 66, 0.12)"
-                stroke="#B9DA6B"
-                strokeWidth="2.2"
-              />
+              <polygon points={OCTA_STAR} fill="rgba(117, 140, 66, 0.12)" stroke="#B9DA6B" strokeWidth="2.2" />
               <circle cx="0" cy="0" r="154" fill="none" stroke="#CBE87A" strokeWidth="1.5" strokeDasharray="6 10" />
               {Array.from({ length: 8 }, (_, idx) => {
                 const a = (idx / 8) * Math.PI * 2;
@@ -418,7 +453,6 @@ function QuestSealWarpOverlay({ transition }) {
             </g>
           </motion.g>
 
-          {/* ชั้นที่ 3 (1.65s+): วงแหวนหกเหลี่ยมเวท หมุนตามเข็มเร็วขึ้น แสงจ้า */}
           <motion.g
             initial={{ opacity: 0, scale: 0.52 }}
             animate={{ opacity: [0, 1, 1], scale: 1 }}
@@ -433,7 +467,6 @@ function QuestSealWarpOverlay({ transition }) {
             </g>
           </motion.g>
 
-          {/* ชั้นที่ 4 (2.35s+): แกนตราประทับใบภารกิจ เรืองแสงสุกสว่างก่อนปะทุ */}
           <motion.g
             initial={{ opacity: 0, scale: 0.35 }}
             animate={{ opacity: [0, 1, 1], scale: [0.35, 1.08, 1.02] }}
@@ -460,44 +493,33 @@ function QuestSealWarpOverlay({ transition }) {
             </g>
           </motion.g>
         </svg>
-
       </motion.div>
 
-      {/* ข้อความตราประทับช่วงชาร์จ (0.6 - 3.55s) ยึดขอบล่าง 7.5vh ไม่ตกขอบจอ */}
       <motion.div
         initial={{ opacity: 0, y: 12 }}
         animate={{ opacity: [0, 1, 1, 0], y: [12, 0, 0, -6] }}
         transition={{ duration: 2.95, delay: 0.55, times: [0, 0.16, 0.84, 1], ease: 'easeOut' }}
         style={{
           position: 'absolute',
-          bottom: '7.5vh',
+          bottom: '7vh',
           zIndex: 4,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: 4,
+          gap: 5,
           textAlign: 'center',
           padding: '10px 22px',
           borderRadius: 14,
-          background: 'rgba(8, 14, 5, 0.78)',
+          background: 'rgba(8, 14, 5, 0.8)',
           border: '1px solid rgba(163, 201, 91, 0.48)',
           boxShadow: '0 8px 28px rgba(0, 0, 0, 0.65), 0 0 22px rgba(117, 140, 66, 0.32)',
           backdropFilter: 'blur(6px)',
           maxWidth: 'min(90vw, 480px)',
         }}
       >
-        <span
-          style={{
-            fontSize: '0.72rem',
-            fontWeight: 800,
-            letterSpacing: '0.16em',
-            color: '#CBE87A',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-          }}
-        >
-          <Flame size={13} color="#CBE87A" /> ตราประทับภารกิจทำงาน · กำลังเคลื่อนย้าย
+        <SceneLocationIcon iconId={iconId} presetId={transition.presetId} size={20} color="#CBE87A" />
+        <span style={{ fontSize: '0.7rem', fontWeight: 800, letterSpacing: '0.16em', color: '#CBE87A' }}>
+          ตราประทับภารกิจทำงาน · กำลังเคลื่อนย้าย
         </span>
         <div
           style={{
@@ -507,24 +529,14 @@ function QuestSealWarpOverlay({ transition }) {
             textShadow: '0 0 18px rgba(163, 201, 91, 0.85), 0 2px 8px rgba(0, 0, 0, 0.9)',
           }}
         >
-          {transition.icon} {transition.name}
+          {transition.name}
         </div>
       </motion.div>
 
-      {/* 6. ช่วง 3.6 - 5.2 วิ: อนิเมชั่นเพลิงเขียวเวทมนตร์ขยายจากจุดกลางออกไปสุดขอบจอ แล้วเผยฉากใหม่ */}
       <motion.div
         initial={{ opacity: 0, scale: 0.04, rotate: 0 }}
-        animate={{
-          opacity: [0, 1, 1, 0],
-          scale: [0.04, 1.6, 5.2, 6.2],
-          rotate: [0, 28, 72, 95],
-        }}
-        transition={{
-          duration: 1.55,
-          delay: 3.55,
-          times: [0, 0.24, 0.56, 1],
-          ease: [0.16, 1, 0.3, 1],
-        }}
+        animate={{ opacity: [0, 1, 1, 0], scale: [0.04, 1.6, 5.2, 6.2], rotate: [0, 28, 72, 95] }}
+        transition={{ duration: 1.55, delay: 3.55, times: [0, 0.24, 0.56, 1], ease: [0.16, 1, 0.3, 1] }}
         style={{
           position: 'absolute',
           width: 'min(62vmin, 420px)',
@@ -541,19 +553,10 @@ function QuestSealWarpOverlay({ transition }) {
         </svg>
       </motion.div>
 
-      {/* ม่านเพลิงเวทเขียวเต็มจอ (บังจังหวะสลับฉากที่ 3.95s แล้วค่อยสลายเผยฉากใหม่ 4.25 - 5.2s) */}
       <motion.div
         initial={{ opacity: 0, scale: 0.08 }}
-        animate={{
-          opacity: [0, 0.98, 1, 0.82, 0],
-          scale: [0.08, 1.45, 2.4, 2.8, 3.1],
-        }}
-        transition={{
-          duration: 1.32,
-          delay: 3.58,
-          times: [0, 0.22, 0.4, 0.65, 1],
-          ease: [0.18, 0.9, 0.26, 1],
-        }}
+        animate={{ opacity: [0, 0.98, 1, 0.82, 0], scale: [0.08, 1.45, 2.4, 2.8, 3.1] }}
+        transition={{ duration: 1.32, delay: 3.58, times: [0, 0.22, 0.4, 0.65, 1], ease: [0.18, 0.9, 0.26, 1] }}
         style={{
           position: 'absolute',
           width: '125vmax',
@@ -565,32 +568,13 @@ function QuestSealWarpOverlay({ transition }) {
         }}
       />
 
-      {/* แฉกประกายเพลิงเขียวพุ่งกระจายจากกลางจอ */}
-      <div
-        style={{
-          position: 'absolute',
-          left: '50%',
-          top: '50%',
-          width: 0,
-          height: 0,
-          mixBlendMode: 'screen',
-        }}
-      >
+      <div style={{ position: 'absolute', left: '50%', top: '50%', width: 0, height: 0, mixBlendMode: 'screen' }}>
         {BURST_SPARKS.map((sp) => (
           <motion.span
             key={sp.id}
             initial={{ x: 0, y: 0, opacity: 0, scaleX: 0.2 }}
-            animate={{
-              x: sp.tx,
-              y: sp.ty,
-              opacity: [0, 1, 0.9, 0],
-              scaleX: [0.2, 1.35, 0.8, 0.1],
-            }}
-            transition={{
-              duration: 0.95,
-              delay: 3.62 + sp.delay,
-              ease: 'easeOut',
-            }}
+            animate={{ x: sp.tx, y: sp.ty, opacity: [0, 1, 0.9, 0], scaleX: [0.2, 1.35, 0.8, 0.1] }}
+            transition={{ duration: 0.95, delay: 3.62 + sp.delay, ease: 'easeOut' }}
             style={{
               position: 'absolute',
               width: sp.len,
@@ -606,7 +590,7 @@ function QuestSealWarpOverlay({ transition }) {
         ))}
       </div>
 
-      {/* ป้ายชื่อฉากใหม่กลางจอพร้อมแผ่นรองสีเขียวเข้ม-เรืองแสง อ่านชัดเต็มตา (4.15 - 6.2s) */}
+      {/* ป้ายชื่อฉากใหม่กลางจอ (ไอคอนบรรทัดบนสุดตรงกลางเหนือชื่อสถานที่) */}
       <motion.div
         initial={{ opacity: 0, scale: 0.92, y: 10 }}
         animate={{ opacity: [0, 1, 1, 0], scale: [0.92, 1, 1, 1.03], y: [10, 0, 0, -6] }}
@@ -619,35 +603,30 @@ function QuestSealWarpOverlay({ transition }) {
           alignItems: 'center',
           gap: 10,
           textAlign: 'center',
-          padding: '20px 36px',
+          padding: '22px 38px',
           borderRadius: 18,
-          background: 'radial-gradient(ellipse at center, rgba(10, 18, 6, 0.88) 0%, rgba(16, 28, 9, 0.78) 70%, rgba(10, 18, 6, 0.56) 100%)',
-          border: '1.5px solid rgba(163, 201, 91, 0.65)',
-          boxShadow: '0 14px 48px rgba(0, 0, 0, 0.78), 0 0 38px rgba(117, 140, 66, 0.52)',
+          background:
+            'radial-gradient(ellipse at center, rgba(10, 18, 6, 0.9) 0%, rgba(16, 28, 9, 0.8) 70%, rgba(10, 18, 6, 0.6) 100%)',
+          border: '1.5px solid rgba(163, 201, 91, 0.68)',
+          boxShadow: '0 14px 48px rgba(0, 0, 0, 0.8), 0 0 38px rgba(117, 140, 66, 0.55)',
           backdropFilter: 'blur(8px)',
           maxWidth: 'min(92vw, 560px)',
         }}
       >
-        <span
-          style={{
-            fontSize: '0.74rem',
-            fontWeight: 800,
-            letterSpacing: '0.18em',
-            color: '#CBE87A',
-            display: 'inline-flex',
-            alignItems: 'center',
-            gap: 6,
-          }}
-        >
-          <Flame size={13} color="#CBE87A" /> เดินทางมาถึงพื้นที่ใหม่
-        </span>
-        <div
-          style={{
-            width: 170,
-            height: 1.5,
-            background: 'linear-gradient(90deg, transparent, #A3C95B, transparent)',
-          }}
+        <TopLocationCrest
+          iconId={iconId}
+          presetId={transition.presetId}
+          accent="#D8F092"
+          bg="radial-gradient(circle, rgba(163, 201, 91, 0.34) 0%, rgba(14, 24, 8, 0.82) 72%)"
+          size={30}
         />
+
+        <span style={{ fontSize: '0.73rem', fontWeight: 800, letterSpacing: '0.18em', color: '#CBE87A' }}>
+          เดินทางมาถึงพื้นที่ใหม่
+        </span>
+
+        <div style={{ width: 170, height: 1.5, background: 'linear-gradient(90deg, transparent, #A3C95B, transparent)' }} />
+
         <div
           style={{
             fontSize: 'clamp(1.5rem, 4.4vw, 2.35rem)',
@@ -657,24 +636,13 @@ function QuestSealWarpOverlay({ transition }) {
             lineHeight: 1.25,
           }}
         >
-          {transition.icon} {transition.name}
+          {transition.name}
         </div>
-        <div
-          style={{
-            width: 110,
-            height: 1.5,
-            background: 'linear-gradient(90deg, transparent, #758C42, transparent)',
-          }}
-        />
+
+        <div style={{ width: 110, height: 1.5, background: 'linear-gradient(90deg, transparent, #758C42, transparent)' }} />
+
         {transition.carriedCount > 0 && (
-          <div
-            style={{
-              fontSize: '0.84rem',
-              fontWeight: 700,
-              color: '#E6F8A8',
-              textShadow: '0 2px 10px rgba(0, 0, 0, 0.9)',
-            }}
-          >
+          <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#E6F8A8', textShadow: '0 2px 10px rgba(0, 0, 0, 0.9)' }}>
             ปาร์ตี้ {transition.carriedCount} คนเคลื่อนย้ายมาถึงแล้ว
           </div>
         )}
@@ -683,6 +651,7 @@ function QuestSealWarpOverlay({ transition }) {
   );
 }
 
+// 3. ตัดฉากปกติ (ไอคอนบรรทัดบนสุดตรงกลางเหนือชื่อสถานที่ ไม่มีอิโมจิ)
 export default function SceneTransitionOverlay() {
   const transition = useMapStore((s) => s.sceneTransition);
 
@@ -690,12 +659,15 @@ export default function SceneTransitionOverlay() {
 
   const preset = getMapPreset(transition?.presetId);
   const accent = preset.gridColor || '#F2C679';
-  const isSealWarp = transition?.transitionType === 'seal_warp';
+  const iconId = resolveSceneLocationIcon(transition?.locationIcon, transition?.presetId);
+  const type = transition?.transitionType || 'standard';
 
   return createPortal(
     <AnimatePresence>
-      {transition && isSealWarp ? (
-        <QuestSealWarpOverlay key={transition.id} transition={transition} />
+      {transition && type === 'seal_warp' ? (
+        <QuestSealWarpOverlay key={transition.id} transition={transition} iconId={iconId} />
+      ) : transition && type === 'quick_cut' ? (
+        <QuickCutOverlay key={transition.id} transition={transition} iconId={iconId} />
       ) : transition ? (
         <motion.div
           key={transition.id}
@@ -725,11 +697,13 @@ export default function SceneTransitionOverlay() {
               display: 'flex',
               flexDirection: 'column',
               alignItems: 'center',
-              gap: 10,
+              gap: 11,
               textAlign: 'center',
               maxWidth: 'min(520px, 100%)',
             }}
           >
+            <TopLocationCrest iconId={iconId} presetId={transition.presetId} accent={accent} size={30} />
+
             <span
               style={{
                 fontSize: '0.72rem',
@@ -737,13 +711,10 @@ export default function SceneTransitionOverlay() {
                 letterSpacing: '0.18em',
                 textTransform: 'uppercase',
                 color: accent,
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: 6,
                 opacity: 0.92,
               }}
             >
-              <Compass size={13} /> เดินทางสู่พื้นที่ใหม่
+              เดินทางสู่พื้นที่ใหม่
             </span>
 
             <motion.div
@@ -766,7 +737,7 @@ export default function SceneTransitionOverlay() {
                 lineHeight: 1.25,
               }}
             >
-              {transition.icon} {transition.name}
+              {transition.name}
             </div>
 
             <motion.div

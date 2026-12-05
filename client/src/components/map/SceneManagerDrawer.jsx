@@ -3,6 +3,7 @@ import {
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  ArrowLeftRight,
   Flame,
   Layers,
   Plus,
@@ -19,19 +20,25 @@ import {
   ArrowLeft,
   Swords,
 } from 'lucide-react';
-import { MAP_LIMITS, MAP_PRESETS } from '@shared/mapPresets.js';
+import {
+  MAP_LIMITS,
+  MAP_PRESETS,
+  SCENE_LOCATION_ICONS,
+  resolveSceneLocationIcon,
+} from '@shared/mapPresets.js';
+import SceneLocationIcon from './SceneLocationIcon.jsx';
 import { useMapStore } from '../../store/useMapStore.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import { playSfx } from '../../utils/sfxEngine.js';
 
 const QUICK_LOCATIONS = [
-  { name: 'กิลด์นักผจญภัย', presetId: 'tavern_hearth', cols: 14, rows: 10 },
-  { name: 'ตลาดกลางเมือง', presetId: 'horizon_torch', cols: 18, rows: 12 },
-  { name: 'โรงเตี๊ยมแสงตะเกียง', presetId: 'tavern_hearth', cols: 12, rows: 9 },
-  { name: 'ป่าต้องห้ามชั้นใน', presetId: 'ancient_forest', cols: 18, rows: 14 },
-  { name: 'ถ้ำดันเจี้ยนโบราณ', presetId: 'obsidian_ruins', cols: 20, rows: 14 },
-  { name: 'ห้องบอสวิหารอัคนี', presetId: 'crimson_arena', cols: 16, rows: 12 },
+  { name: 'กิลด์นักผจญภัย', presetId: 'tavern_hearth', locationIcon: 'interior', cols: 14, rows: 10 },
+  { name: 'ตลาดกลางเมือง', presetId: 'horizon_torch', locationIcon: 'town', cols: 18, rows: 12 },
+  { name: 'โรงเตี๊ยมแสงตะเกียง', presetId: 'tavern_hearth', locationIcon: 'interior', cols: 12, rows: 9 },
+  { name: 'ป่าต้องห้ามชั้นใน', presetId: 'ancient_forest', locationIcon: 'forest', cols: 18, rows: 14 },
+  { name: 'ถ้ำดันเจี้ยนโบราณ', presetId: 'obsidian_ruins', locationIcon: 'dungeon', cols: 20, rows: 14 },
+  { name: 'ห้องบอสวิหารอัคนี', presetId: 'crimson_arena', locationIcon: 'arena', cols: 16, rows: 12 },
 ];
 
 const QUICK_GRID_SIZES = [
@@ -86,6 +93,28 @@ export function GmPrepModeBanner({ roomCode, onOpenSceneManager }) {
       </span>
 
       <div style={{ display: 'flex', alignItems: 'center', gap: 5 }}>
+        <button
+          type="button"
+          className="btn-ghost"
+          disabled={inCombat}
+          onClick={() => socketActions.activateScene(roomCode, map.sceneId, true, 'quick_cut')}
+          title={inCombat ? 'ต้องจบการต่อสู้ในฉากหลักก่อนเปลี่ยนฉาก' : 'คัตเปลี่ยนธรรมดาแบบไว สำหรับเดินทางข้ามแมพที่เชื่อมกัน'}
+          style={{
+            padding: '4px 9px',
+            fontSize: '0.72rem',
+            fontWeight: 700,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            color: '#E2E8F0',
+            borderColor: 'rgba(148, 163, 184, 0.55)',
+            background: 'rgba(30, 41, 59, 0.72)',
+            opacity: inCombat ? 0.45 : 1,
+          }}
+        >
+          <ArrowLeftRight size={12} /> คัตธรรมดา
+        </button>
+
         <button
           type="button"
           className="btn-gold"
@@ -169,6 +198,8 @@ export default function SceneManagerDrawer({ isOpen, onClose, roomCode }) {
   const [showCreateForm, setShowCreateForm] = useState(false);
   const [newName, setNewName] = useState('');
   const [newPresetId, setNewPresetId] = useState('tavern_hearth');
+  const [newLocationIcon, setNewLocationIcon] = useState('place');
+  const [editingIconSceneId, setEditingIconSceneId] = useState('');
   const [newCols, setNewCols] = useState(16);
   const [newRows, setNewRows] = useState(12);
   const [confirmDeleteId, setConfirmDeleteId] = useState('');
@@ -200,6 +231,7 @@ export default function SceneManagerDrawer({ isOpen, onClose, roomCode }) {
       roomCode,
       name: newName.trim() || selectedPreset.nameTh,
       presetId: newPresetId,
+      locationIcon: newLocationIcon,
       cols: newCols,
       rows: newRows,
       switchToPreview: true,
@@ -212,6 +244,7 @@ export default function SceneManagerDrawer({ isOpen, onClose, roomCode }) {
   const applyQuickLocation = (loc) => {
     setNewName(loc.name);
     setNewPresetId(loc.presetId);
+    setNewLocationIcon(loc.locationIcon || resolveSceneLocationIcon('', loc.presetId));
     setNewCols(loc.cols);
     setNewRows(loc.rows);
   };
@@ -443,6 +476,40 @@ export default function SceneManagerDrawer({ isOpen, onClose, roomCode }) {
                   })}
                 </div>
 
+                {/* เลือกไอคอนสถานที่แทนอิโมจิ (แสดงบรรทัดบนสุดตรงกลางเหนือชื่อสถานที่) */}
+                <div style={{ display: 'grid', gap: 5 }}>
+                  <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
+                    ไอคอนสถานที่ (แสดงเหนือชื่อในคัตซีน)
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                    {SCENE_LOCATION_ICONS.map((ic) => {
+                      const selected = newLocationIcon === ic.id;
+                      return (
+                        <button
+                          key={ic.id}
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => setNewLocationIcon(ic.id)}
+                          style={{
+                            padding: '4px 9px',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            color: selected ? '#FFFBEB' : 'var(--text-muted)',
+                            borderColor: selected ? ic.defaultColor : `${ic.defaultColor}3D`,
+                            background: selected ? `${ic.defaultColor}28` : 'rgba(10, 12, 22, 0.52)',
+                          }}
+                        >
+                          <SceneLocationIcon iconId={ic.id} size={13} color={ic.defaultColor} />
+                          <span>{ic.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
                 {/* เลือกขนาดตารางเริ่มต้น */}
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 8, flexWrap: 'wrap' }}>
                   <span style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
@@ -529,8 +596,39 @@ export default function SceneManagerDrawer({ isOpen, onClose, roomCode }) {
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8, flexWrap: 'wrap' }}>
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          title="คลิกเพื่อเปลี่ยนไอคอนสถานที่ของฉากนี้"
+                          onClick={() =>
+                            setEditingIconSceneId((cur) => (cur === scene.sceneId ? '' : scene.sceneId))
+                          }
+                          style={{
+                            width: 28,
+                            height: 28,
+                            padding: 0,
+                            display: 'grid',
+                            placeItems: 'center',
+                            borderColor:
+                              editingIconSceneId === scene.sceneId
+                                ? 'var(--gold)'
+                                : 'rgba(255,255,255,0.16)',
+                            background:
+                              editingIconSceneId === scene.sceneId
+                                ? 'rgba(242, 198, 121, 0.2)'
+                                : 'rgba(255,255,255,0.05)',
+                          }}
+                        >
+                          <SceneLocationIcon
+                            iconId={scene.locationIcon}
+                            presetId={scene.presetId}
+                            size={15}
+                            color="#FDE68A"
+                          />
+                        </button>
+
                         <span style={{ fontSize: '0.9rem', fontWeight: 700, color: '#FFFBEB' }}>
-                          {scene.icon} {scene.name}
+                          {scene.name}
                         </span>
 
                         {isActive && (
@@ -565,6 +663,53 @@ export default function SceneManagerDrawer({ isOpen, onClose, roomCode }) {
                           </span>
                         )}
                       </div>
+
+                      {editingIconSceneId === scene.sceneId && (
+                        <div
+                          style={{
+                            display: 'flex',
+                            flexWrap: 'wrap',
+                            gap: 4,
+                            marginTop: 6,
+                            padding: '6px 7px',
+                            borderRadius: 9,
+                            background: 'rgba(8, 11, 20, 0.85)',
+                            border: '1px solid rgba(242, 198, 121, 0.35)',
+                          }}
+                        >
+                          {SCENE_LOCATION_ICONS.map((ic) => {
+                            const activeIcon =
+                              resolveSceneLocationIcon(scene.locationIcon, scene.presetId) === ic.id;
+                            return (
+                              <button
+                                key={ic.id}
+                                type="button"
+                                className="btn-ghost"
+                                onClick={() => {
+                                  socketActions.updateSceneMeta(roomCode, scene.sceneId, {
+                                    locationIcon: ic.id,
+                                  });
+                                  setEditingIconSceneId('');
+                                }}
+                                style={{
+                                  padding: '3px 7px',
+                                  fontSize: '0.67rem',
+                                  fontWeight: 700,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 4,
+                                  color: activeIcon ? '#FFFBEB' : 'var(--text-muted)',
+                                  borderColor: activeIcon ? ic.defaultColor : `${ic.defaultColor}33`,
+                                  background: activeIcon ? `${ic.defaultColor}28` : 'transparent',
+                                }}
+                              >
+                                <SceneLocationIcon iconId={ic.id} size={12} color={ic.defaultColor} />
+                                <span>{ic.label}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
 
                       <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap', marginTop: 4, fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                         <span className="font-display">{scene.cols}×{scene.rows}</span>
@@ -618,6 +763,31 @@ export default function SceneManagerDrawer({ isOpen, onClose, roomCode }) {
 
                       {!isActive && (
                         <>
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            disabled={inCombat}
+                            title="คัตเปลี่ยนธรรมดาแบบไว (~1.2 วิ) สำหรับเดินทางข้ามแมพที่เชื่อมกัน"
+                            onClick={() => {
+                              socketActions.activateScene(roomCode, scene.sceneId, carryHeroes, 'quick_cut');
+                              onClose();
+                            }}
+                            style={{
+                              padding: '5px 9px',
+                              fontSize: '0.72rem',
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              color: '#E2E8F0',
+                              borderColor: 'rgba(148, 163, 184, 0.5)',
+                              background: 'rgba(30, 41, 59, 0.72)',
+                              opacity: inCombat ? 0.42 : 1,
+                            }}
+                          >
+                            <ArrowLeftRight size={12} /> คัตธรรมดา
+                          </button>
+
                           <button
                             type="button"
                             className="btn-gold"
@@ -678,7 +848,7 @@ export default function SceneManagerDrawer({ isOpen, onClose, roomCode }) {
                               id: previewId,
                               sceneId: scene.sceneId,
                               name: scene.name,
-                              icon: scene.icon || '🌿',
+                              locationIcon: resolveSceneLocationIcon(scene.locationIcon, scene.presetId),
                               presetId: scene.presetId,
                               carriedCount: 0,
                               transitionType: 'seal_warp',
@@ -704,6 +874,47 @@ export default function SceneManagerDrawer({ isOpen, onClose, roomCode }) {
                           }}
                         >
                           <Flame size={12} /> ลองดูวาร์ป
+                        </button>
+                      )}
+
+                      {isActive && (
+                        <button
+                          type="button"
+                          className="btn-ghost"
+                          title="ลองเล่นคัตเปลี่ยนธรรมดา (เห็นเฉพาะจอ GM)"
+                          onClick={() => {
+                            const previewId = `preview-cut-${Date.now()}`;
+                            playSfx('scene_quick_cut');
+                            useMapStore.getState().setSceneTransition({
+                              id: previewId,
+                              sceneId: scene.sceneId,
+                              name: scene.name,
+                              locationIcon: resolveSceneLocationIcon(scene.locationIcon, scene.presetId),
+                              presetId: scene.presetId,
+                              carriedCount: 0,
+                              transitionType: 'quick_cut',
+                            });
+                            setTimeout(() => {
+                              const cur = useMapStore.getState().sceneTransition;
+                              if (cur?.id === previewId) {
+                                useMapStore.getState().clearSceneTransition();
+                              }
+                            }, 1260);
+                            onClose();
+                          }}
+                          style={{
+                            padding: '5px 9px',
+                            fontSize: '0.71rem',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            color: '#CBD5E1',
+                            borderColor: 'rgba(148, 163, 184, 0.48)',
+                            background: 'rgba(30, 41, 59, 0.6)',
+                          }}
+                        >
+                          <ArrowLeftRight size={12} /> ลองคัตธรรมดา
                         </button>
                       )}
 

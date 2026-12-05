@@ -187,6 +187,7 @@ const mapSceneSchema = new mongoose.Schema(
     order: { type: Number, default: 0 },
     name: { type: String, default: 'ลานคบเพลิงแห่งฮอไรซอน' },
     presetId: { type: String, default: 'horizon_torch' },
+    locationIcon: { type: String, default: '' },
     backgroundUrl: { type: String, default: '' },
     hasBackground: { type: Boolean, default: false },
     backgroundFit: {
