@@ -277,6 +277,9 @@ export default function App() {
   const setMapToolMode = useMapStore((s) => s.setMapToolMode);
 
   const combatPhase = useCombatStore((s) => s.phase);
+  useEffect(() => {
+    if (combatPhase !== 'active') setHotbarExpanded(false);
+  }, [combatPhase]);
   const pvpMode = useCombatStore((s) => s.pvpMode);
   const combatRound = useCombatStore((s) => s.round);
   const combatOrder = useCombatStore((s) => s.order);
@@ -547,9 +550,6 @@ export default function App() {
   const heroTokens = tokens.filter((t) => t.role === 'hero');
   const livingHeroes = heroTokens.filter((t) => (t.hp ?? 0) > 0);
   const isPendingAttackActive = Boolean(reactionPrompt?.pendingAttack);
-  useEffect(() => {
-    if (combatPhase !== 'active') setHotbarExpanded(false);
-  }, [combatPhase]);
 
   const selectedEntry = selectedToken
     ? combatOrder.find((o) => o.tokenId === selectedToken.id)
