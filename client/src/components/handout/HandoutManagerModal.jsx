@@ -226,7 +226,7 @@ export default function HandoutManagerModal({ isOpen, onClose, roomCode }) {
           exit={{ opacity: 0, y: 12, scale: 0.96 }}
           transition={{ duration: 0.18 }}
           onClick={(e) => e.stopPropagation()}
-          className="glass-panel hud-interactive"
+          className="glass-panel hud-interactive mobile-modal-card"
           style={{
             width: 'min(640px, 100%)',
             maxHeight: '90dvh',

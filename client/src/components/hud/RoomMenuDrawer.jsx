@@ -61,7 +61,7 @@ export default function RoomMenuDrawer({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.96 }}
             transition={{ duration: 0.16 }}
-            className="glass-panel hud-interactive"
+            className="glass-panel hud-interactive hud-popover-panel"
             style={{
               position: 'fixed',
               left: 12,

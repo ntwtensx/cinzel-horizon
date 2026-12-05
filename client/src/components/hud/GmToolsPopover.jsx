@@ -112,7 +112,7 @@ export default function GmToolsPopover({
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.96 }}
             transition={{ duration: 0.16 }}
-            className="glass-panel hud-interactive"
+            className="glass-panel hud-interactive hud-popover-panel"
             style={{
               position: 'fixed',
               right: 'calc(12px + var(--safe-right))',

@@ -584,7 +584,7 @@ export default function ActionHotbar({ character }) {
                   setExpanded(true);
                 }
               }}
-              className="glass-panel hud-interactive"
+              className="glass-panel hud-interactive action-hotbar-collapsed"
               title="แตะเพื่อเปิดแถบสกิล"
               style={{
                 padding: '6px 12px',
@@ -696,7 +696,7 @@ export default function ActionHotbar({ character }) {
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 14 }}
             transition={{ duration: 0.18 }}
-            className="glass-panel hud-interactive"
+            className="glass-panel hud-interactive action-hotbar-expanded"
             style={{
               padding: '9px 10px',
               display: 'grid',

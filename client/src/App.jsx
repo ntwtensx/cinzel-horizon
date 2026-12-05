@@ -890,7 +890,7 @@ export default function App() {
             />
 
             <div
-              className="glass-panel hud-interactive"
+              className="glass-panel hud-interactive hud-top-actions"
               style={{
                 display: 'inline-flex',
                 flexDirection: 'row',

@@ -68,7 +68,7 @@ export default function HandoutOverlay({ isGM = false, roomCode = '' }) {
           animate={{ opacity: 1, y: 0, scale: 1 }}
           exit={{ opacity: 0, y: 14, scale: 0.94 }}
           transition={{ duration: 0.18 }}
-          className="glass-panel hud-interactive"
+          className="glass-panel hud-interactive handout-minimized-pill"
           style={{
             position: 'fixed',
             left: 'calc(14px + var(--safe-left))',
