@@ -1,8 +1,9 @@
 import {
-  Flame, useEffect, useState } from 'react';
+  useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
+  Flame,
   Layers,
   Plus,
   Eye,
