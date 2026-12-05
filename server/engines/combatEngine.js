@@ -6,6 +6,7 @@ import {
   BOARD_CONFIG,
   canOccupyFootprint,
   findDashAdjacentTile,
+  getFrontBox2x2Tiles,
   getGridDistanceFt,
   getLineBeamTiles,
   getTokenDistanceFt,
@@ -158,6 +159,12 @@ export function appendLogs(combatDoc, newEntries) {
 }
 
 function resolveAbilityPresentation(ability) {
+  if (ability?.vfxStyle) {
+    return {
+      style: ability.vfxStyle,
+      sfx: ability.sfx || ability.vfxStyle,
+    };
+  }
   const id = ability?.id || '';
   if (SIGNATURE_ABILITY_IDS.has(id)) {
     return { style: id, sfx: id };
@@ -877,7 +884,21 @@ export function resolveAbilityCast({
     }
     centerCol = destCol;
     centerRow = destRow;
-    targets = [casterToken];
+    if (ability.flags?.warpExplode) {
+      const r = targeting.radiusFt ?? 1;
+      targets = livingTokens.filter((t) => {
+        if (t.id === casterToken.id) return false;
+        const hitAny = getTokenOccupiedTiles(t).some((cell) =>
+          isWithinRadiusFt(centerCol, centerRow, cell.col, cell.row, r)
+        );
+        if (!hitAny) return false;
+        if (targeting.affects === 'enemies') return t.role !== casterToken.role && t.role !== 'npc';
+        if (targeting.affects === 'allies') return t.role === casterToken.role;
+        return t.role !== 'npc';
+      });
+    } else {
+      targets = [casterToken];
+    }
   } else if (targeting.shape === 'self') {
     targets = [casterToken];
   } else if (targeting.shape === 'self_aura') {
@@ -956,6 +977,33 @@ export function resolveAbilityCast({
       if (targeting.affects === 'allies') return t.role === casterToken.role;
       return t.role !== 'npc';
     });
+  } else if (targeting.shape === 'box2x2') {
+    const aimCol =
+      targetTile && isInsideBoard(Number(targetTile.col), Number(targetTile.row), cols, rows)
+        ? Number(targetTile.col)
+        : primaryTarget && (primaryTarget.hp ?? 0) > 0
+          ? Math.round(primaryTarget.col)
+          : originCol + casterSpan;
+    const aimRow =
+      targetTile && isInsideBoard(Number(targetTile.col), Number(targetTile.row), cols, rows)
+        ? Number(targetTile.row)
+        : primaryTarget && (primaryTarget.hp ?? 0) > 0
+          ? Math.round(primaryTarget.row)
+          : originRow;
+
+    const box = getFrontBox2x2Tiles(casterToken, aimCol, aimRow, cols, rows);
+    const boxSet = new Set(box.tiles.map((cell) => cell.col + ',' + cell.row));
+    centerCol = box.center.col;
+    centerRow = box.center.row;
+
+    targets = livingTokens.filter((t) => {
+      if (t.id === casterToken.id) return false;
+      if (targeting.affects === 'enemies' && (t.role === casterToken.role || t.role === 'npc')) {
+        return false;
+      }
+      if (targeting.affects === 'allies' && t.role !== casterToken.role) return false;
+      return getTokenOccupiedTiles(t).some((cell) => boxSet.has(cell.col + ',' + cell.row));
+    });
   } else {
     if (!primaryTarget) {
       return { error: 'กรุณาคลิกเลือกโทเคนบนกระดานก่อนใช้สกิล' };
@@ -1030,12 +1078,15 @@ export function resolveAbilityCast({
   }
 
   const spawnsGroundZone = ability.duration?.type === 'ground_zone' || isAegisDomeCast;
-  if (targets.length === 0 && !spawnsGroundZone) {
+  const allowsEmptyTargets = spawnsGroundZone || Boolean(ability.flags?.warpExplode);
+  if (targets.length === 0 && !allowsEmptyTargets) {
     return {
       error:
         targeting.shape === 'line'
           ? 'ไม่มีศัตรูที่ยังมีชีวิตอยู่ในแนวลำแสงนี้!'
-          : `ไม่มีเป้าหมายที่ยังมีชีวิตอยู่ในรัศมี ${targeting.radiusFt ?? 1} ft ของสกิลนี้`,
+          : targeting.shape === 'box2x2'
+            ? 'ไม่มีเป้าหมายที่ยังมีชีวิตอยู่ในพื้นที่กวาด 2×2 ด้านหน้า'
+            : 'ไม่มีเป้าหมายที่ยังมีชีวิตอยู่ในรัศมี ' + (targeting.radiusFt ?? 1) + ' ft ของสกิลนี้',
     };
   }
 
@@ -1194,13 +1245,17 @@ export function resolveAbilityCast({
   if (targeting.shape === 'tile' && ability.flags?.movement === 'teleport') {
     casterToken.col = centerCol;
     casterToken.row = centerRow;
-    details.push(`✨ วาร์ปไปยังช่อง (${centerCol}, ${centerRow})`);
-    vfxTargets.push({
-      tokenId: casterToken.id,
-      text: '✨ BLINK!',
-      color: ability.vfxColor || '#CFF0FE',
-      kind: 'status',
-    });
+    if (ability.flags?.warpExplode) {
+      details.push('วาร์ปลงช่อง (' + centerCol + ', ' + centerRow + ') และระเบิด 3×3');
+    } else {
+      details.push('✨ วาร์ปไปยังช่อง (' + centerCol + ', ' + centerRow + ')');
+      vfxTargets.push({
+        tokenId: casterToken.id,
+        text: '✨ BLINK!',
+        color: ability.vfxColor || '#CFF0FE',
+        kind: 'status',
+      });
+    }
   } else if (pendingDashPos?.moved) {
     casterToken.col = pendingDashPos.col;
     casterToken.row = pendingDashPos.row;
@@ -1286,7 +1341,7 @@ export function resolveAbilityCast({
   const domeBreachRolls = new Map();
 
   for (const target of targets) {
-    if (targeting.shape === 'tile' || rollSpec.effectType === 'negate') continue;
+    if ((targeting.shape === 'tile' && !ability.flags?.warpExplode) || rollSpec.effectType === 'negate') continue;
 
     if (isAegisDomeCast) {
       anyHit = true;
@@ -1435,6 +1490,40 @@ export function resolveAbilityCast({
           kind: 'damage',
         });
       }
+      const extraMissHits = Math.max(1, Math.min(3, Number(ability.flags?.hitCount || 1)));
+      if (extraMissHits > 1 && rollSpec.effectType === 'damage' && rollSpec.effectDice && isEnemy) {
+        for (let hitIdx = 2; hitIdx <= extraMissHits; hitIdx++) {
+          if ((target.hp ?? 0) <= 0) break;
+          const mod2 = Number(statModifiers[rollSpec.casterStat] ?? 0);
+          const roll2 = rollD20({ mod: mod2, mode: effectiveMode, statKey: rollSpec.casterStat || 'STR' });
+          const hit2 = roll2.isNat20 || (!roll2.isNat1 && roll2.total >= (target.ac || 12));
+          if (!hit2) {
+            details.push('จังหวะ ' + hitIdx + ' พลาด (' + roll2.breakdown + ')');
+            vfxTargets.push({ tokenId: target.id, text: 'MISS #' + hitIdx, color: '#E2E8F0', kind: 'miss' });
+            continue;
+          }
+          anyHit = true;
+          const dmgRoll2 = rollFormula(rollSpec.effectDice, statModifiers);
+          let dmgVal2 = Math.max(1, dmgRoll2.total);
+          if (roll2.isNat20) dmgVal2 *= 2;
+          const res2 = applyDamageToToken(target, dmgVal2, {
+            allTokens,
+            damageType: ability.flags?.damageType || '',
+          });
+          if (res2.evadedByShadow) {
+            details.push('จังหวะ ' + hitIdx + ' ถูกเงาหลบหลีก');
+            vfxTargets.push({ tokenId: target.id, text: 'EVADED!', color: '#CFF0FE', kind: 'shield' });
+          } else {
+            details.push('จังหวะ ' + hitIdx + ' (' + roll2.breakdown + ') -' + res2.finalDamage + ' HP');
+            vfxTargets.push({
+              tokenId: target.id,
+              text: roll2.isNat20 ? 'CRIT #' + hitIdx + ' -' + res2.finalDamage + '!' : '#' + hitIdx + ' -' + res2.finalDamage,
+              color: roll2.isNat20 ? '#FACC15' : '#FB7185',
+              kind: roll2.isNat20 ? 'crit' : 'damage',
+            });
+          }
+        }
+      }
       continue;
     }
 
@@ -1529,6 +1618,40 @@ export function resolveAbilityCast({
         color: isHalfDamage ? '#FCA5A5' : attackRoll?.isNat20 ? '#FACC15' : '#FB7185',
         kind: attackRoll?.isNat20 && !isHalfDamage ? 'crit' : 'damage',
       });
+
+      const extraHits = Math.max(1, Math.min(3, Number(ability.flags?.hitCount || 1)));
+      if (extraHits > 1 && (target.hp ?? 0) > 0) {
+        for (let hitIdx = 2; hitIdx <= extraHits; hitIdx++) {
+          if ((target.hp ?? 0) <= 0) break;
+          const mod2 = Number(statModifiers[rollSpec.casterStat] ?? 0);
+          const roll2 = rollD20({ mod: mod2, mode: effectiveMode, statKey: rollSpec.casterStat || 'STR' });
+          const hit2 = roll2.isNat20 || (!roll2.isNat1 && roll2.total >= (target.ac || 12));
+          if (!hit2) {
+            details.push('จังหวะ ' + hitIdx + ' พลาด (' + roll2.breakdown + ')');
+            vfxTargets.push({ tokenId: target.id, text: 'MISS #' + hitIdx, color: '#E2E8F0', kind: 'miss' });
+            continue;
+          }
+          const dmgRoll2 = rollFormula(rollSpec.effectDice, statModifiers);
+          let dmgVal2 = Math.max(1, dmgRoll2.total);
+          if (roll2.isNat20) dmgVal2 *= 2;
+          const res2 = applyDamageToToken(target, dmgVal2, {
+            allTokens,
+            damageType: ability.flags?.damageType || '',
+          });
+          if (res2.evadedByShadow) {
+            details.push('จังหวะ ' + hitIdx + ' ถูกเงาหลบหลีก');
+            vfxTargets.push({ tokenId: target.id, text: 'EVADED!', color: '#CFF0FE', kind: 'shield' });
+          } else {
+            details.push('จังหวะ ' + hitIdx + ' (' + roll2.breakdown + ') -' + res2.finalDamage + ' HP');
+            vfxTargets.push({
+              tokenId: target.id,
+              text: roll2.isNat20 ? 'CRIT #' + hitIdx + ' -' + res2.finalDamage + '!' : '#' + hitIdx + ' -' + res2.finalDamage,
+              color: roll2.isNat20 ? '#FACC15' : '#FB7185',
+              kind: roll2.isNat20 ? 'crit' : 'damage',
+            });
+          }
+        }
+      }
 
       if ((ability.flags?.pullFt || 0) > 0 && (target.hp ?? 0) > 0) {
         const pulled = stepTowardTile(

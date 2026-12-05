@@ -9,6 +9,7 @@ import {
 import { getSceneSocketRoom } from '../../shared/mapPresets.js';
 import {
   BOARD_CONFIG,
+  getFrontBox2x2Tiles,
   getGridDistanceFt,
   getLineBeamTiles,
   getTokenDistanceFt,
@@ -19,6 +20,7 @@ import {
 } from '../../shared/gameRules.js';
 import { findNearestFreeFootprint } from '../../shared/visionEngine.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '../../shared/characters/index.js';
+import { getEffectiveMonsterAbilities } from '../../shared/monsterAbilities.js';
 import { SKILLS_18, computeCharacterStats } from '../../shared/skillsAndStats.js';
 import { CombatSession } from '../models/CombatSession.js';
 import { CharacterState } from '../models/CharacterState.js';
@@ -95,9 +97,17 @@ function clearPendingAttack(io, roomCode, emitClear = true) {
 
 function isMeleeAbility(ability) {
   if (!ability) return false;
-  if (ability.id === 'monster_strike') return true;
+  if (
+    ability.id === 'monster_strike' ||
+    ability.vfxStyle === 'monster_phys_double_hit' ||
+    ability.vfxStyle === 'monster_phys_dash_strike' ||
+    ability.vfxStyle === 'monster_phys_cleave2x2'
+  ) {
+    return true;
+  }
   if (ability.id === 'monster_blast') return false;
   const shape = ability.targeting?.shape || 'single';
+  if (shape === 'box2x2') return true;
   const rangeFt = Number(ability.targeting?.rangeFt ?? 1);
   return shape === 'single' && rangeFt <= 2;
 }
@@ -139,6 +149,36 @@ function previewMonsterAffectedHeroes(map, casterToken, ability, targetTokenId, 
       getTokenOccupiedTiles(t).some((cell) =>
         isWithinRadiusFt(cCol, cRow, cell.col, cell.row, r)
       )
+    );
+  }
+  if (targeting.shape === 'tile' && ability.flags?.warpExplode) {
+    if (!targetTile || !isInsideBoard(Number(targetTile.col), Number(targetTile.row), cols, rows)) {
+      return [];
+    }
+    const r = targeting.radiusFt ?? 1;
+    return livingHeroes.filter((t) =>
+      getTokenOccupiedTiles(t).some((cell) =>
+        isWithinRadiusFt(Number(targetTile.col), Number(targetTile.row), cell.col, cell.row, r)
+      )
+    );
+  }
+  if (targeting.shape === 'box2x2') {
+    const aimCol =
+      targetTile && isInsideBoard(Number(targetTile.col), Number(targetTile.row), cols, rows)
+        ? Number(targetTile.col)
+        : primary
+          ? Math.round(primary.col)
+          : originCol + getTokenSpan(casterToken);
+    const aimRow =
+      targetTile && isInsideBoard(Number(targetTile.col), Number(targetTile.row), cols, rows)
+        ? Number(targetTile.row)
+        : primary
+          ? Math.round(primary.row)
+          : originRow;
+    const box = getFrontBox2x2Tiles(casterToken, aimCol, aimRow, cols, rows);
+    const boxSet = new Set(box.tiles.map((cell) => cell.col + ',' + cell.row));
+    return livingHeroes.filter((t) =>
+      getTokenOccupiedTiles(t).some((cell) => boxSet.has(cell.col + ',' + cell.row))
     );
   }
   if (targeting.shape === 'line') {
@@ -1014,14 +1054,23 @@ export function registerCombatSocket(io, socket) {
           token.maxEnergy = prof.computed.maxEnergy;
         }
 
-        if (!bp) continue;
-        const nextUses = { ...(token.usesRemaining || {}) };
-        for (const ab of bp.abilities) {
-          if (ab.cost?.type === 'per_combat') {
-            nextUses[ab.id] = ab.cost.amount;
+        if (bp) {
+          const nextUses = { ...(token.usesRemaining || {}) };
+          for (const ab of bp.abilities) {
+            if (ab.cost?.type === 'per_combat') {
+              nextUses[ab.id] = ab.cost.amount;
+            }
           }
+          token.usesRemaining = nextUses;
+        } else if (token.role === 'monster' && Array.isArray(token.abilities)) {
+          const nextUses = { ...(token.usesRemaining || {}) };
+          for (const ab of token.abilities) {
+            if (Number(ab.maxUses || 0) > 0) {
+              nextUses[ab.id] = Number(ab.maxUses);
+            }
+          }
+          token.usesRemaining = nextUses;
         }
-        token.usesRemaining = nextUses;
       }
 
       const pendingOrder = createPendingInitiativeOrder(map.tokens);
@@ -1301,6 +1350,9 @@ export function registerCombatSocket(io, socket) {
         let ability = customAbility || null;
         if (!ability && bp) {
           ability = bp.abilities?.find((a) => a.id === abilityId) || null;
+        }
+        if (!ability && casterToken.role === 'monster' && abilityId) {
+          ability = getEffectiveMonsterAbilities(casterToken).find((a) => a.id === abilityId) || null;
         }
         if (!ability) {
           socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'ไม่พบข้อมูลสกิลที่ต้องการใช้' });

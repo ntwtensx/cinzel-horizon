@@ -22,6 +22,7 @@ import {
   sanitizeGold,
   sanitizeInventoryList,
 } from '../../shared/inventory.js';
+import { sanitizeMonsterAbilities } from '../../shared/monsterAbilities.js';
 import {
   computeMergedExploredTiles,
   findNearestFreeFootprint,
@@ -123,6 +124,7 @@ function sanitizeTokenForgeInput(raw = {}, fallbackRole = 'monster') {
     isMerchant: role === 'npc' ? Boolean(raw.isMerchant) : false,
     merchantTitle: role === 'npc' ? String(raw.merchantTitle || '').trim().slice(0, 48) : '',
     shopStock: role === 'npc' ? sanitizeInventoryList(raw.shopStock) : [],
+    abilities: role === 'monster' ? sanitizeMonsterAbilities(raw.abilities) : [],
   };
 }
 
@@ -278,6 +280,17 @@ export function registerTokenForgeSocket(io, socket) {
         }
         if (patch.shopStock !== undefined && token.role === 'npc') {
           token.shopStock = sanitizeInventoryList(patch.shopStock);
+        }
+        if (patch.abilities !== undefined && token.role === 'monster') {
+          const nextAbilities = sanitizeMonsterAbilities(patch.abilities);
+          token.abilities = nextAbilities;
+          const nextUses = { ...(token.usesRemaining || {}) };
+          for (const ab of nextAbilities) {
+            if (ab.maxUses > 0 && nextUses[ab.id] === undefined) {
+              nextUses[ab.id] = ab.maxUses;
+            }
+          }
+          token.usesRemaining = nextUses;
         }
 
         let exploredChanged = false;
@@ -524,7 +537,12 @@ export function registerTokenForgeSocket(io, socket) {
           lightColor: clean.lightColor,
           darkvisionFt: clean.darkvisionFt,
           statuses: [],
-          usesRemaining: {},
+          abilities: clean.abilities || [],
+          usesRemaining: Object.fromEntries(
+            (clean.abilities || [])
+              .filter((ab) => ab.maxUses > 0)
+              .map((ab) => [ab.id, ab.maxUses])
+          ),
           ownerName: socket.data.playerName || 'Game Master',
           gold: clean.gold,
           inventory: clean.inventory.map((it) => ({ ...it, id: createItemId('itm') })),
