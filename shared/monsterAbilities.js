@@ -63,7 +63,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     roll: { casterStat: null, contestedStat: null, effectDice: '1d8+2', effectType: 'heal' },
     flags: { autoHit: true, autoSuccess: true },
     vfxStyle: 'monster_magic_heal',
-    sfx: 'heal',
+    sfx: 'monster_magic_heal',
     summary: 'ฟื้นฟู HP ฝั่งมอนสเตอร์หรือตัวเอง 1 เป้าหมาย',
   },
   {
@@ -80,7 +80,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     roll: { casterStat: 'INT', contestedStat: null, effectDice: '1d10+2', effectType: 'damage' },
     flags: {},
     vfxStyle: 'monster_magic_beam',
-    sfx: 'monster_blast',
+    sfx: 'monster_magic_beam',
     summary: 'ยิงลำแสงเส้นตรงเข้มข้นดุดันเข้าเป้าหมายเดี่ยวระยะไกล',
   },
   {
@@ -97,7 +97,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     roll: { casterStat: 'INT', contestedStat: null, effectDice: '2d6+1', effectType: 'damage' },
     flags: {},
     vfxStyle: 'monster_magic_blast3x3',
-    sfx: 'supernova_detonation',
+    sfx: 'monster_magic_blast3x3',
     summary: 'เล็งช่องพื้นเพื่อระเบิดเวทสร้างความเสียหายวง 3×3',
   },
   {
@@ -114,7 +114,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     roll: { casterStat: 'INT', contestedStat: null, effectDice: '2d6+1', effectType: 'damage' },
     flags: { movement: 'teleport', warpExplode: true },
     vfxStyle: 'monster_magic_warp_blast3x3',
-    sfx: 'blink_step',
+    sfx: 'monster_magic_warp_blast3x3',
     summary: 'วาร์ปไปลงช่องว่างแล้วระเบิดพลังรอบตัว 3×3 ทันที',
   },
   {
@@ -131,7 +131,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     roll: { casterStat: 'INT', contestedStat: null, effectDice: '2d8+2', effectType: 'damage' },
     flags: {},
     vfxStyle: 'monster_magic_mega_beam',
-    sfx: 'astral_dragons_breath',
+    sfx: 'monster_magic_mega_beam',
     summary: 'ยิงลำแสงเส้นตรงกว้าง 3 ช่องพาดยาวสุดขอบแมพ',
   },
 
@@ -150,7 +150,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     roll: { casterStat: 'STR', contestedStat: null, effectDice: '1d6+1', effectType: 'damage' },
     flags: { hitCount: 2 },
     vfxStyle: 'monster_phys_double_hit',
-    sfx: 'monster_strike',
+    sfx: 'monster_phys_double_hit',
     summary: 'จู่โจมระยะประชิดต่อเนื่อง 2 จังหวะ ทอยแยกทีละครั้ง',
   },
   {
@@ -167,7 +167,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     roll: { casterStat: 'STR', contestedStat: null, effectDice: '1d8+2', effectType: 'damage' },
     flags: { movement: 'dash_to_target' },
     vfxStyle: 'monster_phys_dash_strike',
-    sfx: 'razor_dash',
+    sfx: 'monster_phys_dash_strike',
     summary: 'พุ่งเข้าประชิดเป้าหมายจากระยะไกลแล้วฟาดทันที',
   },
   {
@@ -184,7 +184,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     roll: { casterStat: 'STR', contestedStat: null, effectDice: '1d8+2', effectType: 'damage' },
     flags: {},
     vfxStyle: 'monster_phys_cleave2x2',
-    sfx: 'monster_strike',
+    sfx: 'monster_phys_cleave2x2',
     summary: 'เลือกทิศด้านหน้าแล้วกวาดโจมตีทุกเป้าหมายในกรอบ 2×2',
   },
 ];

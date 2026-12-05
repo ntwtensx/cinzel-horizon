@@ -12,6 +12,7 @@ import { SFX_ELYSIA_HANDLERS } from './sfx/sfxElysia.js';
 import { SFX_ELRANDO_HANDLERS } from './sfx/sfxElrando.js';
 import { SFX_DEMIAN_HANDLERS } from './sfx/sfxDemian.js';
 import { SFX_MAPLE_HANDLERS } from './sfx/sfxMaple.js';
+import { SFX_MONSTER_HANDLERS } from './sfx/sfxMonster.js';
 import { SFX_SYSTEM_HANDLERS } from './sfx/sfxSystem.js';
 
 export {
@@ -28,6 +29,7 @@ const SFX_REGISTRY = {
   ...SFX_ELRANDO_HANDLERS,
   ...SFX_DEMIAN_HANDLERS,
   ...SFX_MAPLE_HANDLERS,
+  ...SFX_MONSTER_HANDLERS,
   ...SFX_SYSTEM_HANDLERS,
 };
 
