@@ -81,7 +81,7 @@ function QuestSealWarpOverlay({ transition }) {
       initial={{ opacity: 0 }}
       animate={{ opacity: [0, 1, 1, 0] }}
       exit={{ opacity: 0 }}
-      transition={{ duration: 5.25, times: [0, 0.06, 0.88, 1], ease: 'easeInOut' }}
+      transition={{ duration: 6.3, times: [0, 0.05, 0.92, 1], ease: 'easeInOut' }}
       style={{
         position: 'fixed',
         inset: 0,
@@ -117,7 +117,7 @@ function QuestSealWarpOverlay({ transition }) {
       <motion.div
         initial={{ opacity: 0 }}
         animate={{ opacity: [0, 0.55, 0.88, 1, 0.96, 0] }}
-        transition={{ duration: 5.2, times: [0, 0.16, 0.45, 0.68, 0.82, 1], ease: 'easeInOut' }}
+        transition={{ duration: 6.2, times: [0, 0.14, 0.42, 0.62, 0.82, 1], ease: 'easeInOut' }}
         style={{
           position: 'absolute',
           inset: 0,
@@ -461,47 +461,54 @@ function QuestSealWarpOverlay({ transition }) {
           </motion.g>
         </svg>
 
-        {/* ข้อความตราประทับช่วงชาร์จ (0.8 - 3.55s) */}
-        <motion.div
-          initial={{ opacity: 0, y: 12 }}
-          animate={{ opacity: [0, 1, 1, 0], y: [12, 0, 0, -8] }}
-          transition={{ duration: 3.1, delay: 0.65, times: [0, 0.18, 0.84, 1], ease: 'easeOut' }}
+      </motion.div>
+
+      {/* ข้อความตราประทับช่วงชาร์จ (0.6 - 3.55s) ยึดขอบล่าง 7.5vh ไม่ตกขอบจอ */}
+      <motion.div
+        initial={{ opacity: 0, y: 12 }}
+        animate={{ opacity: [0, 1, 1, 0], y: [12, 0, 0, -6] }}
+        transition={{ duration: 2.95, delay: 0.55, times: [0, 0.16, 0.84, 1], ease: 'easeOut' }}
+        style={{
+          position: 'absolute',
+          bottom: '7.5vh',
+          zIndex: 4,
+          display: 'flex',
+          flexDirection: 'column',
+          alignItems: 'center',
+          gap: 4,
+          textAlign: 'center',
+          padding: '10px 22px',
+          borderRadius: 14,
+          background: 'rgba(8, 14, 5, 0.78)',
+          border: '1px solid rgba(163, 201, 91, 0.48)',
+          boxShadow: '0 8px 28px rgba(0, 0, 0, 0.65), 0 0 22px rgba(117, 140, 66, 0.32)',
+          backdropFilter: 'blur(6px)',
+          maxWidth: 'min(90vw, 480px)',
+        }}
+      >
+        <span
           style={{
-            position: 'absolute',
-            bottom: '-48px',
-            display: 'flex',
-            flexDirection: 'column',
+            fontSize: '0.72rem',
+            fontWeight: 800,
+            letterSpacing: '0.16em',
+            color: '#CBE87A',
+            display: 'inline-flex',
             alignItems: 'center',
-            gap: 4,
-            textAlign: 'center',
-            width: 'min(92vw, 480px)',
+            gap: 6,
           }}
         >
-          <span
-            style={{
-              fontSize: '0.72rem',
-              fontWeight: 800,
-              letterSpacing: '0.18em',
-              color: '#D8F092',
-              textShadow: '0 0 14px rgba(117, 140, 66, 0.95), 0 2px 8px rgba(0, 0, 0, 0.9)',
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
-          >
-            <Flame size={13} color="#CBE87A" /> ตราประทับภารกิจทำงาน
-          </span>
-          <div
-            style={{
-              fontSize: 'clamp(1.05rem, 2.8vw, 1.38rem)',
-              fontWeight: 800,
-              color: '#F5FDE4',
-              textShadow: '0 0 22px rgba(163, 201, 91, 0.9), 0 3px 12px rgba(0,0,0,0.9)',
-            }}
-          >
-            {transition.icon} {transition.name}
-          </div>
-        </motion.div>
+          <Flame size={13} color="#CBE87A" /> ตราประทับภารกิจทำงาน · กำลังเคลื่อนย้าย
+        </span>
+        <div
+          style={{
+            fontSize: 'clamp(1.02rem, 2.6vw, 1.32rem)',
+            fontWeight: 800,
+            color: '#F5FDE4',
+            textShadow: '0 0 18px rgba(163, 201, 91, 0.85), 0 2px 8px rgba(0, 0, 0, 0.9)',
+          }}
+        >
+          {transition.icon} {transition.name}
+        </div>
       </motion.div>
 
       {/* 6. ช่วง 3.6 - 5.2 วิ: อนิเมชั่นเพลิงเขียวเวทมนตร์ขยายจากจุดกลางออกไปสุดขอบจอ แล้วเผยฉากใหม่ */}
@@ -542,9 +549,9 @@ function QuestSealWarpOverlay({ transition }) {
           scale: [0.08, 1.45, 2.4, 2.8, 3.1],
         }}
         transition={{
-          duration: 1.55,
-          delay: 3.62,
-          times: [0, 0.22, 0.42, 0.68, 1],
+          duration: 1.32,
+          delay: 3.58,
+          times: [0, 0.22, 0.4, 0.65, 1],
           ease: [0.18, 0.9, 0.26, 1],
         }}
         style={{
@@ -599,38 +606,73 @@ function QuestSealWarpOverlay({ transition }) {
         ))}
       </div>
 
-      {/* ป้ายชื่อฉากใหม่ช่วงม่านเพลิงจางออก (4.25 - 5.2s) */}
+      {/* ป้ายชื่อฉากใหม่กลางจอพร้อมแผ่นรองสีเขียวเข้ม-เรืองแสง อ่านชัดเต็มตา (4.15 - 6.2s) */}
       <motion.div
-        initial={{ opacity: 0, scale: 0.9 }}
-        animate={{ opacity: [0, 1, 1, 0], scale: [0.9, 1, 1.02, 1.05] }}
-        transition={{ duration: 1.05, delay: 4.15, times: [0, 0.28, 0.72, 1], ease: 'easeOut' }}
+        initial={{ opacity: 0, scale: 0.92, y: 10 }}
+        animate={{ opacity: [0, 1, 1, 0], scale: [0.92, 1, 1, 1.03], y: [10, 0, 0, -6] }}
+        transition={{ duration: 2.05, delay: 4.15, times: [0, 0.16, 0.78, 1], ease: 'easeOut' }}
         style={{
           position: 'absolute',
+          zIndex: 8,
           display: 'flex',
           flexDirection: 'column',
           alignItems: 'center',
-          gap: 6,
+          gap: 10,
           textAlign: 'center',
-          padding: '0 24px',
+          padding: '20px 36px',
+          borderRadius: 18,
+          background: 'radial-gradient(ellipse at center, rgba(10, 18, 6, 0.88) 0%, rgba(16, 28, 9, 0.78) 70%, rgba(10, 18, 6, 0.56) 100%)',
+          border: '1.5px solid rgba(163, 201, 91, 0.65)',
+          boxShadow: '0 14px 48px rgba(0, 0, 0, 0.78), 0 0 38px rgba(117, 140, 66, 0.52)',
+          backdropFilter: 'blur(8px)',
+          maxWidth: 'min(92vw, 560px)',
         }}
       >
+        <span
+          style={{
+            fontSize: '0.74rem',
+            fontWeight: 800,
+            letterSpacing: '0.18em',
+            color: '#CBE87A',
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+          }}
+        >
+          <Flame size={13} color="#CBE87A" /> เดินทางมาถึงพื้นที่ใหม่
+        </span>
+        <div
+          style={{
+            width: 170,
+            height: 1.5,
+            background: 'linear-gradient(90deg, transparent, #A3C95B, transparent)',
+          }}
+        />
         <div
           style={{
             fontSize: 'clamp(1.5rem, 4.4vw, 2.35rem)',
             fontWeight: 900,
             color: '#F7FEE7',
-            textShadow: '0 0 32px rgba(117, 140, 66, 0.98), 0 4px 18px rgba(0, 0, 0, 0.9)',
+            textShadow: '0 0 26px rgba(163, 201, 91, 0.95), 0 4px 16px rgba(0, 0, 0, 0.95)',
+            lineHeight: 1.25,
           }}
         >
           {transition.icon} {transition.name}
         </div>
+        <div
+          style={{
+            width: 110,
+            height: 1.5,
+            background: 'linear-gradient(90deg, transparent, #758C42, transparent)',
+          }}
+        />
         {transition.carriedCount > 0 && (
           <div
             style={{
-              fontSize: '0.82rem',
+              fontSize: '0.84rem',
               fontWeight: 700,
               color: '#E6F8A8',
-              textShadow: '0 2px 10px rgba(0, 0, 0, 0.85)',
+              textShadow: '0 2px 10px rgba(0, 0, 0, 0.9)',
             }}
           >
             ปาร์ตี้ {transition.carriedCount} คนเคลื่อนย้ายมาถึงแล้ว

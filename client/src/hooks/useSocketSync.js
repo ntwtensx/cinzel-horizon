@@ -259,7 +259,7 @@ export function useSocketSync() {
         }, 3950);
         transitionTimer = setTimeout(() => {
           useMapStore.getState().clearSceneTransition();
-        }, 5350);
+        }, 6450);
       } else {
         pendingWarpSceneId = '';
         bufferedWarpMap = null;

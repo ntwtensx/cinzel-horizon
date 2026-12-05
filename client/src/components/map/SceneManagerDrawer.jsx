@@ -688,7 +688,7 @@ export default function SceneManagerDrawer({ isOpen, onClose, roomCode }) {
                               if (cur?.id === previewId) {
                                 useMapStore.getState().clearSceneTransition();
                               }
-                            }, 5350);
+                            }, 6450);
                             onClose();
                           }}
                           style={{
