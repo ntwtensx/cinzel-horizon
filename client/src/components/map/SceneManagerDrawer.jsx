@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import {
+  Flame, useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -21,6 +22,7 @@ import { MAP_LIMITS, MAP_PRESETS } from '@shared/mapPresets.js';
 import { useMapStore } from '../../store/useMapStore.js';
 import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
+import { playSfx } from '../../utils/sfxEngine.js';
 
 const QUICK_LOCATIONS = [
   { name: 'กิลด์นักผจญภัย', presetId: 'tavern_hearth', cols: 14, rows: 10 },
@@ -100,6 +102,28 @@ export function GmPrepModeBanner({ roomCode, onOpenSceneManager }) {
           }}
         >
           <Play size={12} /> ฉายฉากนี้ให้ทุกคน
+        </button>
+
+        <button
+          type="button"
+          className="btn-ghost"
+          disabled={inCombat}
+          onClick={() => socketActions.activateScene(roomCode, map.sceneId, true, 'seal_warp')}
+          title={inCombat ? 'ต้องจบการต่อสู้ในฉากหลักก่อนเปลี่ยนฉาก' : 'วาร์ปผู้เล่นทุกคนเข้าฉากนี้ด้วยคัตซีนตราประทับภารกิจโทนเขียว'}
+          style={{
+            padding: '4px 9px',
+            fontSize: '0.72rem',
+            fontWeight: 800,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            color: '#F4FDE1',
+            borderColor: '#9AB856',
+            background: 'linear-gradient(135deg, #758C42, #4A5D23)',
+            opacity: inCombat ? 0.45 : 1,
+          }}
+        >
+          <Flame size={12} /> วาร์ปตราประทับ
         </button>
 
         <button
@@ -592,25 +616,93 @@ export default function SceneManagerDrawer({ isOpen, onClose, roomCode }) {
                       )}
 
                       {!isActive && (
+                        <>
+                          <button
+                            type="button"
+                            className="btn-gold"
+                            disabled={inCombat}
+                            onClick={() => {
+                              socketActions.activateScene(roomCode, scene.sceneId, carryHeroes);
+                              onClose();
+                            }}
+                            style={{
+                              padding: '5px 10px',
+                              fontSize: '0.73rem',
+                              fontWeight: 800,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              opacity: inCombat ? 0.42 : 1,
+                            }}
+                          >
+                            <Play size={12} /> ฉายให้ทั้งห้อง
+                          </button>
+
+                          <button
+                            type="button"
+                            className="btn-ghost"
+                            disabled={inCombat}
+                            title="เปลี่ยนฉากด้วยคัตซีนวาร์ปตราประทับภารกิจโทนเขียว (5 วิ)"
+                            onClick={() => {
+                              socketActions.activateScene(roomCode, scene.sceneId, carryHeroes, 'seal_warp');
+                              onClose();
+                            }}
+                            style={{
+                              padding: '5px 10px',
+                              fontSize: '0.73rem',
+                              fontWeight: 800,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              color: '#F4FDE1',
+                              borderColor: '#A3C95B',
+                              background: 'linear-gradient(135deg, #758C42, #485B22)',
+                              opacity: inCombat ? 0.42 : 1,
+                            }}
+                          >
+                            <Flame size={12} /> วาร์ปตราประทับ
+                          </button>
+                        </>
+                      )}
+
+                      {isActive && (
                         <button
                           type="button"
-                          className="btn-gold"
-                          disabled={inCombat}
+                          className="btn-ghost"
+                          title="ลองเล่นคัตซีนวาร์ปตราประทับ (เห็นเฉพาะจอ GM)"
                           onClick={() => {
-                            socketActions.activateScene(roomCode, scene.sceneId, carryHeroes);
+                            const previewId = `preview-${Date.now()}`;
+                            playSfx('scene_seal_warp');
+                            useMapStore.getState().setSceneTransition({
+                              id: previewId,
+                              sceneId: scene.sceneId,
+                              name: scene.name,
+                              icon: scene.icon || '🌿',
+                              presetId: scene.presetId,
+                              carriedCount: 0,
+                              transitionType: 'seal_warp',
+                            });
+                            setTimeout(() => {
+                              const cur = useMapStore.getState().sceneTransition;
+                              if (cur?.id === previewId) {
+                                useMapStore.getState().clearSceneTransition();
+                              }
+                            }, 5350);
                             onClose();
                           }}
                           style={{
-                            padding: '5px 10px',
-                            fontSize: '0.73rem',
-                            fontWeight: 800,
+                            padding: '5px 9px',
+                            fontSize: '0.71rem',
+                            fontWeight: 700,
                             display: 'inline-flex',
                             alignItems: 'center',
                             gap: 4,
-                            opacity: inCombat ? 0.42 : 1,
+                            color: '#D8F092',
+                            borderColor: 'rgba(117, 140, 66, 0.72)',
+                            background: 'rgba(117, 140, 66, 0.22)',
                           }}
                         >
-                          <Play size={12} /> ฉายให้ทั้งห้อง
+                          <Flame size={12} /> ลองดูวาร์ป
                         </button>
                       )}
 

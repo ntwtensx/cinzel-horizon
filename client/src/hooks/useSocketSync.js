@@ -92,6 +92,9 @@ function normalizeVfxPayload(vfx) {
 
 let errorTimer = null;
 let transitionTimer = null;
+let warpSwapTimer = null;
+let pendingWarpSceneId = '';
+let bufferedWarpMap = null;
 let showcaseTimer = null;
 let lastActiveTurnKey = '';
 
@@ -185,7 +188,7 @@ export function useSocketSync() {
       }, 1400);
     };
 
-    const onMapSceneUpdate = (nextMap) => {
+    const applyMapSceneUpdate = (nextMap) => {
       const prevSceneId = useMapStore.getState().map?.sceneId;
       if (nextMap?.sceneId && prevSceneId && nextMap.sceneId !== prevSceneId) {
         clearSceneTimers();
@@ -194,6 +197,14 @@ export function useSocketSync() {
         useInventoryStore.getState().closeLoot();
       }
       useMapStore.getState().updateMapScene(nextMap);
+    };
+
+    const onMapSceneUpdate = (nextMap) => {
+      if (pendingWarpSceneId && nextMap?.sceneId === pendingWarpSceneId) {
+        bufferedWarpMap = nextMap;
+        return;
+      }
+      applyMapSceneUpdate(nextMap);
     };
 
     const onVisionPatch = (patch) => {
@@ -219,15 +230,43 @@ export function useSocketSync() {
     const onSceneTransition = (payload) => {
       if (!payload?.name) return;
       clearSceneTimers();
-      playSfx('turn');
+      clearTimeout(warpSwapTimer);
+      if (bufferedWarpMap) {
+        const flushMap = bufferedWarpMap;
+        bufferedWarpMap = null;
+        pendingWarpSceneId = '';
+        applyMapSceneUpdate(flushMap);
+      }
+      const isSealWarp = payload.transitionType === 'seal_warp';
+      playSfx(isSealWarp ? 'scene_seal_warp' : 'turn');
       useMapStore.getState().setSceneTransition({
         ...payload,
+        transitionType: isSealWarp ? 'seal_warp' : 'standard',
         id: `${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
       });
       clearTimeout(transitionTimer);
-      transitionTimer = setTimeout(() => {
-        useMapStore.getState().clearSceneTransition();
-      }, 1700);
+      clearTimeout(warpSwapTimer);
+      pendingWarpSceneId = '';
+      bufferedWarpMap = null;
+      if (isSealWarp) {
+        pendingWarpSceneId = payload.sceneId || '';
+        bufferedWarpMap = null;
+        warpSwapTimer = setTimeout(() => {
+          const toApply = bufferedWarpMap;
+          bufferedWarpMap = null;
+          pendingWarpSceneId = '';
+          if (toApply) applyMapSceneUpdate(toApply);
+        }, 3950);
+        transitionTimer = setTimeout(() => {
+          useMapStore.getState().clearSceneTransition();
+        }, 5350);
+      } else {
+        pendingWarpSceneId = '';
+        bufferedWarpMap = null;
+        transitionTimer = setTimeout(() => {
+          useMapStore.getState().clearSceneTransition();
+        }, 1700);
+      }
     };
 
     // ==================== Inventory & Economy Listeners ====================
@@ -685,8 +724,8 @@ export const socketActions = {
   previewScene(roomCode, sceneId) {
     socket.emit(SCENE_EVENTS.GM_PREVIEW, { roomCode, sceneId });
   },
-  activateScene(roomCode, sceneId, carryHeroes = true) {
-    socket.emit(SCENE_EVENTS.ACTIVATE, { roomCode, sceneId, carryHeroes });
+  activateScene(roomCode, sceneId, carryHeroes = true, transitionType = 'standard') {
+    socket.emit(SCENE_EVENTS.ACTIVATE, { roomCode, sceneId, carryHeroes, transitionType });
   },
   setSpawnPoint(roomCode, col, row) {
     socket.emit(SCENE_EVENTS.SET_SPAWN, { roomCode, col, row });

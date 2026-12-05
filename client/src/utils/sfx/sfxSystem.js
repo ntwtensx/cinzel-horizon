@@ -747,4 +747,118 @@ export const SFX_SYSTEM_HANDLERS = {
     playPluckString(engine, { freq: 523.25, start: 0, duration: 0.42, gain: 0.1, wet: 0.72 });
     playCrystalChime(engine, { freq: 783.99, start: 0.06, duration: 0.48, gain: 0.08, wet: 0.78 });
   },
+
+  // คัตซีนวาร์ปตราประทับภารกิจโทนเขียว (0-3.5s วงแหวนหลายชั้นเร่งพลัง -> 3.65s เพลิงเขียวปะทุ -> 4.2s ถึงฉากใหม่)
+  scene_seal_warp(engine) {
+    // ช่วง 0.0 - 2.0s: ปลุกตราประทับและลมเพลิงเขียวรอบขอบจอ
+    playMagicCircleSwell(engine, {
+      freqs: [146.83, 220.0, 293.66],
+      pitchRise: 1.12,
+      start: 0.02,
+      duration: 2.1,
+      filterStart: 220,
+      filterEnd: 1750,
+      gain: 0.11,
+      airGain: 0.13,
+      wet: 0.86,
+    });
+    playAirWhoosh(engine, {
+      start: 0.15,
+      duration: 1.65,
+      startFreq: 180,
+      peakFreq: 680,
+      endFreq: 340,
+      q: 1.4,
+      gain: 0.14,
+      soft: true,
+      wet: 0.78,
+    });
+    playCrystalChime(engine, { freq: 587.33, start: 0.36, duration: 0.9, gain: 0.065, wet: 0.85, pan: -0.25 });
+    playCrystalChime(engine, { freq: 739.99, start: 1.05, duration: 0.9, gain: 0.07, wet: 0.85, pan: 0.25 });
+
+    // ช่วง 1.6 - 3.55s: วงแหวนชั้นในซ้อนกัน หมุนเร็วและเรืองแสงไต่ระดับ
+    playMagicCircleSwell(engine, {
+      freqs: [220.0, 329.63, 440.0, 587.33],
+      pitchRise: 1.2,
+      start: 1.65,
+      duration: 1.9,
+      filterStart: 420,
+      filterEnd: 4400,
+      gain: 0.125,
+      airGain: 0.16,
+      wet: 0.88,
+    });
+    playAccelerandoRunes(engine, {
+      notes: [293.66, 349.23, 440.0, 523.25, 587.33, 698.46, 880.0, 1174.66],
+      times: [1.72, 2.04, 2.33, 2.59, 2.82, 3.02, 3.19, 3.33],
+      mode: 'astral',
+      gain: 0.065,
+    });
+    playAirWhoosh(engine, {
+      start: 2.15,
+      duration: 1.4,
+      startFreq: 340,
+      peakFreq: 1950,
+      endFreq: 2700,
+      q: 1.7,
+      gain: 0.18,
+      soft: true,
+      wet: 0.72,
+    });
+
+    // จังหวะ 3.48s: ล็อกตราประทับรวมแสง
+    playArcaneLockFlash(engine, { start: 3.48, freqs: [880, 1174.66, 1760], gain: 0.095 });
+
+    // ช่วง 3.65 - 4.4s: เพลิงเขียวเวทมนตร์ระเบิดขยายสุดขอบจอ
+    playPunchBoom(engine, {
+      start: 3.65,
+      startFreq: 136,
+      endFreq: 26,
+      duration: 0.88,
+      gain: 0.42,
+      bodyGain: 0.24,
+      wet: 0.66,
+    });
+    playAirWhoosh(engine, {
+      start: 3.62,
+      duration: 1.12,
+      startFreq: 280,
+      peakFreq: 2900,
+      endFreq: 340,
+      q: 1.15,
+      gain: 0.28,
+      soft: false,
+      wet: 0.68,
+    });
+    playFMVoice(engine, {
+      freq: 293.66,
+      endFreq: 146.83,
+      ratio: 2.4,
+      modIndex: 320,
+      type: 'sawtooth',
+      start: 3.66,
+      duration: 0.74,
+      gain: 0.125,
+      wet: 0.72,
+    });
+
+    // ช่วง 4.15 - 5.1s: ฉากใหม่เผยตัวพร้อมประกายละอองเพลิงจางหาย
+    [587.33, 739.99, 880.0, 1174.66].forEach((freq, i) => {
+      playSoftHarp(engine, {
+        freq,
+        start: 4.15 + i * 0.08,
+        duration: 0.95,
+        gain: 0.07,
+        wet: 0.88,
+        pan: (i - 1.5) * 0.22,
+      });
+    });
+    playSparkleScatter(engine, {
+      start: 4.12,
+      span: 0.85,
+      count: 10,
+      gain: 0.04,
+      style: 'chime',
+    });
+  },
 };

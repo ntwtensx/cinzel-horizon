@@ -25,8 +25,9 @@ import {
 async function activateSceneForRoom(
   io,
   socket,
-  { roomCode, sceneId, carryHeroes = true }
+  { roomCode, sceneId, carryHeroes = true, transitionType = 'standard' }
 ) {
+  const safeTransitionType = transitionType === 'seal_warp' ? 'seal_warp' : 'standard';
   const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
   if (!code || !sceneId || !socket.data.isGM) return;
 
@@ -111,11 +112,16 @@ async function activateSceneForRoom(
       createLogEntry({
         type: 'system',
         actorName: 'Game Master',
-        actorColor: '#F2C679',
-        title: `${preset.icon} เดินทางเข้าสู่ฉาก: ${targetScene.name}`,
+        actorColor: safeTransitionType === 'seal_warp' ? '#A3C95B' : '#F2C679',
+        title:
+          safeTransitionType === 'seal_warp'
+            ? `🌿 ตราประทับภารกิจทำงาน · วาร์ปสู่ฉาก: ${targetScene.name}`
+            : `${preset.icon} เดินทางเข้าสู่ฉาก: ${targetScene.name}`,
         detail:
           carriedCount > 0
-            ? `ย้ายปาร์ตี้ฮีโร่ ${carriedCount} คนมายังจุดทางเข้าของฉากใหม่แล้ว`
+            ? safeTransitionType === 'seal_warp'
+              ? `เคลื่อนย้ายปาร์ตี้ฮีโร่ ${carriedCount} คนผ่านเวทวาร์ปตราประทับเรียบร้อยแล้ว`
+              : `ย้ายปาร์ตี้ฮีโร่ ${carriedCount} คนมายังจุดทางเข้าของฉากใหม่แล้ว`
             : 'เปลี่ยนฉากผจญภัยเรียบร้อยแล้ว',
       })
     );
@@ -131,6 +137,7 @@ async function activateSceneForRoom(
     icon: preset.icon,
     presetId: preset.id,
     carriedCount,
+    transitionType: safeTransitionType,
   });
   io.to(code).emit(MAP_SCENE_EVENTS.STATE_UPDATE, targetScene.toObject());
   io.to(code).emit(SCENE_EVENTS.LIST_UPDATE, {
@@ -291,9 +298,9 @@ export function registerSceneSocket(io, socket) {
   });
 
   // 4. GM สั่งฉายฉากให้ทุกคนทั้งห้องพร้อมกัน (เลือกพกปาร์ตี้ฮีโร่ตามไปได้)
-  socket.on(SCENE_EVENTS.ACTIVATE, async ({ roomCode, sceneId, carryHeroes = true } = {}) => {
+  socket.on(SCENE_EVENTS.ACTIVATE, async ({ roomCode, sceneId, carryHeroes = true, transitionType = 'standard' } = {}) => {
     try {
-      await activateSceneForRoom(io, socket, { roomCode, sceneId, carryHeroes });
+      await activateSceneForRoom(io, socket, { roomCode, sceneId, carryHeroes, transitionType });
     } catch (error) {
       console.error('SCENE_ACTIVATE error:', error);
     }
