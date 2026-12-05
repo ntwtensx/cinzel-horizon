@@ -344,6 +344,41 @@ export default function App() {
     if (combatPhase !== 'active') clearTargeting();
   }, [combatPhase, clearTargeting]);
 
+  const lastAutoMonsterTurnRef = useRef('');
+
+  useEffect(() => {
+    if (!isGMSession || combatPhase !== 'active') {
+      lastAutoMonsterTurnRef.current = '';
+      return;
+    }
+    const entry = combatOrder?.[combatTurnIndex];
+    const activeId = entry?.tokenId || entry?.id || '';
+    if (!activeId) return;
+
+    const turnKey = `${combatRound}:${combatTurnIndex}:${activeId}`;
+    if (lastAutoMonsterTurnRef.current === turnKey) return;
+
+    const activeTok = tokens.find((t) => t.id === activeId);
+    if (!activeTok) return;
+
+    lastAutoMonsterTurnRef.current = turnKey;
+    if (activeTok.role !== 'monster' || (activeTok.hp ?? 0) <= 0) return;
+
+    clearTargeting();
+    selectToken(activeTok.id);
+    const firstAb = getEffectiveMonsterAbilities(activeTok)[0];
+    setSelectedMonsterAbilityId(firstAb?.id || '');
+  }, [
+    isGMSession,
+    combatPhase,
+    combatRound,
+    combatTurnIndex,
+    combatOrder,
+    tokens,
+    selectToken,
+    clearTargeting,
+  ]);
+
   useEffect(() => {
     if (!session || !isConnected) return;
     if (room?.code === session.roomCode) return;
