@@ -114,7 +114,7 @@ function formatCardRangeLabel(ab) {
   return 'ตัวเอง';
 }
 
-export default function ActionHotbar({ character }) {
+export default function ActionHotbar({ character, isMobile = false, onExpandedChange }) {
   const [rollMode, setRollMode] = useState('normal');
   const [castCooldown, setCastCooldown] = useState(false);
   const [pendingReaction, setPendingReaction] = useState(null);
@@ -169,6 +169,7 @@ export default function ActionHotbar({ character }) {
 
   const [expanded, setExpanded] = useState(isMyTurn);
   const prevIsMyTurnRef = useRef(isMyTurn);
+  const prevSelectedTokenIdRef = useRef(selectedTokenId);
 
   useEffect(() => {
     if (isMyTurn !== prevIsMyTurnRef.current) {
@@ -176,6 +177,32 @@ export default function ActionHotbar({ character }) {
       setExpanded(isMyTurn);
     }
   }, [isMyTurn]);
+
+  useEffect(() => {
+    onExpandedChange?.(expanded);
+  }, [expanded, onExpandedChange]);
+
+  // บนมือถือ: แตะดูโทเคนให้พับแถบสกิลอัตโนมัติ (ยกเว้นตอนกำลังเล็งเป้าสกิลหรือยืนยัน Reaction)
+  useEffect(() => {
+    const prevSel = prevSelectedTokenIdRef.current;
+    prevSelectedTokenIdRef.current = selectedTokenId;
+    if (
+      isMobile &&
+      selectedTokenId &&
+      selectedTokenId !== prevSel &&
+      !targetingAbility &&
+      !pendingReaction
+    ) {
+      setExpanded(false);
+    }
+  }, [isMobile, selectedTokenId, targetingAbility, pendingReaction]);
+
+  const handleExpandHotbar = () => {
+    if (isMobile && !targetingAbility && useRoomStore.getState().selectedTokenId) {
+      useRoomStore.getState().selectToken(null);
+    }
+    setExpanded(true);
+  };
 
   useEffect(() => {
     const isReactionTileWarp = Boolean(
@@ -577,11 +604,11 @@ export default function ActionHotbar({ character }) {
             <div
               role="button"
               tabIndex={0}
-              onClick={() => setExpanded(true)}
+              onClick={handleExpandHotbar}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' || e.key === ' ') {
                   e.preventDefault();
-                  setExpanded(true);
+                  handleExpandHotbar();
                 }
               }}
               className="glass-panel hud-interactive action-hotbar-collapsed"
@@ -706,6 +733,70 @@ export default function ActionHotbar({ character }) {
               boxShadow: isMyTurn ? `0 12px 36px rgba(0,0,0,0.52), 0 0 24px ${primaryColor}28` : undefined,
             }}
           >
+            {/* แถบ HP / EP จิ๋ว 1 บรรทัดบนหัวแถบสกิลเฉพาะมือถือ (แทน CharacterDock ตอนกางสกิล) */}
+            {isMobile && myToken && (
+              <div
+                data-mobile-mini-vitals="true"
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 6,
+                  padding: '3px 8px',
+                  borderRadius: 8,
+                  background: 'rgba(8, 10, 18, 0.68)',
+                  border: `1px solid ${primaryColor}3D`,
+                  fontSize: '0.68rem',
+                  lineHeight: 1.2,
+                }}
+              >
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 8, minWidth: 0, flexWrap: 'wrap' }}>
+                  <span
+                    style={{
+                      color:
+                        (myToken.hp ?? 0) <= 0
+                          ? '#FDA4AF'
+                          : (myToken.hp ?? 0) <= Math.max(1, myToken.maxHp ?? 1) * 0.35
+                            ? '#FB7185'
+                            : '#6EE7B7',
+                      fontWeight: 700,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 3,
+                    }}
+                  >
+                    <Heart size={10} />
+                    <span>HP {myToken.hp ?? 0}/{myToken.maxHp ?? 0}</span>
+                    {(myToken.shield ?? 0) > 0 && (
+                      <span style={{ color: '#6EE7B7', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                        <Shield size={10} />
+                        <span>{myToken.shield}</span>
+                      </span>
+                    )}
+                  </span>
+
+                  <span style={{ color: energyColor, fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 2 }}>
+                    <Zap size={10} />
+                    <span>EP {currentEnergy}/{maxEnergy}</span>
+                  </span>
+                </div>
+
+                <span
+                  className="font-display"
+                  style={{
+                    fontWeight: 700,
+                    color: burstPct >= 100 ? '#FACC15' : 'var(--text-muted)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 2,
+                    flexShrink: 0,
+                  }}
+                >
+                  <Star size={10} /> {burstPct}%
+                </span>
+              </div>
+            )}
+
             {/* ยืนยันก่อนใช้ Reaction */}
             {pendingReaction && pendingCost && (
               <div

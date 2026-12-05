@@ -1055,3 +1055,46 @@ body,
     padding: 12px 11px calc(16px + var(--safe-bottom));
   }
 }
+
+/* ===== แถบปุ่ม 2×2 ชิดขอบขวาบน CharacterDock (คอม & มือถือ) ===== */
+.dock-action-grid {
+  display: grid;
+  grid-template-columns: repeat(2, 32px);
+  grid-template-rows: repeat(2, 32px);
+  gap: 4px;
+  flex-shrink: 0;
+  margin-left: auto;
+}
+
+.dock-grid-btn {
+  width: 32px;
+  height: 32px;
+  min-width: 32px;
+  min-height: 32px;
+  padding: 0 !important;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9px;
+}
+
+@media (max-width: 640px) {
+  .dock-action-grid {
+    grid-template-columns: repeat(2, 28px);
+    grid-template-rows: repeat(2, 28px);
+    gap: 3px;
+  }
+
+  .dock-grid-btn {
+    width: 28px;
+    height: 28px;
+    min-width: 28px;
+    min-height: 28px;
+    border-radius: 8px;
+  }
+
+  .dock-card {
+    padding: 6px 8px !important;
+    gap: 7px !important;
+  }
+}

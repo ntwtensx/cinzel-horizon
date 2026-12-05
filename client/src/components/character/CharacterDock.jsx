@@ -128,7 +128,7 @@ function SegmentedEnergyBar({ current, max, color, compact = false }) {
   );
 }
 
-export default function CharacterDock({ character }) {
+export default function CharacterDock({ character, isMobile = false, hideDockCard = false }) {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [thoughtOpen, setThoughtOpen] = useState(false);
   const [tab, setTab] = useState('skills');
@@ -306,212 +306,194 @@ export default function CharacterDock({ character }) {
 
   return (
     <>
-      <div
-        className="glass-panel hud-interactive dock-card"
-        style={{ background: themeSurfaceBg }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 11, minWidth: 0, flex: 1 }}>
-          <CharacterAvatar
-            src={blueprint.avatar}
-            icon={blueprint.icon}
-            alt={blueprint.nameTh}
-            palette={blueprint.palette}
-            size={48}
-            dead={curHp <= 0}
-            glow={curHp > 0}
-          />
+      {!hideDockCard && (
+        <div
+          className="glass-panel hud-interactive dock-card"
+          style={{ background: themeSurfaceBg }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: isMobile ? 8 : 10, minWidth: 0, flex: 1 }}>
+            <CharacterAvatar
+              src={blueprint.avatar}
+              icon={blueprint.icon}
+              alt={blueprint.nameTh}
+              palette={blueprint.palette}
+              size={isMobile ? 36 : 44}
+              dead={curHp <= 0}
+              glow={curHp > 0}
+            />
 
-          <div style={{ minWidth: 0, display: 'grid', gap: 2 }}>
-            {/* บรรทัดที่ 1 ชื่อจริง */}
-            <div
-              style={{
-                fontWeight: 700,
-                fontSize: '0.9rem',
-                color: primaryColor,
-                lineHeight: 1.25,
-                overflow: 'hidden',
-                textOverflow: 'ellipsis',
-                whiteSpace: 'nowrap',
-              }}
-            >
-              {blueprint.nameTh}
-            </div>
-
-            {/* บรรทัดที่ 2 ฉายา */}
-            {displayTitle && (
+            <div style={{ minWidth: 0, flex: 1, display: 'grid', gap: 2 }}>
+              {/* บรรทัดหลัก: ชื่อเต็ม - ฉายาอาชีพ */}
               <div
                 style={{
-                  fontSize: '0.73rem',
-                  fontWeight: 600,
-                  color: '#F3ECE0',
-                  opacity: 0.9,
-                  lineHeight: 1.25,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {displayTitle}
-              </div>
-            )}
-
-            {/* บรรทัดที่ 3 อาชีพจริง · เผ่าพันธุ์ */}
-            {archetypeRaceLine && (
-              <div
-                style={{
-                  fontSize: '0.68rem',
-                  color: 'var(--text-muted)',
-                  lineHeight: 1.25,
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                  whiteSpace: 'nowrap',
-                }}
-              >
-                {archetypeRaceLine}
-              </div>
-            )}
-
-            {/* แถบค่าพลังของเจ้าตัว */}
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 8,
-                flexWrap: 'wrap',
-                fontSize: '0.72rem',
-                marginTop: 2,
-              }}
-            >
-              <span
-                style={{
-                  color: hpColor,
                   fontWeight: 700,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
+                  fontSize: isMobile ? '0.78rem' : '0.88rem',
+                  color: primaryColor,
+                  lineHeight: 1.24,
+                  whiteSpace: 'normal',
+                  wordBreak: 'break-word',
                 }}
               >
-                <span>HP {curHp}/{maxHp}</span>
-                {shieldVal > 0 && (
-                  <span
-                    style={{
-                      display: 'inline-flex',
-                      alignItems: 'center',
-                      gap: 2,
-                      color: '#6EE7B7',
-                    }}
-                  >
-                    <Shield size={11} />
-                    <span>
-                      {shieldVal}
-                      {isSingleHitShield ? '×1' : ''}
-                    </span>
+                <span>{blueprint.nameTh}</span>
+                {displayTitle && (
+                  <span style={{ fontWeight: 600, color: '#F3ECE0', opacity: 0.9 }}>
+                    {' - '}
+                    {displayTitle}
                   </span>
                 )}
-              </span>
+              </div>
 
-              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, color: energyColor }}>
-                <Zap size={11} />
-                <SegmentedEnergyBar current={curEnergy} max={maxEnergy} color={energyColor} compact />
-                <span className="font-display" style={{ fontWeight: 700, color: '#FFFBEB' }}>
-                  {curEnergy}/{maxEnergy}
-                </span>
-              </span>
+              {/* บรรทัดรอง: อาชีพ - เผ่าพันธุ์ */}
+              {archetypeRaceLine && (
+                <div
+                  style={{
+                    fontSize: isMobile ? '0.67rem' : '0.7rem',
+                    color: 'var(--text-muted)',
+                    lineHeight: 1.22,
+                    whiteSpace: 'normal',
+                    wordBreak: 'break-word',
+                  }}
+                >
+                  {String(archetypeRaceLine).replace(/\s*[·•]\s*/g, ' - ')}
+                </div>
+              )}
 
-              {alreadyOnBoard && (
+              {/* แถบค่าพลัง HP / EP (แสดงเงินเฉพาะในกระเป๋า) */}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: isMobile ? 7 : 9,
+                  flexWrap: 'wrap',
+                  fontSize: isMobile ? '0.69rem' : '0.72rem',
+                  marginTop: 1,
+                }}
+              >
                 <span
                   style={{
+                    color: hpColor,
+                    fontWeight: 700,
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 4,
-                    color: '#FEF08A',
-                    fontWeight: 700,
                   }}
-                  title="ยอด Cincoin คงเหลือ"
                 >
-                  <CincoinIcon size={13} />
-                  <span>{formatCincoin(liveGold)}</span>
+                  <span>HP {curHp}/{maxHp}</span>
+                  {shieldVal > 0 && (
+                    <span
+                      style={{
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        gap: 2,
+                        color: '#6EE7B7',
+                      }}
+                    >
+                      <Shield size={11} />
+                      <span>
+                        {shieldVal}
+                        {isSingleHitShield ? '×1' : ''}
+                      </span>
+                    </span>
+                  )}
                 </span>
-              )}
+
+                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, color: energyColor }}>
+                  <Zap size={11} />
+                  <SegmentedEnergyBar current={curEnergy} max={maxEnergy} color={energyColor} compact />
+                  <span className="font-display" style={{ fontWeight: 700, color: '#FFFBEB' }}>
+                    {curEnergy}/{maxEnergy}
+                  </span>
+                </span>
+              </div>
             </div>
           </div>
-        </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
+          {/* กลุ่มปุ่มขวา: รวบเป็นตาราง 2×2 ชิดขอบขวา แสดงเฉพาะไอคอน */}
           {!alreadyOnBoard ? (
-            <button
-              type="button"
-              className="btn-gold hud-icon-btn"
-              onClick={handleDeployToken}
-              title="ส่งตัวละครลงกระดาน"
-            >
-              <UserPlus size={15} />
-              <span>ลงแมพ</span>
-            </button>
-          ) : (
-            <>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
               <button
                 type="button"
-                className="btn-ghost hud-icon-btn"
+                className="btn-gold dock-grid-btn"
+                onClick={handleDeployToken}
+                title="ส่งตัวละครลงกระดาน"
+                aria-label="ส่งตัวละครลงกระดาน"
+              >
+                <UserPlus size={15} />
+              </button>
+              <button
+                type="button"
+                className="btn-ghost dock-grid-btn"
+                onClick={() => setSheetOpen(!sheetOpen)}
+                title="เปิดชีตตัวละคร"
+                aria-label="เปิดชีตตัวละคร"
+              >
+                <BookOpen size={15} color={primaryColor} />
+              </button>
+            </div>
+          ) : (
+            <div className="dock-action-grid">
+              <button
+                type="button"
+                className="btn-ghost dock-grid-btn"
                 onClick={() => openBag(liveToken.id)}
-                title={`เปิดกระเป๋า ${liveItemCount} รายการ`}
+                title={`เปิดกระเป๋า (${liveItemCount} รายการ)`}
+                aria-label="เปิดกระเป๋า"
                 style={{
                   borderColor: 'rgba(196, 146, 98, 0.55)',
                   background: 'rgba(110, 68, 38, 0.44)',
                   color: '#FEF3C7',
                 }}
               >
-                <Backpack size={15} color="#F5D08A" />
-                <span>กระเป๋า</span>
+                <Backpack size={14} color="#F5D08A" />
               </button>
 
               <button
                 type="button"
-                className="btn-ghost hud-icon-btn"
-                disabled={curHp <= 0 && !curThought}
-                onClick={() => setThoughtOpen(true)}
-                title={curThought ? 'แก้ไขหรือซ่อนข้อความบนหัว' : 'ใส่ข้อความความคิดบนหัวตัวละคร'}
-                style={{
-                  borderColor: curThought ? thoughtAccent : undefined,
-                  background: curThought ? `${thoughtAccent}24` : undefined,
-                  color: curThought ? '#FFFBEB' : 'var(--text-muted)',
-                  boxShadow: curThought ? `0 0 12px ${thoughtAccent}44` : 'none',
-                }}
+                className="btn-ghost dock-grid-btn"
+                onClick={() => setSheetOpen(!sheetOpen)}
+                title="เปิดชีตตัวละคร"
+                aria-label="เปิดชีตตัวละคร"
               >
-                <Cloud size={15} color={curThought ? thoughtAccent : 'var(--text-muted)'} />
-                <span className="hide-mobile">{curThought ? 'กำลังคิด' : 'คิด'}</span>
+                <BookOpen size={14} color={primaryColor} />
               </button>
 
               <button
                 type="button"
-                className="btn-ghost hud-icon-btn"
+                className="btn-ghost dock-grid-btn"
                 disabled={curHp <= 0}
                 onClick={handleQuickTorchToggle}
                 title={isLightOn ? `ส่องสว่าง ${curLightRadius} ft แตะเพื่อดับไฟ` : 'จุดคบเพลิง 3 ft'}
+                aria-label="จุดไฟหรือดับไฟ"
                 style={{
                   borderColor: isLightOn ? curLightColor : undefined,
                   background: isLightOn ? `${curLightColor}26` : undefined,
                   color: isLightOn ? '#FDE68A' : 'var(--text-muted)',
-                  boxShadow: isLightOn ? `0 0 12px ${curLightColor}55` : 'none',
+                  boxShadow: isLightOn ? `0 0 10px ${curLightColor}55` : 'none',
                 }}
               >
-                <Flame size={15} color={isLightOn ? curLightColor : 'var(--text-muted)'} />
-                <span className="hide-mobile">{isLightOn ? `${curLightRadius}ft` : 'ไฟ'}</span>
+                <Flame size={14} color={isLightOn ? curLightColor : 'var(--text-muted)'} />
               </button>
-            </>
-          )}
 
-          <button
-            type="button"
-            className="btn-ghost hud-icon-btn"
-            onClick={() => setSheetOpen(!sheetOpen)}
-            title="เปิดชีตตัวละคร"
-          >
-            <BookOpen size={15} color={primaryColor} />
-            <span>ชีต</span>
-          </button>
+              <button
+                type="button"
+                className="btn-ghost dock-grid-btn"
+                disabled={curHp <= 0 && !curThought}
+                onClick={() => setThoughtOpen(true)}
+                title={curThought ? 'แก้ไขหรือซ่อนข้อความบนหัว' : 'ใส่ข้อความความคิดบนหัวตัวละคร'}
+                aria-label="กล่องความคิด"
+                style={{
+                  borderColor: curThought ? thoughtAccent : undefined,
+                  background: curThought ? `${thoughtAccent}24` : undefined,
+                  color: curThought ? '#FFFBEB' : 'var(--text-muted)',
+                  boxShadow: curThought ? `0 0 10px ${thoughtAccent}44` : 'none',
+                }}
+              >
+                <Cloud size={14} color={curThought ? thoughtAccent : 'var(--text-muted)'} />
+              </button>
+            </div>
+          )}
         </div>
-      </div>
+      )}
 
       <ThoughtBubblePopover
         isOpen={thoughtOpen}
@@ -567,20 +549,21 @@ export default function CharacterDock({ character }) {
                       style={{
                         color: primaryColor,
                         fontWeight: 700,
-                        fontSize: '0.98rem',
+                        fontSize: '0.94rem',
                         lineHeight: 1.25,
                       }}
                     >
-                      {blueprint.nameTh}
+                      <span>{blueprint.nameTh}</span>
+                      {displayTitle && (
+                        <span style={{ fontWeight: 600, color: '#F5EFE6', opacity: 0.92 }}>
+                          {' - '}
+                          {displayTitle}
+                        </span>
+                      )}
                     </div>
-                    {displayTitle && (
-                      <div style={{ fontSize: '0.78rem', fontWeight: 600, color: '#F5EFE6' }}>
-                        {displayTitle}
-                      </div>
-                    )}
                     {archetypeRaceLine && (
                       <div style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                        {archetypeRaceLine}
+                        {String(archetypeRaceLine).replace(/\s*[·•]\s*/g, ' - ')}
                       </div>
                     )}
                     <div style={{ fontSize: '0.71rem', color: 'var(--gold)', marginTop: 2 }}>
@@ -703,8 +686,7 @@ export default function CharacterDock({ character }) {
                       flexWrap: 'wrap',
                     }}
                   >
-                    <CincoinBadge amount={liveGold} />
-                    <button
+<button
                       type="button"
                       className="btn-ghost"
                       onClick={() => {

@@ -231,6 +231,19 @@ export default function App() {
     initialTab: 'forge',
   });
   const [handoutManagerOpen, setHandoutManagerOpen] = useState(false);
+  const [hotbarExpanded, setHotbarExpanded] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState(
+    () => typeof window !== 'undefined' && window.matchMedia('(max-width: 640px)').matches
+  );
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const mq = window.matchMedia('(max-width: 640px)');
+    const onChange = (e) => setIsMobileViewport(e.matches);
+    setIsMobileViewport(mq.matches);
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
   const activeHandout = useHandoutStore((s) => s.activeHandout);
   const [dialogueComposer, setDialogueComposer] = useState({
     open: false,
@@ -534,6 +547,9 @@ export default function App() {
   const heroTokens = tokens.filter((t) => t.role === 'hero');
   const livingHeroes = heroTokens.filter((t) => (t.hp ?? 0) > 0);
   const isPendingAttackActive = Boolean(reactionPrompt?.pendingAttack);
+  useEffect(() => {
+    if (combatPhase !== 'active') setHotbarExpanded(false);
+  }, [combatPhase]);
 
   const selectedEntry = selectedToken
     ? combatOrder.find((o) => o.tokenId === selectedToken.id)
@@ -1166,12 +1182,24 @@ export default function App() {
           />
 
           {session.mode === 'player' && combatPhase === 'active' && (
-            <ActionHotbar character={liveCharacter} />
+            <ActionHotbar
+              character={liveCharacter}
+              isMobile={isMobileViewport}
+              onExpandedChange={setHotbarExpanded}
+            />
           )}
 
           <div className="hud-bottom-row">
             {session.mode === 'player' ? (
-              <CharacterDock character={liveCharacter} />
+              <CharacterDock
+                character={liveCharacter}
+                isMobile={isMobileViewport}
+                hideDockCard={Boolean(
+                  isMobileViewport &&
+                    ((selectedToken && !isPlayerReactionOpen) ||
+                      (combatPhase === 'active' && hotbarExpanded))
+                )}
+              />
             ) : (
               <div
                 className="glass-panel hud-interactive hide-mobile"
@@ -1349,24 +1377,37 @@ export default function App() {
                       icon={selectedToken.icon}
                       alt={selectedDisplayName}
                       palette={selectedVisual.palette}
-                      size={44}
+                      size={isMobileViewport ? 36 : 42}
                       dead={selectedDead}
                     />
                     <div style={{ minWidth: 0, flex: 1, display: 'grid', gap: 2 }}>
-                      {/* บรรทัดที่ 1 ชื่อจริง */}
+                      {/* บรรทัดหลัก: ชื่อเต็ม - ฉายาอาชีพ */}
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
                         <span
                           style={{
                             fontWeight: 700,
-                            fontSize: '0.9rem',
+                            fontSize: isMobileViewport ? '0.8rem' : '0.9rem',
                             lineHeight: 1.25,
                             color: selectedDead ? 'var(--text-muted)' : selectedVisual.color,
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
+                            whiteSpace: 'normal',
+                            wordBreak: 'break-word',
                           }}
                         >
-                          {selectedDisplayName}
+                          <span>{selectedDisplayName}</span>
+                          {selectedToken.role === 'hero' && selectedHeroTitle && (
+                            <span style={{ fontWeight: 600, color: '#F3ECE0', opacity: 0.9 }}>
+                              {' - '}
+                              {selectedHeroTitle}
+                            </span>
+                          )}
+                          {selectedToken.role !== 'hero' &&
+                            selectedToken.title &&
+                            (!selectedToken.hideName || isGM) && (
+                              <span style={{ fontWeight: 500, color: '#E2E8F0', opacity: 0.86 }}>
+                                {' - '}
+                                {selectedToken.title}
+                              </span>
+                            )}
                         </span>
                         {getTokenSpan(selectedToken) === 2 && (
                           <span
@@ -1413,42 +1454,19 @@ export default function App() {
                         )}
                       </div>
 
-                      {/* บรรทัดที่ 2 ฉายา */}
-                      {selectedToken.role === 'hero' ? (
-                        <>
-                          {selectedHeroTitle && (
-                            <div
-                              style={{
-                                fontSize: '0.74rem',
-                                fontWeight: 600,
-                                color: '#F3ECE0',
-                                opacity: 0.9,
-                                lineHeight: 1.25,
-                              }}
-                            >
-                              {selectedHeroTitle}
-                            </div>
-                          )}
-                          {/* บรรทัดที่ 3 อาชีพจริง · เผ่าพันธุ์ */}
-                          {selectedHeroMetaLine && (
-                            <div
-                              style={{
-                                fontSize: '0.69rem',
-                                color: 'var(--text-muted)',
-                                lineHeight: 1.25,
-                              }}
-                            >
-                              {selectedHeroMetaLine}
-                            </div>
-                          )}
-                        </>
-                      ) : (
-                        selectedToken.title &&
-                        (!selectedToken.hideName || isGM) && (
-                          <div style={{ fontSize: '0.72rem', color: '#E2E8F0', opacity: 0.86 }}>
-                            {selectedToken.title}
-                          </div>
-                        )
+                      {/* บรรทัดรอง: อาชีพ - เผ่าพันธุ์ */}
+                      {selectedToken.role === 'hero' && selectedHeroMetaLine && (
+                        <div
+                          style={{
+                            fontSize: isMobileViewport ? '0.67rem' : '0.7rem',
+                            color: 'var(--text-muted)',
+                            lineHeight: 1.22,
+                            whiteSpace: 'normal',
+                            wordBreak: 'break-word',
+                          }}
+                        >
+                          {String(selectedHeroMetaLine).replace(/\s*[·•]\s*/g, ' - ')}
+                        </div>
                       )}
 
                       {selectedToken.thoughtText && !selectedDead && (
@@ -1570,10 +1588,6 @@ export default function App() {
                               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 2, color: '#E879F9' }}>
                                 <Star size={11} />
                                 <span>{selectedToken.burstGauge ?? 0}%</span>
-                              </span>
-                              <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, color: '#FEF08A' }}>
-                                <CincoinIcon size={12} />
-                                <span>{formatCincoin(selectedToken.gold ?? 0)}</span>
                               </span>
                             </>
                           )}
