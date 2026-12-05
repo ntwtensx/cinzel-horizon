@@ -9,6 +9,7 @@ import {
 } from '@shared/gameRules.js';
 import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.js';
 import { getDisplayTokenName } from '@shared/tokenForge.js';
+import { getEffectiveMonsterAbilities } from '@shared/monsterAbilities.js';
 import { getTokenLootSummary } from '@shared/inventory.js';
 import {
   easeOutExpo,
@@ -704,6 +705,11 @@ export default function TokenNode({
     }
     return CHARACTER_LIST.find((c) => c.nameTh === token.name || c.name === token.name) || null;
   }, [token.characterId, token.name]);
+
+  const effectiveAbilities = useMemo(
+    () => (token.role === 'monster' ? getEffectiveMonsterAbilities(token) : []),
+    [token.role, token.abilities]
+  );
 
   const hp = token.hp ?? 0;
   const maxHp = Math.max(1, token.maxHp ?? 1);
