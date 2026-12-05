@@ -7,7 +7,7 @@ export const elysia = {
   classArchetype: 'แม่มด',
   icon: '🌟',
   avatar: '/avatars/elysia.png',
-  color: '#8A96D8',
+  color: '#6675ca',
   palette: ['#3BAD82', '#EAB37B', '#1D2A43'],
   primaryStats: ['INT', 'WIS'],
 
