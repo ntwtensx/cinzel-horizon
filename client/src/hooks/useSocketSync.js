@@ -459,9 +459,13 @@ export function useSocketSync() {
 
         if (tl.castDurationMs > 0) {
           const isMonsterPhys =
-            tl.style === 'monster_strike' || String(tl.style || '').startsWith('monster_phys_');
+            tl.style === 'monster_strike' ||
+            tl.style === 'monster_tact_dread_howl' ||
+            String(tl.style || '').startsWith('monster_phys_');
           const isMonsterMagic =
-            tl.style === 'monster_blast' || String(tl.style || '').startsWith('monster_magic_');
+            tl.style === 'monster_blast' ||
+            String(tl.style || '').startsWith('monster_magic_') ||
+            (String(tl.style || '').startsWith('monster_tact_') && tl.style !== 'monster_tact_dread_howl');
           const chargeSfx = isMonsterPhys
             ? 'monster_growl'
             : isMonsterMagic

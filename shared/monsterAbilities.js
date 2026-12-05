@@ -1,4 +1,6 @@
-﻿export const MONSTER_VFX_COLOR_PRESETS = [
+import { ENEMY_STATUS_MAP, sanitizeOnHitStatus } from './statusCatalog.js';
+
+export const MONSTER_VFX_COLOR_PRESETS = [
   { hex: '#E11D48', label: 'แดงเลือด' },
   { hex: '#A855F7', label: 'ม่วงทมิฬ' },
   { hex: '#F97316', label: 'เพลิงส้ม' },
@@ -48,7 +50,7 @@ export const MONSTER_BLAST = {
 export const MONSTER_DEFAULT_ABILITIES = [MONSTER_STRIKE, MONSTER_BLAST];
 
 export const MONSTER_SKILL_TEMPLATES = [
-  // ==================== หมวดเวทย์ (5 ท่า) ====================
+  // ==================== หมวดเวทย์ (8 ท่า) ====================
   {
     templateId: 'monster_magic_heal',
     categoryGroup: 'magic',
@@ -59,6 +61,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     defaultDice: '1d8+2',
     defaultRangeFt: 5,
     defaultMaxUses: 0,
+    allowOnHitStatus: false,
     targeting: { shape: 'single', rangeFt: 5, affects: 'allies' },
     roll: { casterStat: null, contestedStat: null, effectDice: '1d8+2', effectType: 'heal' },
     flags: { autoHit: true, autoSuccess: true },
@@ -76,6 +79,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     defaultDice: '1d10+2',
     defaultRangeFt: 6,
     defaultMaxUses: 0,
+    allowOnHitStatus: true,
     targeting: { shape: 'single', rangeFt: 6, affects: 'enemies' },
     roll: { casterStat: 'INT', contestedStat: null, effectDice: '1d10+2', effectType: 'damage' },
     flags: {},
@@ -93,6 +97,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     defaultDice: '2d6+1',
     defaultRangeFt: 5,
     defaultMaxUses: 0,
+    allowOnHitStatus: true,
     targeting: { shape: 'circle', rangeFt: 5, radiusFt: 1, affects: 'enemies' },
     roll: { casterStat: 'INT', contestedStat: null, effectDice: '2d6+1', effectType: 'damage' },
     flags: {},
@@ -110,6 +115,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     defaultDice: '2d6+1',
     defaultRangeFt: 5,
     defaultMaxUses: 0,
+    allowOnHitStatus: true,
     targeting: { shape: 'tile', rangeFt: 5, radiusFt: 1, affects: 'enemies' },
     roll: { casterStat: 'INT', contestedStat: null, effectDice: '2d6+1', effectType: 'damage' },
     flags: { movement: 'teleport', warpExplode: true },
@@ -127,6 +133,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     defaultDice: '2d8+2',
     defaultRangeFt: 0,
     defaultMaxUses: 1,
+    allowOnHitStatus: true,
     targeting: { shape: 'line', widthFt: 3, rangeFt: 0, affects: 'enemies' },
     roll: { casterStat: 'INT', contestedStat: null, effectDice: '2d8+2', effectType: 'damage' },
     flags: {},
@@ -134,8 +141,65 @@ export const MONSTER_SKILL_TEMPLATES = [
     sfx: 'monster_magic_mega_beam',
     summary: 'ปลดปล่อยลำแสงใหญ่กว้าง 3 ช่องทะลุสุดขอบแมพ (หากทอยพลาดจะแตกฟ่อไม่ยิงออก)',
   },
+  {
+    templateId: 'monster_magic_plague_chain',
+    categoryGroup: 'magic',
+    name: 'Plague Chain',
+    nameTh: 'คำสาปชิ่งวิญญาณ',
+    tier: 'เวทย์',
+    defaultColor: '#4ADE80',
+    defaultDice: '1d8+2',
+    defaultRangeFt: 5,
+    defaultMaxUses: 0,
+    allowOnHitStatus: true,
+    defaultOnHitStatus: { id: 'poisoned', dc: 0, durationTurns: 2, dotDice: '1d6' },
+    targeting: { shape: 'chain', rangeFt: 5, maxTargets: 3, chainRadiusFt: 2, affects: 'enemies' },
+    roll: { casterStat: 'INT', contestedStat: null, effectDice: '1d8+2', effectType: 'damage' },
+    flags: {},
+    vfxStyle: 'monster_magic_plague_chain',
+    sfx: 'monster_magic_plague_chain',
+    summary: 'ยิงคำสาปชิ่งต่อเนื่องสูงสุด 3 เป้าหมายที่ยืนใกล้กัน (รัศมีชิ่ง 2 ft)',
+  },
+  {
+    templateId: 'monster_magic_blight_zone',
+    categoryGroup: 'magic',
+    name: 'Blight Zone',
+    nameTh: 'อาณาเขตต้องสาป',
+    tier: 'อาณาเขต',
+    defaultColor: '#4ADE80',
+    defaultDice: '1d8+1',
+    defaultRangeFt: 5,
+    defaultMaxUses: 1,
+    allowOnHitStatus: true,
+    defaultOnHitStatus: { id: 'poisoned', dc: 0, durationTurns: 2, dotDice: '1d6' },
+    targeting: { shape: 'circle', rangeFt: 5, radiusFt: 1, affects: 'enemies' },
+    roll: { casterStat: 'INT', contestedStat: null, effectDice: '1d8+1', effectType: 'damage' },
+    duration: { type: 'ground_zone', value: 2 },
+    flags: { spawnHazardZone: true },
+    vfxStyle: 'monster_magic_blight_zone',
+    sfx: 'monster_magic_blight_zone',
+    summary: 'ปูพื้นอาณาเขตต้องสาป 3×3 ค้าง 2 รอบ ทำดาเมจและทอยต้านสถานะทุกต้นเทิร์น',
+  },
+  {
+    templateId: 'monster_magic_soul_siphon',
+    categoryGroup: 'magic',
+    name: 'Soul Siphon',
+    nameTh: 'มนต์สูบชีวา',
+    tier: 'เวทย์',
+    defaultColor: '#EC4899',
+    defaultDice: '1d10+2',
+    defaultRangeFt: 5,
+    defaultMaxUses: 0,
+    allowOnHitStatus: true,
+    targeting: { shape: 'single', rangeFt: 5, affects: 'enemies' },
+    roll: { casterStat: 'INT', contestedStat: null, effectDice: '1d10+2', effectType: 'damage' },
+    flags: { lifestealRatio: 0.5 },
+    vfxStyle: 'monster_magic_soul_siphon',
+    sfx: 'monster_magic_soul_siphon',
+    summary: 'ดูดพลังชีวิตเป้าหมายเดี่ยว พร้อมฟื้นฟู HP ตัวเอง 50% ของดาเมจที่ทำได้',
+  },
 
-  // ==================== หมวดกายภาพ (3 ท่า) ====================
+  // ==================== หมวดกายภาพ (6 ท่า) ====================
   {
     templateId: 'monster_phys_double_hit',
     categoryGroup: 'physical',
@@ -146,6 +210,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     defaultDice: '1d6+1',
     defaultRangeFt: 2,
     defaultMaxUses: 0,
+    allowOnHitStatus: true,
     targeting: { shape: 'single', rangeFt: 2, affects: 'enemies' },
     roll: { casterStat: 'STR', contestedStat: null, effectDice: '1d6+1', effectType: 'damage' },
     flags: { hitCount: 2 },
@@ -163,6 +228,7 @@ export const MONSTER_SKILL_TEMPLATES = [
     defaultDice: '1d8+2',
     defaultRangeFt: 5,
     defaultMaxUses: 0,
+    allowOnHitStatus: true,
     targeting: { shape: 'single', rangeFt: 5, affects: 'enemies' },
     roll: { casterStat: 'STR', contestedStat: null, effectDice: '1d8+2', effectType: 'damage' },
     flags: { movement: 'dash_to_target' },
@@ -180,12 +246,136 @@ export const MONSTER_SKILL_TEMPLATES = [
     defaultDice: '1d8+2',
     defaultRangeFt: 2,
     defaultMaxUses: 0,
+    allowOnHitStatus: true,
     targeting: { shape: 'box2x2', rangeFt: 2, affects: 'enemies' },
     roll: { casterStat: 'STR', contestedStat: null, effectDice: '1d8+2', effectType: 'damage' },
     flags: {},
     vfxStyle: 'monster_phys_cleave2x2',
     sfx: 'monster_phys_cleave2x2',
     summary: 'เหวี่ยงฟันกวาดศัตรูทั้งหมดในพื้นที่ 2×2 ด้านหน้า',
+  },
+  {
+    templateId: 'monster_phys_piercing_shot',
+    categoryGroup: 'physical',
+    name: 'Piercing Shot',
+    nameTh: 'ศรพิฆาตระยะไกล',
+    tier: 'กายภาพ',
+    defaultColor: '#94A3B8',
+    defaultDice: '1d8+2',
+    defaultRangeFt: 6,
+    defaultMaxUses: 0,
+    allowOnHitStatus: true,
+    targeting: { shape: 'single', rangeFt: 6, affects: 'enemies' },
+    roll: { casterStat: 'DEX', contestedStat: null, effectDice: '1d8+2', effectType: 'damage' },
+    flags: {},
+    vfxStyle: 'monster_phys_piercing_shot',
+    sfx: 'monster_phys_piercing_shot',
+    summary: 'ยิงธนูหรือซัดอาวุธระยะไกลใส่เป้าหมายเดี่ยว (ทอย DEX)',
+  },
+  {
+    templateId: 'monster_phys_snaring_hook',
+    categoryGroup: 'physical',
+    name: 'Snaring Hook',
+    nameTh: 'โซ่กระชากเหยื่อ',
+    tier: 'กายภาพ',
+    defaultColor: '#F97316',
+    defaultDice: '1d6+2',
+    defaultRangeFt: 4,
+    defaultMaxUses: 0,
+    allowOnHitStatus: true,
+    defaultOnHitStatus: { id: 'ensnared', dc: 0, durationTurns: 1, dotDice: '' },
+    targeting: { shape: 'single', rangeFt: 4, affects: 'enemies' },
+    roll: { casterStat: 'STR', contestedStat: null, effectDice: '1d6+2', effectType: 'damage' },
+    flags: { pullFt: 3 },
+    vfxStyle: 'monster_phys_snaring_hook',
+    sfx: 'monster_phys_snaring_hook',
+    summary: 'ซัดโซ่เกี่ยวเป้าหมายระยะกลางแล้วกระชากดึงเข้าประชิดตัว (3 ft)',
+  },
+  {
+    templateId: 'monster_phys_earthshaker',
+    categoryGroup: 'physical',
+    name: 'Earthshaker Slam',
+    nameTh: 'กระทืบปฐพีสั่นสะเทือน',
+    tier: 'กายภาพ',
+    defaultColor: '#FACC15',
+    defaultDice: '2d6+2',
+    defaultRangeFt: 1,
+    defaultMaxUses: 0,
+    allowOnHitStatus: true,
+    defaultOnHitStatus: { id: 'stunned', dc: 0, durationTurns: 1, dotDice: '' },
+    targeting: { shape: 'self_aura', rangeFt: 0, radiusFt: 1, affects: 'enemies' },
+    roll: { casterStat: 'STR', contestedStat: null, effectDice: '2d6+2', effectType: 'damage' },
+    flags: {},
+    vfxStyle: 'monster_phys_earthshaker',
+    sfx: 'monster_phys_earthshaker',
+    summary: 'ทุบพื้นส่งแรงสั่นสะเทือนกระแทกศัตรูรอบตัวทุกทิศทาง',
+  },
+
+  // ==================== หมวดยุทธวิธี (3 ท่า) ====================
+  {
+    templateId: 'monster_tact_dread_howl',
+    categoryGroup: 'tactical',
+    name: 'Dread Howl',
+    nameTh: 'เสียงคำรามสะท้านขวัญ',
+    tier: 'ยุทธวิธี',
+    defaultColor: '#C084FC',
+    defaultDice: '',
+    defaultRangeFt: 2,
+    defaultMaxUses: 1,
+    noDice: true,
+    allowOnHitStatus: true,
+    defaultOnHitStatus: { id: 'frightened', dc: 0, durationTurns: 2, dotDice: '' },
+    targeting: { shape: 'self_aura', rangeFt: 0, radiusFt: 2, affects: 'enemies' },
+    roll: { casterStat: 'CHA', contestedStat: null, effectDice: '', effectType: 'status_only' },
+    flags: { autoHit: true, autoSuccess: true, saveOnly: true },
+    vfxStyle: 'monster_tact_dread_howl',
+    sfx: 'monster_tact_dread_howl',
+    summary: 'ปลดปล่อยเสียงคำรามรอบตัว บังคับศัตรูทุกคนในรัศมีทอย Save ต้านสถานะทันที',
+  },
+  {
+    templateId: 'monster_tact_abyssal_ward',
+    categoryGroup: 'tactical',
+    name: 'Abyssal Ward',
+    nameTh: 'เกราะอสูร',
+    tier: 'ยุทธวิธี',
+    defaultColor: '#38BDF8',
+    defaultDice: '2d6+3',
+    defaultRangeFt: 0,
+    defaultMaxUses: 1,
+    allowOnHitStatus: false,
+    targeting: { shape: 'self', rangeFt: 0, affects: 'self' },
+    roll: { casterStat: null, contestedStat: null, effectDice: '2d6+3', effectType: 'shield' },
+    duration: { type: 'turns', value: 2 },
+    flags: { autoHit: true, autoSuccess: true },
+    vfxStyle: 'monster_tact_abyssal_ward',
+    sfx: 'monster_tact_abyssal_ward',
+    summary: 'สร้างโล่พลังป้องกันซับดาเมจให้ตัวเองนาน 2 เทิร์น',
+  },
+  {
+    templateId: 'monster_tact_shadow_prowl',
+    categoryGroup: 'tactical',
+    name: 'Shadow Prowl',
+    nameTh: 'ม่านเงาพรางตัว',
+    tier: 'ยุทธวิธี',
+    defaultColor: '#6366F1',
+    defaultDice: '',
+    defaultRangeFt: 0,
+    defaultMaxUses: 1,
+    noDice: true,
+    allowOnHitStatus: false,
+    targeting: { shape: 'self', rangeFt: 0, affects: 'self' },
+    roll: { casterStat: null, contestedStat: null, effectDice: '', effectType: 'buff' },
+    flags: { autoHit: true, autoSuccess: true },
+    statusApplied: {
+      id: 'stealth',
+      label: 'ลอบเร้น',
+      icon: '🌫️',
+      color: '#548CA6',
+      durationTurns: 2,
+    },
+    vfxStyle: 'monster_tact_shadow_prowl',
+    sfx: 'monster_tact_shadow_prowl',
+    summary: 'พรางกายเข้าสู่ความมืด 2 เทิร์น ทำให้ศัตรูทอยโจมตีเสียเปรียบ (DIS)',
   },
 ];
 
@@ -224,18 +414,34 @@ export function sanitizeMonsterAbilities(rawList) {
     const vfxColor = SAFE_HEX_RE.test(rawColor) ? rawColor.toUpperCase() : tpl.defaultColor;
 
     const rawDice = String(raw.effectDice || '').trim().slice(0, 16);
-    const effectDice = rawDice && SAFE_DICE_RE.test(rawDice) ? rawDice.replace(/\s+/g, '') : tpl.defaultDice;
+    const effectDice = tpl.noDice
+      ? ''
+      : rawDice && SAFE_DICE_RE.test(rawDice)
+        ? rawDice.replace(/\s+/g, '')
+        : tpl.defaultDice;
 
     const parsedRange = Math.round(Number(raw.rangeFt));
-    const rangeFt =
-      tpl.targeting.shape === 'line'
-        ? 0
-        : Number.isFinite(parsedRange)
-          ? Math.max(1, Math.min(12, parsedRange))
-          : tpl.defaultRangeFt;
+    let rangeFt = 0;
+    if (tpl.targeting.shape === 'line' || tpl.targeting.shape === 'self') {
+      rangeFt = 0;
+    } else if (tpl.targeting.shape === 'self_aura') {
+      rangeFt = Number.isFinite(parsedRange)
+        ? Math.max(1, Math.min(5, parsedRange))
+        : tpl.defaultRangeFt;
+    } else {
+      rangeFt = Number.isFinite(parsedRange)
+        ? Math.max(1, Math.min(12, parsedRange))
+        : tpl.defaultRangeFt;
+    }
 
     const parsedUses = Math.round(Number(raw.maxUses ?? 0));
     const maxUses = Number.isFinite(parsedUses) ? Math.max(0, Math.min(9, parsedUses)) : 0;
+
+    let onHitStatus = null;
+    if (tpl.allowOnHitStatus) {
+      const fallbackStatusId = tpl.flags?.saveOnly ? tpl.defaultOnHitStatus?.id || 'frightened' : '';
+      onHitStatus = sanitizeOnHitStatus(raw.onHitStatus, fallbackStatusId);
+    }
 
     out.push({
       id,
@@ -245,6 +451,7 @@ export function sanitizeMonsterAbilities(rawList) {
       effectDice,
       rangeFt,
       maxUses,
+      onHitStatus,
     });
   }
 
@@ -259,14 +466,44 @@ export function hydrateMonsterAbility(cfg) {
   const vfxColor = SAFE_HEX_RE.test(String(cfg.vfxColor || '').trim())
     ? String(cfg.vfxColor).trim().toUpperCase()
     : tpl.defaultColor;
-  const effectDice = String(cfg.effectDice || tpl.defaultDice).trim() || tpl.defaultDice;
+  const effectDice = tpl.noDice
+    ? ''
+    : String(cfg.effectDice || tpl.defaultDice).trim() || tpl.defaultDice;
+
+  const shape = tpl.targeting.shape;
+  const numRange = Math.round(Number(cfg.rangeFt));
   const rangeFt =
-    tpl.targeting.shape === 'line'
+    shape === 'line' || shape === 'self' || shape === 'self_aura'
       ? 0
-      : Number.isFinite(Number(cfg.rangeFt)) && Number(cfg.rangeFt) > 0
-        ? Number(cfg.rangeFt)
+      : Number.isFinite(numRange) && numRange > 0
+        ? numRange
         : tpl.defaultRangeFt;
+  const radiusFt =
+    shape === 'self_aura'
+      ? Number.isFinite(numRange) && numRange > 0
+        ? Math.max(1, Math.min(5, numRange))
+        : tpl.targeting.radiusFt ?? 1
+      : tpl.targeting.radiusFt;
+
   const maxUses = Math.max(0, Math.round(Number(cfg.maxUses || 0)));
+
+  let onHitStatus = null;
+  if (tpl.allowOnHitStatus) {
+    const fallbackStatusId = tpl.flags?.saveOnly ? tpl.defaultOnHitStatus?.id || 'frightened' : '';
+    onHitStatus = sanitizeOnHitStatus(cfg.onHitStatus, fallbackStatusId);
+  }
+
+  const targeting = {
+    ...tpl.targeting,
+    rangeFt,
+  };
+  if (radiusFt !== undefined) {
+    targeting.radiusFt = radiusFt;
+  }
+
+  const statusTag = onHitStatus && ENEMY_STATUS_MAP[onHitStatus.id]
+    ? ` · แปะ ${ENEMY_STATUS_MAP[onHitStatus.id].label}`
+    : '';
 
   return {
     id: cfg.id || tpl.templateId,
@@ -277,19 +514,19 @@ export function hydrateMonsterAbility(cfg) {
     category: 'skill',
     tier: tpl.tier,
     cost: maxUses > 0 ? { type: 'per_combat', amount: maxUses } : { type: 'free', amount: 0 },
-    targeting: {
-      ...tpl.targeting,
-      rangeFt,
-    },
+    targeting,
     roll: {
       ...tpl.roll,
       effectDice,
     },
+    duration: tpl.duration ? { ...tpl.duration } : undefined,
+    statusApplied: tpl.statusApplied ? { ...tpl.statusApplied } : undefined,
+    onHitStatus,
     flags: { ...(tpl.flags || {}) },
     vfxColor,
     vfxStyle: tpl.vfxStyle,
     sfx: tpl.sfx,
-    desc: tpl.summary,
+    desc: `${tpl.summary}${statusTag}`,
   };
 }
 
@@ -304,4 +541,8 @@ export function getEffectiveMonsterAbilities(token) {
 
 export function isMonsterBoardTargetShape(shape) {
   return shape === 'circle' || shape === 'tile' || shape === 'line' || shape === 'box2x2';
+}
+
+export function isMonsterSelfShape(shape) {
+  return shape === 'self' || shape === 'self_aura';
 }

@@ -19,6 +19,8 @@ const activeStatusSchema = new mongoose.Schema(
     lockAction: { type: Boolean, default: false },
     breakOnDamage: { type: Boolean, default: false },
     dotDice: { type: String, default: '' },
+    attackDisadvantage: { type: Boolean, default: false },
+    acPenalty: { type: Number, default: 0 },
   },
   { _id: false }
 );
@@ -46,6 +48,7 @@ const monsterAbilitySchema = new mongoose.Schema(
     effectDice: { type: String, default: '1d8+2' },
     rangeFt: { type: Number, default: 2 },
     maxUses: { type: Number, default: 0 },
+    onHitStatus: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   { _id: false }
 );
@@ -131,6 +134,7 @@ const groundZoneSchema = new mongoose.Schema(
     healAlliesDice: { type: String, default: '' },
     damageEnemiesDice: { type: String, default: '' },
     applyConductive: { type: Boolean, default: false },
+    onHitStatus: { type: mongoose.Schema.Types.Mixed, default: null },
     dc: { type: Number, default: 13 },
   },
   { _id: false }

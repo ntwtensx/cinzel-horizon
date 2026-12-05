@@ -1,3 +1,4 @@
+import { computeStatusSaveDC, getEnemyStatusDef } from '../../shared/statusCatalog.js';
 import crypto from 'node:crypto';
 import { getCharacterBlueprint } from '../../shared/characters/index.js';
 import { getStatusMeta } from '../../shared/statusEffects.js';
@@ -403,26 +404,109 @@ export function applyHealToToken(token, amount) {
   return token.hp - before;
 }
 
+function getEffectiveTargetAc(token) {
+  const baseAc = Number(token?.ac || 12);
+  const penalty = (token?.statuses || []).reduce(
+    (sum, st) => sum + Number(st.acPenalty ?? getEnemyStatusDef(st.id)?.acPenalty ?? 0),
+    0
+  );
+  return Math.max(1, baseAc - penalty);
+}
+
+function resolveAutoStatusSave({
+  casterToken,
+  target,
+  onHitStatus,
+  casterStatMod = 0,
+  overrideDc = 0,
+  targetMods = {},
+  isTargetOwnTurn = false,
+  allTokens = [],
+  details = [],
+  vfxTargets = [],
+}) {
+  if (!onHitStatus?.id || !target || (target.hp ?? 0) <= 0) {
+    return { triggered: false, saved: false, applied: false };
+  }
+  const def = getEnemyStatusDef(onHitStatus.id);
+  if (!def) return { triggered: false, saved: false, applied: false };
+
+  if (def.id === 'stunned' && (target.statuses || []).some((s) => s.id === 'stunned')) {
+    details.push(`${target.name} ติดสตันอยู่แล้ว (ไม่ทบซ้ำ)`);
+    return { triggered: false, saved: false, applied: false };
+  }
+
+  const dc = overrideDc >= 8 ? Math.min(20, Math.round(overrideDc)) : computeStatusSaveDC(onHitStatus, casterStatMod);
+  const saveStat = def.saveStat || 'CON';
+  const saveMod = Number(targetMods?.[saveStat] ?? (saveStat === "DEX" ? target.dexMod : 0) ?? 0);
+  const saveRoll = rollD20({ mod: saveMod, mode: 'normal', statKey: saveStat });
+  const saved = saveRoll.isNat20 || (!saveRoll.isNat1 && saveRoll.total >= dc);
+
+  if (saved) {
+    details.push(`🛡️ ${target.name} ทอย ${saveStat} Save (${saveRoll.breakdown} vs DC ${dc}) ต้าน${def.label}ได้`);
+    vfxTargets.push({
+      tokenId: target.id,
+      text: `${saveStat} SAVE ${saveRoll.total}`,
+      color: '#93C5FD',
+      kind: 'status',
+    });
+    return { triggered: true, saved: true, applied: false };
+  }
+
+  const dur = Math.max(1, Math.min(def.maxDuration || 4, Number(onHitStatus.durationTurns || def.defaultDuration || 1)));
+  addStatusToToken(
+    target,
+    {
+      id: def.id,
+      label: def.label,
+      icon: def.icon,
+      color: def.color,
+      durationTurns: dur,
+      sourceTokenId: casterToken?.id || '',
+      skipFirstEndTick: Boolean(isTargetOwnTurn),
+      dc,
+      escapeStat: saveStat,
+      lockMove: def.lockMove,
+      lockAction: def.lockAction,
+      attackDisadvantage: def.attackDisadvantage,
+      acPenalty: def.acPenalty,
+      dotDice: def.hasDot ? onHitStatus.dotDice || def.defaultDotDice : '',
+    },
+    allTokens
+  );
+  details.push(`${def.icon} ${target.name} ทอย ${saveStat} Save (${saveRoll.breakdown} vs DC ${dc}) ไม่ผ่าน → ติด${def.label} ${dur} เทิร์น`);
+  vfxTargets.push({
+    tokenId: target.id,
+    text: `${def.icon} ${def.label} (${saveStat} ${saveRoll.total})`,
+    color: def.color,
+    kind: 'status',
+  });
+  return { triggered: true, saved: false, applied: true };
+}
+
 export function addStatusToToken(token, statusPayload, allTokens = []) {
   const meta = getStatusMeta(statusPayload.id);
-  const turns = statusPayload.durationTurns ?? statusPayload.remainingTurns ?? 1;
+  const enemyDef = getEnemyStatusDef(statusPayload.id);
+  const turns = statusPayload.durationTurns ?? statusPayload.remainingTurns ?? enemyDef?.defaultDuration ?? 1;
 
   const nextStatus = {
     id: statusPayload.id,
-    label: statusPayload.label || meta.name,
-    icon: statusPayload.icon || meta.icon,
-    color: statusPayload.color || meta.color,
+    label: statusPayload.label || enemyDef?.label || meta.name,
+    icon: statusPayload.icon || enemyDef?.icon || meta.icon,
+    color: statusPayload.color || enemyDef?.color || meta.color,
     remainingTurns: turns,
     skipFirstEndTick: Boolean(statusPayload.skipFirstEndTick),
     sourceTokenId: statusPayload.sourceTokenId || '',
     untilCasterNextTurn: Boolean(statusPayload.untilCasterNextTurn),
     linkedToChanneling: Boolean(statusPayload.linkedToChanneling),
     dc: statusPayload.dc ?? 12,
-    escapeStat: statusPayload.escapeStat || meta.escapeStat || '',
-    lockMove: statusPayload.lockMove ?? Boolean(meta.lockMove),
-    lockAction: statusPayload.lockAction ?? Boolean(meta.lockAction),
+    escapeStat: statusPayload.escapeStat || enemyDef?.saveStat || meta.escapeStat || '',
+    lockMove: statusPayload.lockMove ?? Boolean(enemyDef?.lockMove ?? meta.lockMove),
+    lockAction: statusPayload.lockAction ?? Boolean(enemyDef?.lockAction ?? meta.lockAction),
     breakOnDamage: statusPayload.breakOnDamage ?? Boolean(meta.breakOnDamage),
-    dotDice: statusPayload.dotDice || meta.dotDice || '',
+    dotDice: statusPayload.dotDice || enemyDef?.defaultDotDice || meta.dotDice || '',
+    attackDisadvantage: statusPayload.attackDisadvantage ?? Boolean(enemyDef?.attackDisadvantage),
+    acPenalty: statusPayload.acPenalty ?? Number(enemyDef?.acPenalty || 0),
   };
 
   token.statuses = [
@@ -456,7 +540,7 @@ function tickCasterZones(zones, casterTokenId, logs) {
   }
 }
 
-export function advanceCombatTurn(combatDoc, tokens, zones = []) {
+export function advanceCombatTurn(combatDoc, tokens, zones = [], modifiersMap = {}) {
   const logs = [];
   const vfxEvents = [];
   if (!combatDoc.order || combatDoc.order.length === 0) {
@@ -636,22 +720,62 @@ export function advanceCombatTurn(combatDoc, tokens, zones = []) {
                 targets: [{ tokenId: candidateToken.id, text: 'EVADED!', color: '#CFF0FE', kind: 'shield' }],
               });
             } else {
+              const zoneSaveDetails = [];
+              const zoneSaveVfx = [];
+              if (z.zoneType === 'hazard' && z.onHitStatus?.id && (candidateToken.hp ?? 0) > 0) {
+                const zoneTargetMods = modifiersMap?.[candidateToken.id] || {
+                  STR: Number(candidateToken.statMods?.STR ?? 0),
+                  DEX: Number(candidateToken.statMods?.DEX ?? candidateToken.dexMod ?? 0),
+                  CON: Number(candidateToken.statMods?.CON ?? 0),
+                  INT: Number(candidateToken.statMods?.INT ?? 0),
+                  WIS: Number(candidateToken.statMods?.WIS ?? 0),
+                  CHA: Number(candidateToken.statMods?.CHA ?? 0),
+                };
+                resolveAutoStatusSave({
+                  casterToken: tokens.find((t) => t.id === z.casterTokenId) || null,
+                  target: candidateToken,
+                  onHitStatus: z.onHitStatus,
+                  overrideDc: Number(z.dc || 12),
+                  targetMods: zoneTargetMods,
+                  isTargetOwnTurn: false,
+                  allTokens: tokens,
+                  details: zoneSaveDetails,
+                  vfxTargets: zoneSaveVfx,
+                });
+              }
+              const zoneDetailParts = [
+                `ทอย ${zDmg.breakdown} (เหลือ HP ${candidateToken.hp}/${candidateToken.maxHp})${dmgRes.channelInterrupted ? ' · 🎼 ขัดจังหวะการร่าย!' : ''}`,
+                ...zoneSaveDetails,
+              ];
               logs.push(
                 createLogEntry({
                   type: 'cast',
                   actorName: candidateToken.name,
                   actorColor: z.color,
                   title: `${z.icon} อาณาเขต ${z.name} ทำงาน -${dmgRes.finalDamage} HP`,
-                  detail: `ทอย ${zDmg.breakdown} (เหลือ HP ${candidateToken.hp}/${candidateToken.maxHp})${dmgRes.channelInterrupted ? ' · 🎼 ขัดจังหวะการร่าย!' : ''}`,
+                  detail: zoneDetailParts.join(' · '),
                   total: dmgRes.finalDamage,
                 })
               );
+              if (zoneSaveVfx.length > 0) {
+                vfxEvents.push({
+                  id: crypto.randomUUID(),
+                  casterId: candidateToken.id,
+                  color: zoneSaveVfx[0].color || z.color,
+                  style: '',
+                  sfx: '',
+                  center: { col: candidateToken.col, row: candidateToken.row },
+                  casterRoll: null,
+                  preSnapshots: { casterMove: null, targets: [] },
+                  targets: zoneSaveVfx,
+                });
+              }
               vfxEvents.push({
                 id: crypto.randomUUID(),
                 casterId: candidateToken.id,
                 color: z.color,
-                style: 'wrath_of_lightning',
-                sfx: 'wrath_of_lightning',
+                style: z.zoneType === 'hazard' ? 'monster_magic_blast3x3' : 'wrath_of_lightning',
+                sfx: z.zoneType === 'hazard' ? 'monster_magic_blight_zone' : 'wrath_of_lightning',
                 origin: { col: z.col, row: Math.max(0, z.row - 2) },
                 center: { col: candidateToken.col, row: candidateToken.row },
                 path: [{ tokenId: candidateToken.id, col: candidateToken.col, row: candidateToken.row }],
@@ -1155,7 +1279,10 @@ export function resolveAbilityCast({
       (isHostileCast && hadStealthBeforeCast) ||
       allyFollowUpReady
   );
-  const hasDisSource = Boolean(rollMode === 'dis' || primaryHasStealth);
+  const casterHasAttackDis = (casterToken.statuses || []).some((st) =>
+    Boolean(st.attackDisadvantage ?? getEnemyStatusDef(st.id)?.attackDisadvantage)
+  );
+  const hasDisSource = Boolean(rollMode === 'dis' || primaryHasStealth || casterHasAttackDis);
 
   let effectiveMode = 'normal';
   if (hasAvsSource && hasDisSource) {
@@ -1467,7 +1594,7 @@ export function resolveAbilityCast({
           );
         }
       } else {
-        hit = attackRoll.isNat20 || (!attackRoll.isNat1 && attackRoll.total >= (target.ac || 12));
+        hit = attackRoll.isNat20 || (!attackRoll.isNat1 && attackRoll.total >= getEffectiveTargetAc(target));
         if (!hit) {
           details.push(`${target.name} หลบพ้น (MISS!)`);
         }
@@ -1499,11 +1626,12 @@ export function resolveAbilityCast({
       }
       const extraMissHits = Math.max(1, Math.min(3, Number(ability.flags?.hitCount || 1)));
       if (extraMissHits > 1 && rollSpec.effectType === 'damage' && rollSpec.effectDice && isEnemy) {
+        let landedExtraMissHit = false;
         for (let hitIdx = 2; hitIdx <= extraMissHits; hitIdx++) {
           if ((target.hp ?? 0) <= 0) break;
           const mod2 = Number(statModifiers[rollSpec.casterStat] ?? 0);
           const roll2 = rollD20({ mod: mod2, mode: effectiveMode, statKey: rollSpec.casterStat || 'STR' });
-          const hit2 = roll2.isNat20 || (!roll2.isNat1 && roll2.total >= (target.ac || 12));
+          const hit2 = roll2.isNat20 || (!roll2.isNat1 && roll2.total >= getEffectiveTargetAc(target));
           if (!hit2) {
             details.push('จังหวะ ' + hitIdx + ' พลาด (' + roll2.breakdown + ')');
             vfxTargets.push({ tokenId: target.id, text: 'MISS #' + hitIdx, color: '#E2E8F0', kind: 'miss' });
@@ -1521,6 +1649,7 @@ export function resolveAbilityCast({
             details.push('จังหวะ ' + hitIdx + ' ถูกเงาหลบหลีก');
             vfxTargets.push({ tokenId: target.id, text: 'EVADED!', color: '#CFF0FE', kind: 'shield' });
           } else {
+            landedExtraMissHit = true;
             details.push('จังหวะ ' + hitIdx + ' (' + roll2.breakdown + ') -' + res2.finalDamage + ' HP');
             vfxTargets.push({
               tokenId: target.id,
@@ -1529,6 +1658,19 @@ export function resolveAbilityCast({
               kind: roll2.isNat20 ? 'crit' : 'damage',
             });
           }
+        }
+        if (landedExtraMissHit && ability.onHitStatus && (target.hp ?? 0) > 0) {
+          resolveAutoStatusSave({
+            casterToken,
+            target,
+            onHitStatus: ability.onHitStatus,
+            casterStatMod: Number(statModifiers[rollSpec.casterStat || 'STR'] ?? 0),
+            targetMods,
+            isTargetOwnTurn,
+            allTokens,
+            details,
+            vfxTargets,
+          });
         }
       }
       continue;
@@ -1614,6 +1756,19 @@ export function resolveAbilityCast({
       if (dmgRes.wokeUpNames.length > 0) {
         details.push(`หลุดจาก ${dmgRes.wokeUpNames.join(', ')}`);
       }
+      if ((ability.flags?.lifestealRatio || 0) > 0 && dmgRes.finalDamage > 0 && (casterToken.hp ?? 0) > 0) {
+        const drainAmt = Math.max(1, Math.floor(dmgRes.finalDamage * Number(ability.flags.lifestealRatio)));
+        const healedCaster = applyHealToToken(casterToken, drainAmt);
+        if (healedCaster > 0) {
+          details.push(`🩸 ${casterToken.name} สูบพลังฟื้น +${healedCaster} HP`);
+          vfxTargets.push({
+            tokenId: casterToken.id,
+            text: `+${healedCaster} HP`,
+            color: '#6EE7B7',
+            kind: 'heal',
+          });
+        }
+      }
 
       vfxTargets.push({
         tokenId: target.id,
@@ -1658,6 +1813,20 @@ export function resolveAbilityCast({
             });
           }
         }
+      }
+
+      if (ability.onHitStatus && isEnemy && (target.hp ?? 0) > 0) {
+        resolveAutoStatusSave({
+          casterToken,
+          target,
+          onHitStatus: ability.onHitStatus,
+          casterStatMod: Number(statModifiers[rollSpec.casterStat || 'STR'] ?? 0),
+          targetMods,
+          isTargetOwnTurn,
+          allTokens,
+          details,
+          vfxTargets,
+        });
       }
 
       if ((ability.flags?.pullFt || 0) > 0 && (target.hp ?? 0) > 0) {
@@ -1776,6 +1945,18 @@ export function resolveAbilityCast({
       }
 
       vfxTargets.push({ tokenId: target.id, text: `🛡️ +${shVal}`, color: '#6EE7B7', kind: 'shield' });
+    } else if (effType === 'status_only' && isEnemy && ability.onHitStatus && (target.hp ?? 0) > 0) {
+      resolveAutoStatusSave({
+        casterToken,
+        target,
+        onHitStatus: ability.onHitStatus,
+        casterStatMod: Number(statModifiers[rollSpec.casterStat || 'CHA'] ?? 0),
+        targetMods,
+        isTargetOwnTurn,
+        allTokens,
+        details,
+        vfxTargets,
+      });
     }
 
     if (ability.statusApplied && (isEnemy || ability.targeting?.affects !== 'enemies') && (target.hp ?? 0) > 0) {
@@ -1869,13 +2050,15 @@ export function resolveAbilityCast({
       details.push(`🛡️ กาง${domeZone.name} 5×5 (AC โล่ ${domeAc} · อยู่ตลอดจนกว่าจะแตก)`);
     } else {
       const isAncientTree = ability.id === 'wrath_of_the_ancient_tree' || rollSpec.effectType === 'domain';
+      const isHazardZone = Boolean(ability.flags?.spawnHazardZone);
+      const hazardStatusDef = isHazardZone ? getEnemyStatusDef(ability.onHitStatus?.id) : null;
       const nextZone = {
         id: crypto.randomUUID(),
         abilityId: ability.id,
-        zoneType: 'domain',
+        zoneType: isHazardZone ? 'hazard' : 'domain',
         name: ability.nameTh,
-        icon: isAncientTree ? '🌳' : '🌩️',
-        color: ability.vfxColor || (isAncientTree ? '#C084FC' : '#FFD758'),
+        icon: isHazardZone ? (hazardStatusDef?.icon || '☣️') : isAncientTree ? '🌳' : '🌩️',
+        color: ability.vfxColor || (isHazardZone ? '#4ADE80' : isAncientTree ? '#C084FC' : '#FFD758'),
         col: centerCol,
         row: centerRow,
         radiusFt: targeting.radiusFt ?? 2,
@@ -1886,9 +2069,12 @@ export function resolveAbilityCast({
         domeAc: 0,
         ensnareEnemies: Boolean(ability.flags?.zoneEnsnareEnemies),
         healAlliesDice: ability.flags?.zoneHealAllies || '',
-        damageEnemiesDice: isAncientTree ? '' : '1d6',
-        applyConductive: !isAncientTree,
-        dc: attackRoll?.total || 14,
+        damageEnemiesDice: isHazardZone ? (rollSpec.effectDice || '1d8') : isAncientTree ? '' : '1d6',
+        applyConductive: !isAncientTree && !isHazardZone,
+        dc: isHazardZone
+          ? computeStatusSaveDC(ability.onHitStatus, Number(statModifiers[rollSpec.casterStat || 'INT'] ?? 0))
+          : attackRoll?.total || 14,
+        onHitStatus: isHazardZone && ability.onHitStatus ? { ...ability.onHitStatus } : null,
       };
 
       for (let i = zones.length - 1; i >= 0; i--) {

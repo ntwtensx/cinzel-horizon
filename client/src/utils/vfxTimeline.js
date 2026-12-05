@@ -25,6 +25,13 @@ export const HEAVY_STYLES = new Set([
   'monster_phys_double_hit',
   'monster_phys_dash_strike',
   'monster_phys_cleave2x2',
+  'monster_magic_plague_chain',
+  'monster_magic_blight_zone',
+  'monster_magic_soul_siphon',
+  'monster_phys_piercing_shot',
+  'monster_phys_snaring_hook',
+  'monster_phys_earthshaker',
+  'monster_tact_dread_howl',
 ]);
 
 const FAST_CHARGE_STYLES = new Set([
@@ -36,6 +43,10 @@ const FAST_CHARGE_STYLES = new Set([
   'monster_phys_double_hit',
   'monster_phys_dash_strike',
   'monster_phys_cleave2x2',
+  'monster_phys_piercing_shot',
+  'monster_phys_snaring_hook',
+  'monster_tact_abyssal_ward',
+  'monster_tact_shadow_prowl',
 ]);
 
 export function resolveRollOutcome(vfx) {
@@ -138,6 +149,24 @@ function getImpactOffsetMs(style, outcome) {
       return 230;
     case 'monster_phys_cleave2x2':
       return 140;
+    case 'monster_magic_plague_chain':
+      return 240;
+    case 'monster_magic_blight_zone':
+      return 280;
+    case 'monster_magic_soul_siphon':
+      return 220;
+    case 'monster_phys_piercing_shot':
+      return 170;
+    case 'monster_phys_snaring_hook':
+      return 210;
+    case 'monster_phys_earthshaker':
+      return 160;
+    case 'monster_tact_dread_howl':
+      return 200;
+    case 'monster_tact_abyssal_ward':
+      return 220;
+    case 'monster_tact_shadow_prowl':
+      return 180;
 
     default:
       return 220;

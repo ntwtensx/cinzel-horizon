@@ -614,4 +614,309 @@ export const SFX_MONSTER_HANDLERS = {
       soft: true,
     });
   },
+
+  // เวทย์ 6: คำสาปชิ่งวิญญาณ (Plague Chain)
+  monster_magic_plague_chain(engine) {
+    [0, 0.12, 0.24].forEach((t, i) => {
+      playLaserZip(engine, {
+        start: t,
+        startFreq: 2100 + i * 320,
+        endFreq: 260 + i * 60,
+        duration: 0.18,
+        gain: 0.14 - i * 0.015,
+        wet: 0.58,
+      });
+      playTeslaBuzz(engine, {
+        start: t + 0.03,
+        duration: 0.24,
+        startFreq: 160 + i * 24,
+        endFreq: 84,
+        chopHz: 52,
+        gain: 0.12,
+        wet: 0.5,
+      });
+    });
+    playSparkleScatter(engine, {
+      start: 0.18,
+      span: 0.45,
+      count: 6,
+      notes: [392, 466.16, 587.33, 698.46],
+      gain: 0.045,
+      duration: 0.36,
+      style: 'chime',
+      wet: 0.78,
+    });
+  },
+
+  // เวทย์ 7: อาณาเขตต้องสาป (Blight Zone)
+  monster_magic_blight_zone(engine) {
+    playAirWhoosh(engine, {
+      start: 0,
+      duration: 0.55,
+      startFreq: 420,
+      peakFreq: 1180,
+      endFreq: 180,
+      q: 1.5,
+      gain: 0.2,
+      wet: 0.68,
+    });
+    playCosmosPad(engine, {
+      freq: 98.0,
+      endFreq: 73.42,
+      start: 0.05,
+      duration: 1.05,
+      attack: 0.12,
+      gain: 0.14,
+      wet: 0.85,
+    });
+    playTeslaBuzz(engine, {
+      start: 0.08,
+      duration: 0.65,
+      startFreq: 112,
+      endFreq: 54,
+      chopHz: 26,
+      gain: 0.14,
+      wet: 0.6,
+    });
+    playSparkleScatter(engine, {
+      start: 0.2,
+      span: 0.7,
+      count: 8,
+      notes: [277.18, 311.13, 369.99, 415.3],
+      gain: 0.04,
+      duration: 0.34,
+      style: 'chime',
+      wet: 0.8,
+    });
+  },
+
+  // เวทย์ 8: มนต์สูบชีวา (Soul Siphon)
+  monster_magic_soul_siphon(engine) {
+    playVacuumSuck(engine, {
+      start: 0,
+      duration: 0.48,
+      startFreq: 1650,
+      endFreq: 190,
+      gain: 0.2,
+      wet: 0.55,
+    });
+    playCosmosPad(engine, {
+      freq: 185.0,
+      endFreq: 293.66,
+      start: 0.14,
+      duration: 0.82,
+      attack: 0.12,
+      gain: 0.11,
+      wet: 0.84,
+    });
+    playGlassHarmonica(engine, {
+      freq: 440,
+      start: 0.32,
+      duration: 0.58,
+      attack: 0.06,
+      gain: 0.075,
+      wet: 0.86,
+    });
+    playCrystalChime(engine, {
+      freq: 659.25,
+      start: 0.42,
+      duration: 0.55,
+      gain: 0.075,
+      wet: 0.85,
+    });
+  },
+
+  // กายภาพ 4: ศรพิฆาตระยะไกล (Piercing Shot)
+  monster_phys_piercing_shot(engine) {
+    playAirWhoosh(engine, {
+      start: 0,
+      duration: 0.18,
+      startFreq: 2600,
+      peakFreq: 4200,
+      endFreq: 950,
+      q: 2.2,
+      gain: 0.22,
+      wet: 0.34,
+    });
+    playLaserZip(engine, {
+      start: 0.02,
+      startFreq: 3100,
+      endFreq: 480,
+      duration: 0.16,
+      gain: 0.14,
+      wet: 0.35,
+    });
+    playTeslaBuzz(engine, {
+      start: 0.14,
+      duration: 0.16,
+      startFreq: 155,
+      endFreq: 52,
+      chopHz: 60,
+      gain: 0.18,
+      wet: 0.32,
+    });
+  },
+
+  // กายภาพ 5: โซ่กระชากเหยื่อ (Snaring Hook)
+  monster_phys_snaring_hook(engine) {
+    playAirWhoosh(engine, {
+      start: 0,
+      duration: 0.19,
+      startFreq: 1200,
+      peakFreq: 2600,
+      endFreq: 520,
+      q: 1.8,
+      gain: 0.2,
+      wet: 0.42,
+    });
+    playCrystalChime(engine, {
+      freq: 1240,
+      start: 0.13,
+      duration: 0.22,
+      gain: 0.11,
+      wet: 0.42,
+    });
+    playVacuumSuck(engine, {
+      start: 0.22,
+      duration: 0.32,
+      startFreq: 1400,
+      endFreq: 210,
+      gain: 0.2,
+      wet: 0.45,
+    });
+    playTeslaBuzz(engine, {
+      start: 0.16,
+      duration: 0.32,
+      startFreq: 195,
+      endFreq: 78,
+      chopHz: 42,
+      gain: 0.13,
+      wet: 0.4,
+    });
+  },
+
+  // กายภาพ 6: กระทืบปฐพีสั่นสะเทือน (Earthshaker Slam)
+  monster_phys_earthshaker(engine) {
+    playAirWhoosh(engine, {
+      start: 0,
+      duration: 0.28,
+      startFreq: 680,
+      peakFreq: 260,
+      endFreq: 70,
+      q: 1.1,
+      gain: 0.28,
+      wet: 0.56,
+    });
+    playTeslaBuzz(engine, {
+      start: 0.04,
+      duration: 0.62,
+      startFreq: 86,
+      endFreq: 32,
+      chopHz: 24,
+      gain: 0.24,
+      wet: 0.58,
+    });
+    playCosmosPad(engine, {
+      freq: 65.41,
+      endFreq: 41.2,
+      start: 0.05,
+      duration: 0.72,
+      attack: 0.02,
+      gain: 0.18,
+      wet: 0.66,
+    });
+  },
+
+  // ยุทธวิธี 1: เสียงคำรามสะท้านขวัญ (Dread Howl)
+  monster_tact_dread_howl(engine) {
+    playCosmosPad(engine, {
+      freq: 138.59,
+      endFreq: 69.3,
+      start: 0,
+      duration: 1.05,
+      attack: 0.06,
+      gain: 0.16,
+      wet: 0.82,
+    });
+    playTeslaBuzz(engine, {
+      start: 0.03,
+      duration: 0.86,
+      startFreq: 168,
+      endFreq: 62,
+      chopHz: 34,
+      gain: 0.2,
+      wet: 0.68,
+    });
+    playAirWhoosh(engine, {
+      start: 0.06,
+      duration: 0.72,
+      startFreq: 380,
+      peakFreq: 1650,
+      endFreq: 220,
+      q: 1.7,
+      gain: 0.2,
+      wet: 0.72,
+    });
+  },
+
+  // ยุทธวิธี 2: เกราะอสูร (Abyssal Ward)
+  monster_tact_abyssal_ward(engine) {
+    playCosmosPad(engine, {
+      freq: 196.0,
+      endFreq: 293.66,
+      start: 0,
+      duration: 0.82,
+      attack: 0.08,
+      gain: 0.13,
+      wet: 0.8,
+    });
+    [392.0, 493.88, 587.33].forEach((freq, i) => {
+      playCrystalChime(engine, {
+        freq,
+        start: 0.05 + i * 0.07,
+        duration: 0.62,
+        gain: 0.085,
+        wet: 0.84,
+      });
+    });
+    playGlassHarmonica(engine, {
+      freq: 783.99,
+      start: 0.18,
+      duration: 0.66,
+      attack: 0.04,
+      gain: 0.07,
+      wet: 0.88,
+    });
+  },
+
+  // ยุทธวิธี 3: ม่านเงาพรางตัว (Shadow Prowl)
+  monster_tact_shadow_prowl(engine) {
+    playVacuumSuck(engine, {
+      start: 0,
+      duration: 0.42,
+      startFreq: 1900,
+      endFreq: 220,
+      gain: 0.18,
+      wet: 0.68,
+    });
+    playAirWhoosh(engine, {
+      start: 0.08,
+      duration: 0.55,
+      startFreq: 920,
+      peakFreq: 420,
+      endFreq: 140,
+      q: 1.8,
+      gain: 0.16,
+      wet: 0.78,
+    });
+    playCosmosPad(engine, {
+      freq: 123.47,
+      endFreq: 92.5,
+      start: 0.1,
+      duration: 0.78,
+      attack: 0.1,
+      gain: 0.1,
+      wet: 0.85,
+    });
+  },
 };

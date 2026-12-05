@@ -25,6 +25,7 @@ import {
   Pencil,
   Plus,
   Search,
+  Shield,
   Sparkles,
   Sun,
   Swords,
@@ -36,6 +37,7 @@ import {
   X,
 } from 'lucide-react';
 import { LIGHT_PRESETS } from '@shared/mapPresets.js';
+import { ENEMY_STATUS_CATALOG, ENEMY_STATUS_MAP } from '@shared/statusCatalog.js';
 import {
   TOKEN_COLOR_CHOICES,
   TOKEN_FORGE_LIMITS,
@@ -407,6 +409,7 @@ export default function TokenForgeModal({
         effectDice: tpl.defaultDice,
         rangeFt: tpl.defaultRangeFt,
         maxUses: tpl.defaultMaxUses || 0,
+        onHitStatus: tpl.defaultOnHitStatus ? { ...tpl.defaultOnHitStatus } : null,
       };
       return { ...prev, abilities: [...list, nextItem] };
     });
@@ -1340,6 +1343,7 @@ export default function TokenForgeModal({
                           {[
                             { key: 'magic', label: 'หมวดเวทย์', accent: '#C084FC', Icon: Sparkles },
                             { key: 'physical', label: 'หมวดกายภาพ', accent: '#FDBA74', Icon: Swords },
+                            { key: 'tactical', label: 'หมวดยุทธวิธี', accent: '#38BDF8', Icon: Shield },
                           ].map(({ key, label, accent, Icon }) => (
                             <div key={key} style={{ display: 'grid', gap: 4 }}>
                               <div
@@ -1420,7 +1424,12 @@ export default function TokenForgeModal({
                               const tpl = MONSTER_TEMPLATE_MAP[ab.templateId];
                               if (!tpl) return null;
                               const isLine = tpl.targeting?.shape === 'line';
+                              const isSelf = tpl.targeting?.shape === 'self';
+                              const isSelfAura = tpl.targeting?.shape === 'self_aura';
                               const isHeal = tpl.roll?.effectType === 'heal';
+                              const isShield = tpl.roll?.effectType === 'shield';
+                              const isNoDice = Boolean(tpl.noDice);
+                              const statusDef = ab.onHitStatus?.id ? ENEMY_STATUS_MAP[ab.onHitStatus.id] : null;
                               const colorHex = ab.vfxColor || tpl.defaultColor;
 
                               return (
@@ -1448,7 +1457,7 @@ export default function TokenForgeModal({
                                         background: `${colorHex}1A`,
                                       }}
                                     >
-                                      {isHeal ? <Heart size={10} /> : tpl.categoryGroup === 'magic' ? <Sparkles size={10} /> : <Swords size={10} />}
+                                      {isHeal ? <Heart size={10} /> : tpl.categoryGroup === 'tactical' ? <Shield size={10} /> : tpl.categoryGroup === 'magic' ? <Sparkles size={10} /> : <Swords size={10} />}
                                       <span>{tpl.tier}</span>
                                     </span>
 
@@ -1509,25 +1518,41 @@ export default function TokenForgeModal({
                                   </div>
 
                                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(96px, 1fr))', gap: 6 }}>
-                                    <label style={{ display: 'grid', gap: 2, fontSize: '0.66rem', color: isHeal ? '#6EE7B7' : '#FDA4AF', fontWeight: 700 }}>
-                                      <span>{isHeal ? 'ลูกเต๋าฮีล' : 'ลูกเต๋าดาเมจ'}</span>
-                                      <input
-                                        type="text"
-                                        className="input-cozy font-display"
-                                        value={ab.effectDice}
-                                        onChange={(e) =>
-                                          handleUpdateMonsterAbility(ab.id, {
-                                            effectDice: e.target.value.replace(/[^0-9dD+-]/g, '').slice(0, 14),
-                                          })
-                                        }
-                                        placeholder={tpl.defaultDice}
-                                        style={{ padding: '5px 7px', fontSize: '0.78rem', textAlign: 'center' }}
-                                      />
+                                    <label style={{ display: 'grid', gap: 2, fontSize: '0.66rem', color: isHeal || isShield ? '#6EE7B7' : '#FDA4AF', fontWeight: 700 }}>
+                                      <span>{isNoDice ? 'ผลสกิล' : isHeal ? 'ลูกเต๋าฮีล' : isShield ? 'ลูกเต๋าโล่' : 'ลูกเต๋าดาเมจ'}</span>
+                                      {isNoDice ? (
+                                        <div
+                                          style={{
+                                            padding: '5px 7px',
+                                            borderRadius: 8,
+                                            fontSize: '0.71rem',
+                                            textAlign: 'center',
+                                            color: '#E9D5FF',
+                                            background: 'rgba(168, 85, 247, 0.14)',
+                                            border: '1px solid rgba(192, 132, 252, 0.35)',
+                                          }}
+                                        >
+                                          {tpl.flags?.saveOnly ? 'ทอย Save' : 'บัฟตัวเอง'}
+                                        </div>
+                                      ) : (
+                                        <input
+                                          type="text"
+                                          className="input-cozy font-display"
+                                          value={ab.effectDice}
+                                          onChange={(e) =>
+                                            handleUpdateMonsterAbility(ab.id, {
+                                              effectDice: e.target.value.replace(/[^0-9dD+-]/g, '').slice(0, 14),
+                                            })
+                                          }
+                                          placeholder={tpl.defaultDice}
+                                          style={{ padding: '5px 7px', fontSize: '0.78rem', textAlign: 'center' }}
+                                        />
+                                      )}
                                     </label>
 
                                     <label style={{ display: 'grid', gap: 2, fontSize: '0.66rem', color: '#7DD3FC', fontWeight: 700 }}>
-                                      <span>ระยะ ft</span>
-                                      {isLine ? (
+                                      <span>{isSelfAura ? 'รัศมีรอบตัว ft' : 'ระยะ ft'}</span>
+                                      {isLine || isSelf ? (
                                         <div
                                           style={{
                                             padding: '5px 7px',
@@ -1539,7 +1564,7 @@ export default function TokenForgeModal({
                                             border: '1px solid rgba(56, 189, 248, 0.35)',
                                           }}
                                         >
-                                          สุดขอบแมพ
+                                          {isLine ? 'สุดขอบแมพ' : 'ใส่ตัวเอง'}
                                         </div>
                                       ) : (
                                         <input
@@ -1549,13 +1574,14 @@ export default function TokenForgeModal({
                                           value={String(ab.rangeFt ?? tpl.defaultRangeFt)}
                                           onChange={(e) => {
                                             const rawNum = sanitizeIntDraft(e.target.value, false);
+                                            const maxR = isSelfAura ? 5 : 12;
                                             handleUpdateMonsterAbility(ab.id, {
-                                              rangeFt: rawNum === '' ? '' : Math.max(1, Math.min(12, Number(rawNum))),
+                                              rangeFt: rawNum === '' ? '' : Math.max(1, Math.min(maxR, Number(rawNum))),
                                             });
                                           }}
                                           onBlur={() =>
                                             handleUpdateMonsterAbility(ab.id, {
-                                              rangeFt: parseClampedInt(ab.rangeFt, tpl.defaultRangeFt, 1, 12),
+                                              rangeFt: parseClampedInt(ab.rangeFt, tpl.defaultRangeFt, 1, isSelfAura ? 5 : 12),
                                             })
                                           }
                                           style={{ padding: '5px 7px', fontSize: '0.78rem', textAlign: 'center' }}
@@ -1654,6 +1680,138 @@ export default function TokenForgeModal({
                                       </label>
                                     </div>
                                   </div>
+
+                                  {tpl.allowOnHitStatus && (
+                                    <div
+                                      style={{
+                                        display: 'grid',
+                                        gap: 6,
+                                        padding: '7px 8px',
+                                        borderRadius: 8,
+                                        background: 'rgba(255, 255, 255, 0.03)',
+                                        border: statusDef
+                                          ? `1px solid ${statusDef.color}55`
+                                          : '1px solid rgba(255, 255, 255, 0.08)',
+                                      }}
+                                    >
+                                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                                        <span style={{ fontSize: '0.65rem', fontWeight: 700, color: statusDef ? statusDef.color : '#CBD5E1' }}>
+                                          สถานะแถมท้าย (Auto Save)
+                                        </span>
+                                        <select
+                                          className="input-cozy"
+                                          value={ab.onHitStatus?.id || ''}
+                                          onChange={(e) => {
+                                            const nextId = e.target.value;
+                                            if (!nextId) {
+                                              handleUpdateMonsterAbility(ab.id, { onHitStatus: null });
+                                              return;
+                                            }
+                                            const nextDef = ENEMY_STATUS_MAP[nextId];
+                                            handleUpdateMonsterAbility(ab.id, {
+                                              onHitStatus: {
+                                                id: nextId,
+                                                dc: Number(ab.onHitStatus?.dc || 0),
+                                                durationTurns: nextDef?.defaultDuration || 1,
+                                                dotDice: nextDef?.hasDot ? nextDef.defaultDotDice : '',
+                                              },
+                                            });
+                                          }}
+                                          style={{ flex: '1 1 140px', padding: '4px 7px', fontSize: '0.73rem' }}
+                                        >
+                                          {!tpl.flags?.saveOnly && <option value="">ไม่มีสถานะ</option>}
+                                          {ENEMY_STATUS_CATALOG.map((st) => (
+                                            <option key={st.id} value={st.id}>
+                                              {st.icon} {st.label} (ต้าน {st.saveStat})
+                                            </option>
+                                          ))}
+                                        </select>
+                                      </div>
+
+                                      {statusDef && (
+                                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(84px, 1fr))', gap: 6 }}>
+                                          <label style={{ display: 'grid', gap: 2, fontSize: '0.63rem', color: '#93C5FD', fontWeight: 700 }}>
+                                            <span>Save DC (0=ออโต้)</span>
+                                            <input
+                                              type="text"
+                                              inputMode="numeric"
+                                              className="input-cozy font-display"
+                                              value={String(ab.onHitStatus?.dc ?? 0)}
+                                              onChange={(e) => {
+                                                const rawNum = sanitizeIntDraft(e.target.value, false);
+                                                const val = rawNum === '' ? 0 : Math.min(20, Number(rawNum));
+                                                handleUpdateMonsterAbility(ab.id, {
+                                                  onHitStatus: { ...ab.onHitStatus, dc: val },
+                                                });
+                                              }}
+                                              onBlur={() => {
+                                                const cur = Number(ab.onHitStatus?.dc || 0);
+                                                const safeDc = cur <= 0 ? 0 : Math.max(8, Math.min(20, cur));
+                                                handleUpdateMonsterAbility(ab.id, {
+                                                  onHitStatus: { ...ab.onHitStatus, dc: safeDc },
+                                                });
+                                              }}
+                                              style={{ padding: '4px 6px', fontSize: '0.74rem', textAlign: 'center' }}
+                                            />
+                                          </label>
+
+                                          <label style={{ display: 'grid', gap: 2, fontSize: '0.63rem', color: '#FDE68A', fontWeight: 700 }}>
+                                            <span>นานกี่เทิร์น (1-{statusDef.maxDuration})</span>
+                                            <input
+                                              type="text"
+                                              inputMode="numeric"
+                                              className="input-cozy font-display"
+                                              value={String(ab.onHitStatus?.durationTurns ?? statusDef.defaultDuration)}
+                                              onChange={(e) => {
+                                                const rawNum = sanitizeIntDraft(e.target.value, false);
+                                                handleUpdateMonsterAbility(ab.id, {
+                                                  onHitStatus: {
+                                                    ...ab.onHitStatus,
+                                                    durationTurns: rawNum === '' ? '' : Math.max(1, Math.min(statusDef.maxDuration, Number(rawNum))),
+                                                  },
+                                                });
+                                              }}
+                                              onBlur={() =>
+                                                handleUpdateMonsterAbility(ab.id, {
+                                                  onHitStatus: {
+                                                    ...ab.onHitStatus,
+                                                    durationTurns: parseClampedInt(
+                                                      ab.onHitStatus?.durationTurns,
+                                                      statusDef.defaultDuration,
+                                                      1,
+                                                      statusDef.maxDuration
+                                                    ),
+                                                  },
+                                                })
+                                              }
+                                              style={{ padding: '4px 6px', fontSize: '0.74rem', textAlign: 'center' }}
+                                            />
+                                          </label>
+
+                                          {statusDef.hasDot && (
+                                            <label style={{ display: 'grid', gap: 2, fontSize: '0.63rem', color: statusDef.color, fontWeight: 700 }}>
+                                              <span>ดาเมจต้นเทิร์น</span>
+                                              <input
+                                                type="text"
+                                                className="input-cozy font-display"
+                                                value={ab.onHitStatus?.dotDice || statusDef.defaultDotDice}
+                                                onChange={(e) =>
+                                                  handleUpdateMonsterAbility(ab.id, {
+                                                    onHitStatus: {
+                                                      ...ab.onHitStatus,
+                                                      dotDice: e.target.value.replace(/[^0-9dD+-]/g, '').slice(0, 12),
+                                                    },
+                                                  })
+                                                }
+                                                placeholder={statusDef.defaultDotDice}
+                                                style={{ padding: '4px 6px', fontSize: '0.74rem', textAlign: 'center' }}
+                                              />
+                                            </label>
+                                          )}
+                                        </div>
+                                      )}
+                                    </div>
+                                  )}
 
                                   <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>
                                     {tpl.summary}

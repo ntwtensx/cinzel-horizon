@@ -101,7 +101,8 @@ function isMeleeAbility(ability) {
     ability.id === 'monster_strike' ||
     ability.vfxStyle === 'monster_phys_double_hit' ||
     ability.vfxStyle === 'monster_phys_dash_strike' ||
-    ability.vfxStyle === 'monster_phys_cleave2x2'
+    ability.vfxStyle === 'monster_phys_cleave2x2' ||
+    ability.vfxStyle === 'monster_phys_earthshaker'
   ) {
     return true;
   }
@@ -1268,7 +1269,8 @@ export function registerCombatSocket(io, socket) {
       }
 
       if (!Array.isArray(map.zones)) map.zones = [];
-      const { activeEntry, logs, vfxEvents } = advanceCombatTurn(combat, map.tokens, map.zones);
+      const turnModifiersMap = await buildModifiersMapForTokens(map.tokens);
+      const { activeEntry, logs, vfxEvents } = advanceCombatTurn(combat, map.tokens, map.zones, turnModifiersMap);
       appendLogs(combat, logs);
 
       map.markModified('tokens');

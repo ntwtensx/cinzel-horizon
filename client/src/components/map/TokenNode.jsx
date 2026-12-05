@@ -356,6 +356,10 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
     const isAstralStasis = activeSet.has('astral_stasis');
     const isValor = activeSet.has('valor_avs');
     const isDazed = activeSet.has('mesmerized') || activeSet.has('stunned');
+    const isPoisoned = activeSet.has('poisoned');
+    const isBurning = activeSet.has('burning');
+    const isFrightened = activeSet.has('frightened');
+    const isSundered = activeSet.has('sundered');
 
     if (
       !hasElectric &&
@@ -365,7 +369,11 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       !isShadowEvade &&
       !isAstralStasis &&
       !isValor &&
-      !isDazed
+      !isDazed &&
+      !isPoisoned &&
+      !isBurning &&
+      !isFrightened &&
+      !isSundered
     ) {
       return;
     }
@@ -654,6 +662,129 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
           });
           st.node.rotation(sec * 160);
         }
+      });
+    }
+
+    if (isPoisoned) {
+      const poisonMist = getAuraMistSprite('#84CC16');
+      const bubbles = [];
+      for (let i = 0; i < 4; i++) {
+        if (poisonMist) {
+          const puff = new Konva.Image({
+            image: poisonMist,
+            width: 28,
+            height: 28,
+            offsetX: 14,
+            offsetY: 14,
+            opacity: 0.45,
+          });
+          root.add(puff);
+          bubbles.push({ node: puff, phase: (i / 4) * Math.PI * 2, isBubble: false });
+        }
+        const dot = new Konva.Circle({
+          radius: 2.8,
+          fill: i % 2 === 0 ? '#A3E635' : '#4ADE80',
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        root.add(dot);
+        bubbles.push({ node: dot, phase: (i / 4) * Math.PI * 2 + 0.6, isBubble: true });
+      }
+      updaters.push((t) => {
+        const sec = t / 1000;
+        for (const b of bubbles) {
+          if (b.isBubble) {
+            const cycle = ((sec * 0.75 + b.phase) % 1);
+            b.node.position({
+              x: Math.cos(b.phase * 2.1 + sec) * (radius * 0.68),
+              y: radius * 0.45 - cycle * (radius * 1.35),
+            });
+            b.node.opacity(Math.sin(cycle * Math.PI) * 0.9);
+          } else {
+            const ang = sec * 0.7 + b.phase;
+            b.node.position({
+              x: Math.cos(ang) * (radius * 0.76),
+              y: Math.sin(ang) * (radius * 0.76),
+            });
+            b.node.opacity(0.32 + (Math.sin(sec * 2.4 + b.phase) + 1) * 0.16);
+          }
+        }
+      });
+    }
+
+    if (isBurning) {
+      const fireRing = new Konva.Circle({
+        radius: radius + 3,
+        stroke: '#FB923C',
+        strokeWidth: 2.2,
+        dash: [8, 5],
+        opacity: 0.8,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      root.add(fireRing);
+      const embers = [];
+      for (let i = 0; i < 5; i++) {
+        const em = new Konva.Star({
+          numPoints: 4,
+          innerRadius: 1.5,
+          outerRadius: 4.6,
+          fill: i % 2 === 0 ? '#F97316' : '#FEF08A',
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        root.add(em);
+        embers.push({ node: em, phase: i / 5 });
+      }
+      updaters.push((t) => {
+        const sec = t / 1000;
+        fireRing.rotation(sec * 48);
+        fireRing.opacity(0.45 + (Math.sin(sec * 7) + 1) * 0.24);
+        for (const em of embers) {
+          const cycle = (sec * 1.15 + em.phase) % 1;
+          em.node.position({
+            x: Math.sin(em.phase * 12 + sec * 3.5) * (radius * 0.74),
+            y: radius * 0.55 - cycle * (radius * 1.6),
+          });
+          em.node.rotation(sec * 140);
+          em.node.opacity(Math.sin(cycle * Math.PI) * 0.95);
+        }
+      });
+    }
+
+    if (isFrightened) {
+      const fearRing = new Konva.Circle({
+        radius: radius + 4.5,
+        stroke: '#C084FC',
+        strokeWidth: 2,
+        dash: [4, 6],
+        opacity: 0.78,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      root.add(fearRing);
+      updaters.push((t) => {
+        const sec = t / 1000;
+        fearRing.radius(radius + 3.5 + Math.sin(sec * 9) * 2.2);
+        fearRing.rotation(-sec * 40);
+        fearRing.opacity(0.42 + (Math.sin(sec * 6) + 1) * 0.24);
+      });
+    }
+
+    if (isSundered) {
+      const crackRing = new Konva.Circle({
+        radius: radius + 2.5,
+        stroke: '#F87171',
+        strokeWidth: 2.6,
+        dash: [11, 7],
+        opacity: 0.85,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      root.add(crackRing);
+      updaters.push((t) => {
+        const sec = t / 1000;
+        crackRing.opacity(0.45 + (Math.sin(sec * 4.5) + 1) * 0.25);
       });
     }
 

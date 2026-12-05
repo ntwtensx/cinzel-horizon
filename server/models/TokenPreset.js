@@ -25,6 +25,7 @@ const monsterAbilitySchema = new mongoose.Schema(
     effectDice: { type: String, default: '1d8+2' },
     rangeFt: { type: Number, default: 2 },
     maxUses: { type: Number, default: 0 },
+    onHitStatus: { type: mongoose.Schema.Types.Mixed, default: null },
   },
   { _id: false }
 );

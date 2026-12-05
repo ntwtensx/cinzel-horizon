@@ -48,7 +48,9 @@ import { CHARACTER_LIST, getCharacterBlueprint } from '@shared/characters/index.
 import {
   getEffectiveMonsterAbilities,
   isMonsterBoardTargetShape,
+  isMonsterSelfShape,
 } from '@shared/monsterAbilities.js';
+import { ENEMY_STATUS_MAP } from '@shared/statusCatalog.js';
 import {
   INTERACT_RANGE_TILES,
   formatCincoin,
@@ -116,14 +118,29 @@ function getMonsterTargetingHint(ability) {
 function formatMonsterSkillMeta(ab) {
   const shape = ab?.targeting?.shape || 'single';
   const parts = [];
-  if (ab?.roll?.effectDice) parts.push((ab.roll.effectType === 'heal' ? 'ฮีล ' : 'ดาเมจ ') + ab.roll.effectDice);
+  if (ab?.roll?.effectDice) {
+    const prefix = ab.roll.effectType === 'heal' ? 'ฮีล ' : ab.roll.effectType === 'shield' ? 'โล่ ' : 'ดาเมจ ';
+    parts.push(prefix + ab.roll.effectDice);
+  } else if (ab?.roll?.effectType === 'status_only') {
+    parts.push('บังคับทอย Save');
+  }
   if (shape === 'line') parts.push('ลำแสง 3 ช่องสุดแมพ');
-  else if (shape === 'circle') parts.push('ระเบิด 3×3 · ' + (ab.targeting.rangeFt || 5) + 'ft');
+  else if (shape === 'circle') parts.push((ab?.flags?.spawnHazardZone ? 'อาณาเขต 3×3' : 'ระเบิด 3×3') + ' · ' + (ab.targeting.rangeFt || 5) + 'ft');
   else if (shape === 'tile') parts.push('วาร์ประเบิด 3×3 · ' + (ab.targeting.rangeFt || 5) + 'ft');
   else if (shape === 'box2x2') parts.push('ฟันกวาด 2×2 ด้านหน้า');
+  else if (shape === 'chain') parts.push('ชิ่งสูงสุด ' + (ab.targeting.maxTargets || 3) + ' เป้า · ' + (ab.targeting.rangeFt || 5) + 'ft');
+  else if (shape === 'self_aura') parts.push('รอบตัว รัศมี ' + (ab.targeting.radiusFt ?? 1) + 'ft');
+  else if (shape === 'self') parts.push('ใส่ตัวเอง');
   else parts.push('ระยะ ' + (ab?.targeting?.rangeFt ?? 2) + 'ft');
   if (ab?.flags?.hitCount > 1) parts.push('ตีต่อเนื่อง ' + ab.flags.hitCount + ' ที');
   if (ab?.flags?.movement === 'dash_to_target') parts.push('พุ่งประชิด');
+  if (ab?.flags?.pullFt > 0) parts.push('กระชาก ' + ab.flags.pullFt + 'ft');
+  if (ab?.flags?.lifestealRatio > 0) parts.push('สูบเลือด ' + Math.round(ab.flags.lifestealRatio * 100) + '%');
+  if (ab?.onHitStatus?.id && ENEMY_STATUS_MAP[ab.onHitStatus.id]) {
+    const stDef = ENEMY_STATUS_MAP[ab.onHitStatus.id];
+    const dcTag = ab.onHitStatus.dc >= 8 ? 'DC ' + ab.onHitStatus.dc : 'DC ออโต้';
+    parts.push(stDef.icon + ' ' + stDef.label + ' (' + stDef.saveStat + ' ' + dcTag + ')');
+  }
   return parts.join(' · ');
 }
 
@@ -562,6 +579,9 @@ export default function App() {
   const isActiveMonsterOutOfUses =
     activeMonsterUsesLeft !== null && activeMonsterUsesLeft <= 0 && !gmBypass;
   const isActiveMonsterBoardTarget = isMonsterBoardTargetShape(
+    activeMonsterAbility?.targeting?.shape
+  );
+  const isActiveMonsterSelfShape = isMonsterSelfShape(
     activeMonsterAbility?.targeting?.shape
   );
   const isArmedThisMonsterAbility = Boolean(
@@ -2325,12 +2345,19 @@ export default function App() {
                             >
                               {isHeal ? (
                                 <Heart size={12} color={abColor} />
+                              ) : ab.categoryGroup === 'tactical' ? (
+                                <Shield size={12} color={abColor} />
                               ) : isMagic ? (
                                 <Sparkles size={12} color={abColor} />
                               ) : (
                                 <Swords size={12} color={abColor} />
                               )}
                               <span>{ab.nameTh}</span>
+                              {ab.onHitStatus?.id && ENEMY_STATUS_MAP[ab.onHitStatus.id] && (
+                                <span title={`Auto Save: ${ENEMY_STATUS_MAP[ab.onHitStatus.id].label}`} style={{ fontSize: '0.68rem' }}>
+                                  {ENEMY_STATUS_MAP[ab.onHitStatus.id].icon}
+                                </span>
+                              )}
                               {usesLeft !== null && (
                                 <span className="font-display" style={{ fontSize: '0.64rem', color: '#FDE68A' }}>
                                   {usesLeft}/{ab.cost.amount}
@@ -2450,6 +2477,61 @@ export default function App() {
                             </span>
                           </button>
                         </div>
+                      ) : isActiveMonsterSelfShape ? (
+                        (() => {
+                          const isAura = activeMonsterAbility.targeting?.shape === 'self_aura';
+                          const auraR = activeMonsterAbility.targeting?.radiusFt ?? 1;
+                          const heroesInAura = isAura
+                            ? livingHeroes.filter((h) => getTokenDistanceFt(selectedToken, h) <= auraR)
+                            : [];
+                          const noTargetsInAura = isAura && heroesInAura.length === 0;
+                          const disabled = !canGmAttackSelected || isActiveMonsterOutOfUses || noTargetsInAura;
+                          const abColor = activeMonsterAbility.vfxColor || '#38BDF8';
+                          return (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+                              <button
+                                type="button"
+                                className="btn-gold"
+                                disabled={disabled}
+                                onClick={() =>
+                                  socketActions.castAbility({
+                                    roomCode: room.code,
+                                    casterTokenId: selectedToken.id,
+                                    abilityId: activeMonsterAbility.id,
+                                    targetTokenId: selectedToken.id,
+                                    customAbility: activeMonsterAbility,
+                                    rollMode: monsterRollMode,
+                                    gmBypass,
+                                  })
+                                }
+                                style={{
+                                  minHeight: 36,
+                                  padding: '6px 13px',
+                                  fontSize: '0.75rem',
+                                  fontWeight: 800,
+                                  display: 'inline-flex',
+                                  alignItems: 'center',
+                                  gap: 6,
+                                  opacity: disabled ? 0.42 : 1,
+                                  background: `linear-gradient(135deg, ${abColor}, #1E1B2E)`,
+                                  borderColor: abColor,
+                                  color: '#FFFBEB',
+                                }}
+                              >
+                                {activeMonsterAbility.categoryGroup === 'tactical' ? <Shield size={14} /> : <Swords size={14} />}
+                                <span>
+                                  {isActiveMonsterOutOfUses
+                                    ? 'ใช้ครบโควต้าแล้ว'
+                                    : noTargetsInAura
+                                      ? `ไม่มีฮีโร่ในรัศมี ${auraR}ft`
+                                      : isAura
+                                        ? `ใช้ ${activeMonsterAbility.nameTh} (โดน ${heroesInAura.length} เป้าในระยะ ${auraR}ft)`
+                                        : `ใช้ ${activeMonsterAbility.nameTh} ใส่ตัวเอง`}
+                                </span>
+                              </button>
+                            </div>
+                          );
+                        })()
                       ) : activeMonsterAbility.targeting?.affects === 'allies' ? (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                           {[

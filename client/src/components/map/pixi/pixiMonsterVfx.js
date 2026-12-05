@@ -851,6 +851,445 @@ export const PIXI_MONSTER_HANDLERS = {
       sizeMax: 28,
     });
   },
+
+  // เวทย์ 6: คำสาปชิ่งวิญญาณ (Plague Chain)
+  monster_magic_plague_chain(fx, { fxOrigin, fxCenter, hitPoints = [], color }) {
+    fx.setDuration(1520);
+    const pal = buildDynamicPalette(color, '#4ADE80');
+    const pts = hitPoints.length > 0 ? hitPoints : [fxCenter];
+    const nodes = [fxOrigin, ...pts];
+
+    const boltG = new Graphics();
+    boltG.blendMode = 'add';
+    fx.addChild(boltG);
+    let lastRegen = -999;
+    let segPaths = [];
+
+    fx.addUpdater((mt) => {
+      boltG.clear();
+      if (mt > 920) return;
+      if (mt - lastRegen > 68) {
+        lastRegen = mt;
+        segPaths = [];
+        for (let i = 0; i < nodes.length - 1; i++) {
+          segPaths.push(sampleJaggedPath(nodes[i], nodes[i + 1], 8, 16));
+        }
+      }
+      for (let i = 0; i < segPaths.length; i++) {
+        const startAt = i * 115;
+        if (mt < startAt) continue;
+        const localT = mt - startAt;
+        const fade = localT < 260 ? 1 : Math.max(0, 1 - (localT - 260) / 420);
+        if (fade <= 0) continue;
+        drawLayeredBolt(boltG, segPaths[i], {
+          outerColor: hexToInt(pal.main),
+          midColor: hexToInt(pal.bright),
+          coreColor: hexToInt(pal.core),
+          outerWidth: 12 * fade,
+          midWidth: 6 * fade,
+          coreWidth: 2.5 * fade,
+          alpha: fade,
+        });
+      }
+    });
+
+    pts.forEach((pt, idx) => {
+      const delay = 100 + idx * 125;
+      fx.addGlowBurst(pt.x, pt.y, pal.main, 22, 134, delay, 520, 0.94);
+      fx.addShockwave(pt.x, pt.y, pal.bright, 10, 62, delay + 20, 520, 0.9);
+      fx.spawnParticles(pt.x, pt.y, 14, [pal.main, pal.bright, pal.core], {
+        kind: 'spark',
+        delayBase: delay,
+        speedMin: 60,
+        speedMax: 185,
+        sizeMin: 12,
+        sizeMax: 24,
+      });
+      fx.spawnParticles(pt.x, pt.y, 6, [pal.deep, pal.smoke], {
+        kind: 'smoke',
+        delayBase: delay + 20,
+        speedMin: 18,
+        speedMax: 64,
+        sizeMin: 36,
+        sizeMax: 68,
+      });
+    });
+  },
+
+  // เวทย์ 7: อาณาเขตต้องสาป (Blight Zone 3×3)
+  monster_magic_blight_zone(fx, { fxCenter, areaR = 96, color }) {
+    fx.setDuration(1680);
+    const pal = buildDynamicPalette(color, '#4ADE80');
+    const c = fxCenter;
+    const r = Math.max(76, areaR);
+
+    const ringG = new Graphics();
+    ringG.blendMode = 'add';
+    fx.addChild(ringG);
+    fx.addUpdater((mt) => {
+      ringG.clear();
+      const p = Math.min(1, mt / 1450);
+      const expand = easeOutExpo(Math.min(1, mt / 360));
+      const fade = p < 0.7 ? 1 : Math.max(0, (1 - p) / 0.3);
+      const curR = r * expand;
+      ringG.circle(c.x, c.y, curR).fill({ color: hexToInt(pal.deep), alpha: fade * 0.32 });
+      ringG.circle(c.x, c.y, curR).stroke({ width: 5, color: hexToInt(pal.main), alpha: fade * 0.85 });
+      ringG.circle(c.x, c.y, curR * 0.72).stroke({ width: 2.5, color: hexToInt(pal.bright), alpha: fade * 0.72 });
+    });
+
+    fx.addGlowBurst(c.x, c.y, pal.main, 32, r * 2.2, 40, 740, 0.9);
+    fx.addShockwave(c.x, c.y, pal.main, 16, r * 1.12, 30, 720, 0.94);
+    fx.addShockwave(c.x, c.y, pal.bright, 12, r * 0.88, 190, 680, 0.84);
+    fx.spawnParticles(c.x, c.y, 18, [pal.deep, pal.smoke, pal.main], {
+      kind: 'smoke',
+      delayBase: 60,
+      speedMin: 22,
+      speedMax: 92,
+      sizeMin: 48,
+      sizeMax: 94,
+    });
+    fx.spawnParticles(c.x, c.y, 26, [pal.main, pal.bright, pal.core], {
+      kind: 'star',
+      delayBase: 90,
+      speedMin: 48,
+      speedMax: 165,
+      sizeMin: 12,
+      sizeMax: 24,
+    });
+  },
+
+  // เวทย์ 8: มนต์สูบชีวา (Soul Siphon — เส้นดูดพลังย้อนกลับเข้าตัวผู้ร่าย)
+  monster_magic_soul_siphon(fx, { fxOrigin, fxCenter, hitPoints = [], color }) {
+    fx.setDuration(1520);
+    const pal = buildDynamicPalette(color, '#EC4899');
+    const p1 = fxOrigin;
+    const p2 = hitPoints[0] || fxCenter;
+
+    const tetherG = new Graphics();
+    tetherG.blendMode = 'add';
+    fx.addChild(tetherG);
+
+    const orbs = [];
+    for (let i = 0; i < 6; i++) {
+      const orb = new Sprite(getOrbTexture(i % 2 === 0 ? pal.main : pal.bright));
+      orb.anchor.set(0.5);
+      orb.width = 24;
+      orb.height = 24;
+      orb.blendMode = 'add';
+      orb.alpha = 0;
+      fx.addChild(orb);
+      orbs.push({ node: orb, delay: 110 + i * 95, sway: (i % 2 === 0 ? 1 : -1) * (16 + i * 3) });
+    }
+
+    const dx = p1.x - p2.x;
+    const dy = p1.y - p2.y;
+    const dist = Math.max(1, Math.hypot(dx, dy));
+    const nx = -dy / dist;
+    const ny = dx / dist;
+
+    fx.addUpdater((mt) => {
+      tetherG.clear();
+      if (mt < 1020) {
+        const fade = mt < 180 ? mt / 180 : mt > 760 ? Math.max(0, (1020 - mt) / 260) : 1;
+        const pts = sampleJaggedPath(p2, p1, 10, 10);
+        drawLayeredBolt(tetherG, pts, {
+          outerColor: hexToInt(pal.main),
+          midColor: hexToInt(pal.bright),
+          coreColor: hexToInt(pal.core),
+          outerWidth: 10 * fade,
+          midWidth: 5 * fade,
+          coreWidth: 2 * fade,
+          alpha: fade * 0.9,
+        });
+      }
+      for (const o of orbs) {
+        const lt = mt - o.delay;
+        if (lt < 0 || lt > 520) {
+          o.node.alpha = 0;
+          continue;
+        }
+        const u = easeOutCubic(lt / 520);
+        const arc = Math.sin(u * Math.PI) * o.sway;
+        o.node.position.set(p2.x + dx * u + nx * arc, p2.y + dy * u + ny * arc);
+        o.node.alpha = Math.sin(u * Math.PI) * 0.96;
+      }
+    });
+
+    fx.addGlowBurst(p2.x, p2.y, pal.main, 26, 148, 80, 560, 0.95);
+    fx.addShockwave(p2.x, p2.y, pal.bright, 12, 68, 90, 520, 0.9);
+    fx.addGlowBurst(p1.x, p1.y, '#6EE7B7', 22, 128, 420, 620, 0.9);
+    fx.addShockwave(p1.x, p1.y, '#6EE7B7', 10, 56, 460, 540, 0.86);
+    fx.spawnParticles(p2.x, p2.y, 18, [pal.main, pal.bright, pal.core], {
+      kind: 'spark',
+      delayBase: 90,
+      speedMin: 65,
+      speedMax: 195,
+    });
+  },
+
+  // กายภาพ 4: ศรพิฆาตระยะไกล (Piercing Shot)
+  monster_phys_piercing_shot(fx, { fxOrigin, fxCenter, hitPoints = [], color }) {
+    fx.setDuration(1240);
+    const pal = buildDynamicPalette(color, '#94A3B8');
+    const p1 = fxOrigin;
+    const p2 = hitPoints[0] || fxCenter;
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const rad = Math.atan2(dy, dx);
+
+    const arrowG = new Graphics();
+    arrowG.blendMode = 'add';
+    fx.addChild(arrowG);
+    const lanceSp = new Sprite(getTaperedCutTexture(pal.bright, pal.core));
+    lanceSp.anchor.set(0.5);
+    lanceSp.width = 92;
+    lanceSp.height = 16;
+    lanceSp.rotation = rad;
+    lanceSp.blendMode = 'add';
+    lanceSp.alpha = 0;
+    fx.addChild(lanceSp);
+
+    fx.addUpdater((mt) => {
+      arrowG.clear();
+      if (mt <= 210) {
+        const u = easeOutCubic(Math.min(1, mt / 170));
+        const cx = p1.x + dx * u;
+        const cy = p1.y + dy * u;
+        const tailU = Math.max(0, u - 0.34);
+        arrowG.moveTo(p1.x + dx * tailU, p1.y + dy * tailU).lineTo(cx, cy);
+        arrowG.stroke({ width: 7, color: hexToInt(pal.main), alpha: 0.85, cap: 'round' });
+        arrowG.moveTo(p1.x + dx * tailU, p1.y + dy * tailU).lineTo(cx, cy);
+        arrowG.stroke({ width: 2.8, color: hexToInt(pal.core), alpha: 1, cap: 'round' });
+        lanceSp.position.set(cx, cy);
+        lanceSp.alpha = 1;
+      } else {
+        lanceSp.alpha = Math.max(0, 1 - (mt - 210) / 140);
+      }
+    });
+
+    fx.addGlowBurst(p2.x, p2.y, pal.main, 22, 134, 155, 420, 0.95);
+    fx.addShockwave(p2.x, p2.y, pal.bright, 10, 58, 160, 440, 0.92);
+    fx.spawnParticles(p2.x, p2.y, 24, [pal.main, pal.bright, pal.core], {
+      kind: 'spark',
+      delayBase: 160,
+      speedMin: 110,
+      speedMax: 290,
+      sizeMin: 12,
+      sizeMax: 24,
+    });
+  },
+
+  // กายภาพ 5: โซ่กระชากเหยื่อ (Snaring Hook)
+  monster_phys_snaring_hook(fx, { fxOrigin, fxCenter, hitPoints = [], color }) {
+    fx.setDuration(1380);
+    const pal = buildDynamicPalette(color, '#F97316');
+    const p1 = fxOrigin;
+    const p2 = hitPoints[0] || fxCenter;
+    const dx = p2.x - p1.x;
+    const dy = p2.y - p1.y;
+    const rad = Math.atan2(dy, dx);
+
+    const chainG = new Graphics();
+    chainG.blendMode = 'add';
+    fx.addChild(chainG);
+
+    fx.addUpdater((mt) => {
+      chainG.clear();
+      if (mt > 660) return;
+      let tipX = p2.x;
+      let tipY = p2.y;
+      let alpha = 0.96;
+      if (mt < 160) {
+        const u = easeOutExpo(mt / 160);
+        tipX = p1.x + dx * u;
+        tipY = p1.y + dy * u;
+      } else if (mt > 340) {
+        const pullU = easeOutCubic(Math.min(1, (mt - 340) / 320));
+        tipX = p2.x - dx * pullU * 0.78;
+        tipY = p2.y - dy * pullU * 0.78;
+        alpha = Math.max(0, 1 - pullU * 0.9);
+      }
+      const pts = sampleJaggedPath(p1, { x: tipX, y: tipY }, 9, mt < 260 ? 5 : 2);
+      drawLayeredBolt(chainG, pts, {
+        outerColor: hexToInt(pal.main),
+        midColor: hexToInt(pal.bright),
+        coreColor: hexToInt(pal.core),
+        outerWidth: 9,
+        midWidth: 4.5,
+        coreWidth: 2,
+        alpha,
+      });
+    });
+
+    const hookSp = new Sprite(getCrescentTexture(pal.main, pal.core, 160));
+    hookSp.anchor.set(0.5);
+    hookSp.position.set(p2.x, p2.y);
+    hookSp.width = 96;
+    hookSp.height = 96;
+    hookSp.rotation = rad;
+    hookSp.blendMode = 'add';
+    fx.addSlash(hookSp, 155, 420, 0.5);
+
+    fx.addGlowBurst(p2.x, p2.y, pal.main, 22, 132, 155, 460, 0.94);
+    fx.addShockwave(p2.x, p2.y, pal.bright, 10, 62, 165, 480, 0.9);
+    fx.spawnParticles(p2.x, p2.y, 22, [pal.main, pal.bright, pal.core], {
+      kind: 'spark',
+      delayBase: 160,
+      speedMin: 85,
+      speedMax: 245,
+    });
+  },
+
+  // กายภาพ 6: กระทืบปฐพีสั่นสะเทือน (Earthshaker Slam)
+  monster_phys_earthshaker(fx, { fxOrigin, areaR = 112, color }) {
+    fx.setDuration(1560);
+    const pal = buildDynamicPalette(color, '#FACC15');
+    const c = fxOrigin;
+    const r = Math.max(92, areaR);
+
+    const crackG = new Graphics();
+    crackG.blendMode = 'add';
+    fx.addChild(crackG);
+    const crackPaths = [];
+    for (let i = 0; i < 8; i++) {
+      const ang = (i / 8) * Math.PI * 2 + 0.18;
+      crackPaths.push(
+        sampleJaggedPath(c, { x: c.x + Math.cos(ang) * r, y: c.y + Math.sin(ang) * r }, 6, 10)
+      );
+    }
+
+    fx.addUpdater((mt) => {
+      crackG.clear();
+      if (mt < 60 || mt > 980) return;
+      const fade = mt < 340 ? 1 : Math.max(0, 1 - (mt - 340) / 640);
+      for (const pts of crackPaths) {
+        drawLayeredBolt(crackG, pts, {
+          outerColor: hexToInt(pal.main),
+          midColor: hexToInt(pal.bright),
+          coreColor: hexToInt(pal.core),
+          outerWidth: 8 * fade,
+          midWidth: 4 * fade,
+          coreWidth: 1.8 * fade,
+          alpha: fade,
+        });
+      }
+    });
+
+    fx.addGlowBurst(c.x, c.y, pal.main, 34, r * 2.1, 45, 580, 0.96);
+    fx.addShockwave(c.x, c.y, pal.main, 16, r * 1.15, 50, 620, 0.96);
+    fx.addShockwave(c.x, c.y, pal.core, 12, r * 0.92, 130, 560, 0.88);
+    fx.spawnParticles(c.x, c.y, 18, [pal.deep, pal.smoke, "#292524"], {
+      kind: 'smoke',
+      delayBase: 55,
+      speedMin: 35,
+      speedMax: 130,
+      sizeMin: 52,
+      sizeMax: 98,
+    });
+    fx.spawnParticles(c.x, c.y, 32, [pal.main, pal.bright, pal.core], {
+      kind: 'spark',
+      delayBase: 60,
+      speedMin: 110,
+      speedMax: 310,
+    });
+  },
+
+  // ยุทธวิธี 1: เสียงคำรามสะท้านขวัญ (Dread Howl)
+  monster_tact_dread_howl(fx, { fxOrigin, areaR = 148, color }) {
+    fx.setDuration(1520);
+    const pal = buildDynamicPalette(color, '#C084FC');
+    const c = fxOrigin;
+    const r = Math.max(115, areaR);
+
+    fx.addGlowBurst(c.x, c.y, pal.main, 26, r * 1.8, 30, 640, 0.9);
+    fx.addShockwave(c.x, c.y, pal.main, 14, r * 1.08, 20, 620, 0.95);
+    fx.addShockwave(c.x, c.y, pal.bright, 14, r * 1.16, 190, 640, 0.9);
+    fx.addShockwave(c.x, c.y, pal.core, 12, r * 1.22, 360, 660, 0.84);
+    fx.spawnParticles(c.x, c.y, 16, [pal.deep, pal.smoke], {
+      kind: 'smoke',
+      delayBase: 40,
+      speedMin: 45,
+      speedMax: 155,
+      sizeMin: 46,
+      sizeMax: 90,
+    });
+    fx.spawnParticles(c.x, c.y, 24, [pal.main, pal.bright, pal.core], {
+      kind: 'star',
+      delayBase: 70,
+      speedMin: 80,
+      speedMax: 240,
+    });
+  },
+
+  // ยุทธวิธี 2: เกราะอสูร (Abyssal Ward)
+  monster_tact_abyssal_ward(fx, { fxOrigin, color }) {
+    fx.setDuration(1420);
+    const pal = buildDynamicPalette(color, '#38BDF8');
+    const c = fxOrigin;
+    const hexG = new Graphics();
+    hexG.blendMode = 'add';
+    fx.addChild(hexG);
+
+    fx.addUpdater((mt) => {
+      hexG.clear();
+      if (mt > 1180) return;
+      const p = mt / 1180;
+      const scale = 0.65 + easeOutExpo(Math.min(1, mt / 320)) * 0.4;
+      const fade = p < 0.65 ? 1 : Math.max(0, (1 - p) / 0.35);
+      const r = 46 * scale;
+      const rot = mt * 0.0018;
+      for (let i = 0; i <= 6; i++) {
+        const a = rot + (i / 6) * Math.PI * 2;
+        const px = c.x + Math.cos(a) * r;
+        const py = c.y + Math.sin(a) * r;
+        if (i === 0) hexG.moveTo(px, py);
+        else hexG.lineTo(px, py);
+      }
+      hexG.stroke({ width: 5, color: hexToInt(pal.main), alpha: fade * 0.92 });
+      hexG.circle(c.x, c.y, r * 0.82).stroke({ width: 2.2, color: hexToInt(pal.core), alpha: fade * 0.78 });
+    });
+
+    fx.addGlowBurst(c.x, c.y, pal.main, 22, 134, 40, 620, 0.92);
+    fx.addShockwave(c.x, c.y, pal.bright, 12, 68, 60, 560, 0.92);
+    fx.addShockwave(c.x, c.y, pal.core, 10, 54, 180, 520, 0.85);
+    fx.spawnParticles(c.x, c.y, 18, [pal.main, pal.bright, pal.core], {
+      kind: 'star',
+      delayBase: 70,
+      speedMin: 40,
+      speedMax: 135,
+    });
+  },
+
+  // ยุทธวิธี 3: ม่านเงาพรางตัว (Shadow Prowl)
+  monster_tact_shadow_prowl(fx, { fxOrigin, color }) {
+    fx.setDuration(1360);
+    const pal = buildDynamicPalette(color, '#6366F1');
+    const c = fxOrigin;
+    const veilSp = new Sprite(getCrescentTexture(pal.main, pal.bright, 200));
+    veilSp.anchor.set(0.5);
+    veilSp.position.set(c.x, c.y);
+    veilSp.width = 112;
+    veilSp.height = 112;
+    veilSp.blendMode = 'add';
+    fx.addSlash(veilSp, 30, 520, 2.2);
+
+    fx.addGlowBurst(c.x, c.y, pal.main, 20, 118, 20, 520, 0.82);
+    fx.addShockwave(c.x, c.y, pal.main, 12, 66, 30, 540, 0.84);
+    fx.spawnParticles(c.x, c.y, 18, [pal.deep, pal.smoke, "#0F172A"], {
+      kind: 'smoke',
+      delayBase: 20,
+      speedMin: 18,
+      speedMax: 84,
+      sizeMin: 46,
+      sizeMax: 92,
+    });
+    fx.spawnParticles(c.x, c.y, 16, [pal.main, pal.bright], {
+      kind: 'star',
+      delayBase: 60,
+      speedMin: 35,
+      speedMax: 120,
+    });
+  },
 };
 
 export function runPixiFallbackVfx(fx, { fxCenter, areaR, color }) {
