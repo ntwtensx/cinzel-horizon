@@ -30,6 +30,11 @@ import {
 } from 'lucide-react';
 import {
   BOARD_CONFIG,
+  PVP_TEAM_MAP,
+  PVP_TEAM_OPTIONS,
+  areTokensAllies,
+  areTokensEnemies,
+  getEffectiveTokenTeam,
   getTokenDistanceFt,
   getTokenOccupiedTiles,
   getTokenSpan,
@@ -254,6 +259,7 @@ export default function App() {
   const setMapToolMode = useMapStore((s) => s.setMapToolMode);
 
   const combatPhase = useCombatStore((s) => s.phase);
+  const pvpMode = useCombatStore((s) => s.pvpMode);
   const combatRound = useCombatStore((s) => s.round);
   const combatOrder = useCombatStore((s) => s.order);
   const combatTurnIndex = useCombatStore((s) => s.turnIndex);
@@ -885,12 +891,32 @@ export default function App() {
                 pointerEvents: 'auto',
               }}
             >
+              {pvpMode !== 'coop' && (
+                <span
+                  className="badge-pill"
+                  title={pvpMode === 'ffa' ? 'โหมด PVP ดวลเดี่ยว: ทุกคนโจมตีและโต้ตอบกันได้' : 'โหมด PVP แบ่งทีม: ต่อสู้ตามสีทีม'}
+                  style={{
+                    padding: '3px 8px',
+                    fontSize: '0.68rem',
+                    fontWeight: 800,
+                    color: pvpMode === 'ffa' ? '#FDA4AF' : '#7DD3FC',
+                    borderColor: pvpMode === 'ffa' ? 'rgba(244, 63, 94, 0.6)' : 'rgba(56, 189, 248, 0.6)',
+                    background: pvpMode === 'ffa' ? 'rgba(244, 63, 94, 0.18)' : 'rgba(56, 189, 248, 0.18)',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
+                  {pvpMode === 'ffa' ? '⚔️ PVP FFA' : '🚩 PVP ทีม'}
+                </span>
+              )}
+
               {isGM && (
                 <GmToolsPopover
                   isOpen={activeTopMenu === 'gm'}
                   onToggle={() => toggleTopMenu('gm')}
                   onClose={() => setActiveTopMenu(null)}
                   combatPhase={combatPhase}
+                  pvpMode={pvpMode}
+                  onChangePvpMode={(mode) => socketActions.setPvpMode(room.code, mode)}
                   gmBypass={gmBypass}
                   onToggleBypass={toggleGmBypass}
                   onStartCombat={() => socketActions.startCombat(room.code)}
@@ -2285,6 +2311,53 @@ export default function App() {
                   </div>
                 )}
 
+                {isGM && pvpMode === 'team' && selectedToken.role !== 'npc' && (
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                    <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)' }}>
+                      สังกัดทีม:
+                    </span>
+                    {PVP_TEAM_OPTIONS.map((tm) => {
+                      const isCurrentTeam = getEffectiveTokenTeam(selectedToken) === tm.id;
+                      return (
+                        <button
+                          key={tm.id}
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() =>
+                            socketActions.gmAdjustToken({
+                              roomCode: room.code,
+                              tokenId: selectedToken.id,
+                              team: tm.id,
+                            })
+                          }
+                          style={{
+                            minHeight: 28,
+                            padding: '2px 8px',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 4,
+                            color: isCurrentTeam ? '#FFFBEB' : 'var(--text-muted)',
+                            borderColor: isCurrentTeam ? tm.color : `${tm.color}44`,
+                            background: isCurrentTeam ? `${tm.color}30` : 'rgba(10, 12, 22, 0.5)',
+                          }}
+                        >
+                          <span
+                            style={{
+                              width: 7,
+                              height: 7,
+                              borderRadius: '50%',
+                              background: tm.color,
+                            }}
+                          />
+                          <span>{tm.shortLabel}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+
                 {isGM &&
                   !isPrepMode &&
                   selectedToken.role === 'monster' &&
@@ -2482,7 +2555,7 @@ export default function App() {
                           const isAura = activeMonsterAbility.targeting?.shape === 'self_aura';
                           const auraR = activeMonsterAbility.targeting?.radiusFt ?? 1;
                           const heroesInAura = isAura
-                            ? livingHeroes.filter((h) => getTokenDistanceFt(selectedToken, h) <= auraR)
+                            ? tokens.filter((t) => (t.hp ?? 0) > 0 && areTokensEnemies(selectedToken, t, pvpMode) && getTokenDistanceFt(selectedToken, t) <= auraR)
                             : [];
                           const noTargetsInAura = isAura && heroesInAura.length === 0;
                           const disabled = !canGmAttackSelected || isActiveMonsterOutOfUses || noTargetsInAura;
@@ -2536,7 +2609,7 @@ export default function App() {
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
                           {[
                             selectedToken,
-                            ...livingMonsters.filter((m) => m.id !== selectedToken.id),
+                            ...tokens.filter((t) => t.id !== selectedToken.id && (t.hp ?? 0) > 0 && areTokensAllies(selectedToken, t, pvpMode)),
                           ].map((ally) => {
                             const distFt =
                               ally.id === selectedToken.id
@@ -2586,7 +2659,7 @@ export default function App() {
                         </div>
                       ) : (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                          {livingHeroes.map((hero) => {
+                          {tokens.filter((t) => (t.hp ?? 0) > 0 && areTokensEnemies(selectedToken, t, pvpMode)).map((hero) => {
                             const distFt = getTokenDistanceFt(selectedToken, hero);
                             const maxRange = activeMonsterAbility.targeting?.rangeFt ?? 2;
                             const outOfRange = !gmBypass && maxRange > 0 && distFt > maxRange;

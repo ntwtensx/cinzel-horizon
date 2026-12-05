@@ -2,6 +2,7 @@ import { create } from 'zustand';
 
 export const useCombatStore = create((set) => ({
   phase: 'idle', // idle | rolling | active
+  pvpMode: 'coop', // coop | ffa | team
   active: false,
   round: 1,
   turnIndex: 0,
@@ -49,6 +50,7 @@ export const useCombatStore = create((set) => ({
 
       return {
         phase: derivedPhase,
+        pvpMode: combat.pvpMode || 'coop',
         active: derivedPhase === 'active',
         round: nextRound,
         turnIndex: nextTurnIndex,
@@ -138,6 +140,7 @@ export const useCombatStore = create((set) => ({
   resetCombat: () =>
     set({
       phase: 'idle',
+      pvpMode: 'coop',
       active: false,
       round: 1,
       turnIndex: 0,

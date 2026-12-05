@@ -3,6 +3,8 @@ import { Group, Circle, Text, Rect, Line, Star, Image as KonvaImage } from 'reac
 import Konva from 'konva';
 import {
   BOARD_CONFIG,
+  PVP_TEAM_MAP,
+  getEffectiveTokenTeam,
   getTokenCenterPx,
   getTokenSpan,
   pxToTokenGridPos,
@@ -808,6 +810,7 @@ export default function TokenNode({
   hitEvent,
   isSelected,
   isActiveTurn,
+  pvpMode = 'coop',
   canDrag,
   isGM = false,
   freePlacement = false,
@@ -828,6 +831,10 @@ export default function TokenNode({
   const isBoss = span === 2;
   const outerRadius = isBoss ? tileSize * 0.86 : tileSize * 0.43;
   const innerRadius = isBoss ? tileSize * 0.72 : tileSize * 0.34;
+  const pvpTeamInfo =
+    pvpMode === 'team' && token.role !== 'npc'
+      ? PVP_TEAM_MAP[getEffectiveTokenTeam(token)] || null
+      : null;
 
   const blueprint = useMemo(() => {
     if (token.characterId) {
@@ -1220,6 +1227,30 @@ export default function TokenNode({
             listening={false}
             perfectDrawEnabled={false}
           />
+        )}
+
+        {pvpTeamInfo && (
+          <>
+            <Circle
+              radius={outerRadius + (isBoss ? 7 : 5)}
+              stroke={pvpTeamInfo.color}
+              strokeWidth={isBoss ? 3.2 : 2.6}
+              dash={[9, 5]}
+              opacity={0.92}
+              listening={false}
+              perfectDrawEnabled={false}
+            />
+            <Circle
+              x={outerRadius * 0.72}
+              y={-outerRadius * 0.72}
+              radius={isBoss ? 8 : 5.5}
+              fill={pvpTeamInfo.color}
+              stroke="#090B12"
+              strokeWidth={1.8}
+              listening={false}
+              perfectDrawEnabled={false}
+            />
+          </>
         )}
 
         <ThoughtBubbleNode

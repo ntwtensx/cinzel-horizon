@@ -742,6 +742,9 @@ export const socketActions = {
   gmAdjustToken(payload) {
     socket.emit(SOCKET_EVENTS.COMBAT_GM_ADJUST, payload);
   },
+  setPvpMode(roomCode, pvpMode) {
+    socket.emit(SOCKET_EVENTS.COMBAT_SET_PVP_MODE, { roomCode, pvpMode });
+  },
   restParty(roomCode, restType) {
     socket.emit(SOCKET_EVENTS.COMBAT_REST, { roomCode, restType });
   },

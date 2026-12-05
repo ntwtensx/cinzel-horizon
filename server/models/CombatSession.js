@@ -55,6 +55,11 @@ const combatSessionSchema = new mongoose.Schema(
       enum: ['idle', 'rolling', 'active'],
       default: 'idle',
     },
+    pvpMode: {
+      type: String,
+      enum: ['coop', 'ffa', 'team'],
+      default: 'coop',
+    },
     active: { type: Boolean, default: false },
     round: { type: Number, default: 1 },
     turnIndex: { type: Number, default: 0 },

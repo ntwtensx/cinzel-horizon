@@ -567,3 +567,74 @@ export function findDashAdjacentTile(
 
   return best;
 }
+
+// ==================== PVP & TEAM ALLEGIANCE HELPERS ====================
+export const PVP_MODES = {
+  COOP: 'coop',
+  FFA: 'ffa',
+  TEAM: 'team',
+};
+
+export const PVP_TEAM_OPTIONS = [
+  { id: 'blue', label: 'ทีมน้ำเงิน', shortLabel: 'น้ำเงิน', color: '#38BDF8' },
+  { id: 'red', label: 'ทีมแดง', shortLabel: 'แดง', color: '#F43F5E' },
+  { id: 'gold', label: 'ทีมทอง', shortLabel: 'ทอง', color: '#FACC15' },
+  { id: 'emerald', label: 'ทีมมรกต', shortLabel: 'มรกต', color: '#34D399' },
+];
+
+export const PVP_TEAM_MAP = Object.fromEntries(
+  PVP_TEAM_OPTIONS.map((t) => [t.id, t])
+);
+
+export function normalizePvpMode(mode) {
+  if (mode === 'ffa' || mode === 'team') return mode;
+  return 'coop';
+}
+
+export function getEffectiveTokenTeam(token) {
+  if (!token || token.role === 'npc') return '';
+  const explicit = String(token.team || '').trim().toLowerCase();
+  if (PVP_TEAM_MAP[explicit]) return explicit;
+  return token.role === 'monster' ? 'red' : 'blue';
+}
+
+export function areTokensAllies(tokenA, tokenB, pvpMode = 'coop') {
+  if (!tokenA || !tokenB) return false;
+  if (tokenA.id && tokenB.id && tokenA.id === tokenB.id) return true;
+  if (tokenA.role === 'npc' || tokenB.role === 'npc') return false;
+
+  const mode = normalizePvpMode(pvpMode);
+  if (mode === 'ffa') return false;
+  if (mode === 'team') {
+    const teamA = getEffectiveTokenTeam(tokenA);
+    const teamB = getEffectiveTokenTeam(tokenB);
+    return Boolean(teamA && teamB && teamA === teamB);
+  }
+  return tokenA.role === tokenB.role;
+}
+
+export function areTokensEnemies(tokenA, tokenB, pvpMode = 'coop') {
+  if (!tokenA || !tokenB) return false;
+  if (tokenA.id && tokenB.id && tokenA.id === tokenB.id) return false;
+  if (tokenA.role === 'npc' || tokenB.role === 'npc') return false;
+  return !areTokensAllies(tokenA, tokenB, pvpMode);
+}
+
+export function isTokenZoneAlly(token, zone, pvpMode = 'coop') {
+  if (!token || !zone || token.role === 'npc') return false;
+  if (zone.casterTokenId && token.id === zone.casterTokenId) return true;
+
+  const mode = normalizePvpMode(pvpMode);
+  if (mode === 'ffa') return false;
+  if (mode === 'team') {
+    const tokenTeam = getEffectiveTokenTeam(token);
+    const zoneTeam =
+      PVP_TEAM_MAP[zone.casterTeam]
+        ? zone.casterTeam
+        : zone.casterRole === 'monster'
+          ? 'red'
+          : 'blue';
+    return Boolean(tokenTeam && zoneTeam && tokenTeam === zoneTeam);
+  }
+  return token.role === zone.casterRole;
+}

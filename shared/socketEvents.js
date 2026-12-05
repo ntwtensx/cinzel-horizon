@@ -27,6 +27,7 @@ export const SOCKET_EVENTS = {
   COMBAT_CAST: 'combat:cast',
   COMBAT_ESCAPE_ROLL: 'combat:escape_roll',
   COMBAT_GM_ADJUST: 'combat:gm_adjust',
+  COMBAT_SET_PVP_MODE: 'combat:set_pvp_mode',
   COMBAT_REST: 'combat:rest',
   COMBAT_VFX: 'combat:vfx',
   COMBAT_REACTION_PROMPT: 'combat:reaction_prompt',

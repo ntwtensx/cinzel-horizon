@@ -1,3 +1,10 @@
+import {
+  areTokensAllies,
+  areTokensEnemies,
+  getEffectiveTokenTeam,
+  isTokenZoneAlly,
+  normalizePvpMode,
+} from '../../shared/gameRules.js';
 import { computeStatusSaveDC, getEnemyStatusDef } from '../../shared/statusCatalog.js';
 import crypto from 'node:crypto';
 import { getCharacterBlueprint } from '../../shared/characters/index.js';
@@ -541,6 +548,7 @@ function tickCasterZones(zones, casterTokenId, logs) {
 }
 
 export function advanceCombatTurn(combatDoc, tokens, zones = [], modifiersMap = {}) {
+  const pvpMode = normalizePvpMode(combatDoc?.pvpMode);
   const logs = [];
   const vfxEvents = [];
   if (!combatDoc.order || combatDoc.order.length === 0) {
@@ -663,7 +671,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = [], modifiersMap = 
         );
         if (!inZone) continue;
 
-        const isAlly = candidateToken.role === z.casterRole;
+        const isAlly = isTokenZoneAlly(candidateToken, z, pvpMode);
         if (isAlly && z.healAlliesDice) {
           const preSnap = cloneTokenSnapshot(candidateToken);
           const healRoll = rollFormula(z.healAlliesDice);
@@ -960,7 +968,9 @@ export function resolveAbilityCast({
   currentRound = 0,
   incomingAttackTotal = null,
   preRolledAttack = null,
+  pvpMode = 'coop',
 }) {
+  const mode = normalizePvpMode(pvpMode);
   const targeting = ability.targeting || { shape: 'single', affects: 'enemies' };
   const rollSpec = ability.roll || {};
   const primaryTarget = allTokens.find((t) => t.id === targetTokenId) || null;
@@ -1023,8 +1033,8 @@ export function resolveAbilityCast({
           )
         );
         if (!hitAny) return false;
-        if (targeting.affects === 'enemies') return t.role !== casterToken.role && t.role !== 'npc';
-        if (targeting.affects === 'allies') return t.role === casterToken.role;
+        if (targeting.affects === 'enemies') return areTokensEnemies(casterToken, t, mode);
+        if (targeting.affects === 'allies') return areTokensAllies(casterToken, t, mode);
         return t.role !== 'npc';
       });
     } else {
@@ -1039,8 +1049,8 @@ export function resolveAbilityCast({
         isWithinRadiusFt(originCol, originRow, cell.col, cell.row, r)
       );
       if (!hitAny) return false;
-      if (targeting.affects === 'allies') return t.role === casterToken.role;
-      if (targeting.affects === 'enemies') return t.role !== casterToken.role && t.role !== 'npc';
+      if (targeting.affects === 'allies') return areTokensAllies(casterToken, t, mode);
+      if (targeting.affects === 'enemies') return areTokensEnemies(casterToken, t, mode);
       return t.role !== 'npc';
     });
   } else if (targeting.shape === 'line') {
@@ -1076,10 +1086,10 @@ export function resolveAbilityCast({
 
     targets = livingTokens.filter((t) => {
       if (t.id === casterToken.id) return false;
-      if (targeting.affects === 'enemies' && (t.role === casterToken.role || t.role === 'npc')) {
+      if (targeting.affects === 'enemies' && !areTokensEnemies(casterToken, t, mode)) {
         return false;
       }
-      if (targeting.affects === 'allies' && t.role !== casterToken.role) return false;
+      if (targeting.affects === 'allies' && !areTokensAllies(casterToken, t, mode)) return false;
       return getTokenOccupiedTiles(t).some((cell) => beamSet.has(`${cell.col},${cell.row}`));
     });
   } else if (targeting.shape === 'circle') {
@@ -1104,8 +1114,8 @@ export function resolveAbilityCast({
         isWithinRadiusFt(centerCol, centerRow, cell.col, cell.row, r)
       );
       if (!hitAny) return false;
-      if (targeting.affects === 'enemies') return t.role !== casterToken.role && t.role !== 'npc';
-      if (targeting.affects === 'allies') return t.role === casterToken.role;
+      if (targeting.affects === 'enemies') return areTokensEnemies(casterToken, t, mode);
+      if (targeting.affects === 'allies') return areTokensAllies(casterToken, t, mode);
       return t.role !== 'npc';
     });
   } else if (targeting.shape === 'box2x2') {
@@ -1129,10 +1139,10 @@ export function resolveAbilityCast({
 
     targets = livingTokens.filter((t) => {
       if (t.id === casterToken.id) return false;
-      if (targeting.affects === 'enemies' && (t.role === casterToken.role || t.role === 'npc')) {
+      if (targeting.affects === 'enemies' && !areTokensEnemies(casterToken, t, mode)) {
         return false;
       }
-      if (targeting.affects === 'allies' && t.role !== casterToken.role) return false;
+      if (targeting.affects === 'allies' && !areTokensAllies(casterToken, t, mode)) return false;
       return getTokenOccupiedTiles(t).some((cell) => boxSet.has(cell.col + ',' + cell.row));
     });
   } else {
@@ -1142,10 +1152,10 @@ export function resolveAbilityCast({
     if ((primaryTarget.hp ?? 0) <= 0) {
       return { error: `${primaryTarget.name} สิ้นชีพไปแล้ว ไม่สามารถใช้สกิลใส่ได้` };
     }
-    if (targeting.affects === 'enemies' && primaryTarget.role === casterToken.role) {
+    if (targeting.affects === 'enemies' && !areTokensEnemies(casterToken, primaryTarget, mode)) {
       return { error: 'ท่านี้ใช้โจมตีศัตรูเท่านั้น กรุณาคลิกเลือกศัตรู' };
     }
-    if (targeting.affects === 'allies' && primaryTarget.role !== casterToken.role) {
+    if (targeting.affects === 'allies' && !areTokensAllies(casterToken, primaryTarget, mode)) {
       return { error: 'ท่านี้ใช้กับฝ่ายเดียวกันเท่านั้น กรุณาคลิกเลือกเพื่อนร่วมทีมหรือตัวเอง' };
     }
 
@@ -1191,8 +1201,7 @@ export function resolveAbilityCast({
           .filter(
             (t) =>
               !visited.has(t.id) &&
-              t.role !== casterToken.role &&
-              t.role !== 'npc' &&
+              areTokensEnemies(casterToken, t, mode) &&
               getTokenDistanceFt(currentPivot, t) <= chainR
           )
           .sort((a, b) => getTokenDistanceFt(currentPivot, a) - getTokenDistanceFt(currentPivot, b))[0];
@@ -1259,8 +1268,9 @@ export function resolveAbilityCast({
   const primaryHasConductive = Boolean(primaryTarget?.statuses?.some((s) => s.id === 'conductive'));
   const allyFollowUpReady = Boolean(
     ability.flags?.allyFollowUp &&
+      mode !== 'ffa' &&
       primaryTarget &&
-      primaryTarget.role !== casterToken.role &&
+      areTokensEnemies(casterToken, primaryTarget, mode) &&
       currentRound > 0 &&
       Number(primaryTarget.lastHeroHitRound || 0) === Number(currentRound)
   );
@@ -1268,7 +1278,7 @@ export function resolveAbilityCast({
   const primaryHasStealth = Boolean(
     isHostileCast &&
       primaryTarget &&
-      primaryTarget.role !== casterToken.role &&
+      areTokensEnemies(casterToken, primaryTarget, mode) &&
       (primaryTarget.statuses || []).some((s) => s.id === 'stealth')
   );
 
@@ -1408,9 +1418,9 @@ export function resolveAbilityCast({
       if ((ability.flags?.selfDisplaceFt || 0) < 0) {
         const steps = Math.abs(ability.flags.selfDisplaceFt);
         const threat =
-          (primaryTarget && primaryTarget.role !== casterToken.role ? primaryTarget : null) ||
+          (primaryTarget && areTokensEnemies(casterToken, primaryTarget, mode) ? primaryTarget : null) ||
           livingTokens
-            .filter((t) => t.role !== casterToken.role && t.role !== 'npc')
+            .filter((t) => areTokensEnemies(casterToken, t, mode))
             .sort((a, b) => getTokenDistanceFt(casterToken, a) - getTokenDistanceFt(casterToken, b))[0] ||
           null;
 
@@ -1489,7 +1499,7 @@ export function resolveAbilityCast({
       continue;
     }
 
-    const isEnemy = target.role !== casterToken.role;
+    const isEnemy = areTokensEnemies(casterToken, target, mode);
     const isTargetOwnTurn = Boolean(activeTurnTokenId && target.id === activeTurnTokenId);
 
     // ตรวจโดมม่านดารากาลพิทักษ์ (Aegis Dome): ต้องเจาะ AC โล่ให้ได้ก่อน (ท่า Auto-hit ทอยเจาะโดมแทนการแตกฟรี)
@@ -1497,7 +1507,7 @@ export function resolveAbilityCast({
       const protectingDome = zones.find(
         (z) =>
           z.zoneType === 'aegis_dome' &&
-          z.casterRole === target.role &&
+          isTokenZoneAlly(target, z, mode) &&
           getTokenOccupiedTiles(target).some((cell) =>
             isWithinRadiusFt(z.col, z.row, cell.col, cell.row, z.radiusFt ?? 2)
           )
@@ -2036,6 +2046,7 @@ export function resolveAbilityCast({
         radiusFt: targeting.radiusFt ?? 2,
         casterTokenId: casterToken.id,
         casterRole: casterToken.role,
+        casterTeam: getEffectiveTokenTeam(casterToken),
         remainingTurns: 999,
         persistent: true,
         domeAc,
@@ -2064,6 +2075,7 @@ export function resolveAbilityCast({
         radiusFt: targeting.radiusFt ?? 2,
         casterTokenId: casterToken.id,
         casterRole: casterToken.role,
+        casterTeam: getEffectiveTokenTeam(casterToken),
         remainingTurns: ability.duration?.value || 2,
         persistent: false,
         domeAc: 0,

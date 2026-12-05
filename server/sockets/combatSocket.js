@@ -1,3 +1,9 @@
+import {
+  PVP_TEAM_MAP,
+  areTokensAllies,
+  areTokensEnemies,
+  normalizePvpMode,
+} from '../../shared/gameRules.js';
 import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
 import {
@@ -113,9 +119,9 @@ function isMeleeAbility(ability) {
   return shape === 'single' && rangeFt <= 2;
 }
 
-function previewMonsterAffectedHeroes(map, casterToken, ability, targetTokenId, targetTile) {
+function previewMonsterAffectedHeroes(map, casterToken, ability, targetTokenId, targetTile, pvpMode = 'coop') {
   const livingHeroes = (map?.tokens || []).filter(
-    (t) => t.role === 'hero' && (t.hp ?? 0) > 0
+    (t) => t.role === 'hero' && (t.hp ?? 0) > 0 && areTokensEnemies(casterToken, t, pvpMode)
   );
   const targeting = ability?.targeting || { shape: 'single' };
   const cols = Number(map?.cols || BOARD_CONFIG.DEFAULT_COLS);
@@ -224,7 +230,11 @@ function getEligibleReactionCandidates(
   map,
   { trigger, actorToken, affectedHeroes = [], isMelee = false }
 ) {
-  if (!combat || combat.phase !== 'active' || !actorToken || actorToken.role !== 'monster') {
+  const pvpMode = normalizePvpMode(combat?.pvpMode);
+  if (!combat || combat.phase !== 'active' || !actorToken || actorToken.role === 'npc') {
+    return [];
+  }
+  if (pvpMode === 'coop' && actorToken.role !== 'monster') {
     return [];
   }
   if (trigger === 'ON_ENEMY_TURN' && (actorToken.statuses || []).some((s) => s.lockAction)) {
@@ -232,11 +242,13 @@ function getEligibleReactionCandidates(
   }
 
   const candidates = [];
-  const primaryHero = affectedHeroes[0] || null;
 
   for (const token of map?.tokens || []) {
     if (token.role !== 'hero' || (token.hp ?? 0) <= 0) continue;
+    if (token.id === actorToken.id) continue;
+    if (!areTokensEnemies(actorToken, token, pvpMode)) continue;
     if ((token.statuses || []).some((s) => s.lockAction)) continue;
+    const alliedAffected = affectedHeroes.filter((h) => areTokensAllies(token, h, pvpMode));
 
     const entry = combat.order?.find((o) => o.tokenId === token.id);
     if (!entry || entry.reactionUsed) continue;
@@ -267,15 +279,22 @@ function getEligibleReactionCandidates(
         const heroIsTargeted = affectedHeroes.some((h) => h.id === token.id);
         if (!isMelee || !heroIsTargeted) continue;
       }
+      if (trigger === 'ON_ENEMY_ATTACK' && trig === 'ON_ALLY_TARGETED') {
+        if (alliedAffected.length === 0) continue;
+      }
 
       const shape = ab.targeting?.shape || 'single';
       const rangeFt = Number(ab.targeting?.rangeFt ?? 0);
       const radiusFt = Number(ab.targeting?.radiusFt ?? 1);
       const affects = ab.targeting?.affects || 'enemies';
 
+      if (trigger === 'ON_ENEMY_ATTACK' && affects === 'allies' && alliedAffected.length === 0) {
+        continue;
+      }
+
       if (shape === 'single' && rangeFt > 0) {
         if (affects === 'allies') {
-          const checkTargets = affectedHeroes.length > 0 ? affectedHeroes : [token];
+          const checkTargets = alliedAffected.length > 0 ? alliedAffected : [token];
           const anyInRange = checkTargets.some((h) => getTokenDistanceFt(token, h) <= rangeFt);
           if (!anyInRange) continue;
         } else {
@@ -283,7 +302,7 @@ function getEligibleReactionCandidates(
         }
       } else if (shape === 'self_aura') {
         if (affects === 'allies') {
-          const checkTargets = affectedHeroes.length > 0 ? affectedHeroes : [token];
+          const checkTargets = alliedAffected.length > 0 ? alliedAffected : [token];
           const anyInRadius = checkTargets.some((h) => getTokenDistanceFt(token, h) <= radiusFt);
           if (!anyInRadius) continue;
         } else if (affects === 'enemies') {
@@ -309,7 +328,7 @@ function getEligibleReactionCandidates(
         tokenId: token.id,
         name: token.name,
         abilities: readyReactions,
-        suggestedTargetId: primaryHero?.id || token.id,
+        suggestedTargetId: alliedAffected[0]?.id || token.id,
       });
     }
   }
@@ -533,6 +552,7 @@ async function resolvePendingAttack(io, roomCode, pendingId) {
       map,
       currentRound: combat.round || 1,
       preRolledAttack: pending.preRolledAttack,
+      pvpMode: normalizePvpMode(combat.pvpMode),
     });
 
     if (casterEntry) {
@@ -1289,12 +1309,15 @@ export function registerCombatSocket(io, socket) {
       });
       io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
 
-      if (activeEntry?.role === 'monster') {
+      const turnPvpMode = normalizePvpMode(combat.pvpMode);
+      if (activeEntry && (activeEntry.role === 'monster' || (turnPvpMode !== 'coop' && activeEntry.role === 'hero'))) {
         const actorToken = map.tokens.find((t) => t.id === activeEntry.tokenId);
-        emitReactionPrompts(io, code, combat, map, {
-          trigger: 'ON_ENEMY_TURN',
-          actorToken,
-        });
+        if (actorToken) {
+          emitReactionPrompts(io, code, combat, map, {
+            trigger: 'ON_ENEMY_TURN',
+            actorToken,
+          });
+        }
       }
     } catch (error) {
       console.error('COMBAT_NEXT_TURN error:', error);
@@ -1441,31 +1464,57 @@ export function registerCombatSocket(io, socket) {
         const statModifiers = modifiersMap[casterToken.id] || {};
         if (!Array.isArray(map.zones)) map.zones = [];
 
-        // ==================== PENDING ATTACK WINDOW (มอนสเตอร์สั่งโจมตี -> พักรอ Reaction ฮีโร่ก่อนหักเลือด) ====================
-        const isMonsterHostile =
-          casterToken.role === 'monster' &&
+        const pvpMode = normalizePvpMode(combat.pvpMode);
+        const isPvpActive = pvpMode !== 'coop';
+
+        // ==================== PENDING ATTACK WINDOW (มอนสเตอร์ หรือ ฮีโร่ในโหมด PVP สั่งโจมตี -> พักรอ Reaction ก่อนหักเลือด) ====================
+        const isHostilePendingCandidate =
+          (casterToken.role === 'monster' || (isPvpActive && casterToken.role === 'hero')) &&
           !bypass &&
           !isReactionAbility &&
           (ability.targeting?.affects === 'enemies' || ability.roll?.effectType === 'damage');
 
-        if (isMonsterHostile) {
-          const affectedHeroes = previewMonsterAffectedHeroes(
-            map,
-            casterToken,
-            ability,
-            targetTokenId,
-            targetTile
-          );
+        const affectedHeroes = isHostilePendingCandidate
+          ? previewMonsterAffectedHeroes(
+              map,
+              casterToken,
+              ability,
+              targetTokenId,
+              targetTile,
+              pvpMode
+            )
+          : [];
+
+        if (isHostilePendingCandidate && affectedHeroes.length > 0) {
+          const abCost = ability.cost || { type: 'free', amount: 0 };
+          if (abCost.type === 'energy' && (casterToken.energy ?? 0) < abCost.amount) {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+              message: `พลังงานไม่พอ! (ต้องการ ${abCost.amount} / มี ${casterToken.energy ?? 0})`,
+            });
+            return;
+          }
+          if (abCost.type === 'burst' && (casterToken.burstGauge ?? 0) < (abCost.amount || 100)) {
+            socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+              message: `เกจ Burst ยังไม่เต็ม! (${casterToken.burstGauge ?? 0}/${abCost.amount || 100}%)`,
+            });
+            return;
+          }
+          if (abCost.type === 'per_combat' || abCost.type === 'short_rest') {
+            const usesLeft = casterToken.usesRemaining?.[ability.id] ?? abCost.amount;
+            if (usesLeft <= 0) {
+              socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+                message: `ใช้สกิล "${ability.nameTh}" ครบโควต้าต่อศึกแล้ว`,
+              });
+              return;
+            }
+          }
+
           const primaryHero = affectedHeroes[0] || null;
           const rangeFt = Number(ability.targeting?.rangeFt ?? 0);
 
-          // ตรวจระยะเบื้องต้นก่อนเปิดหน้าต่าง Reaction (ถ้าไกลเกินระยะให้แจ้ง GM ทันที)
+          // ตรวจระยะเบื้องต้นก่อนเปิดหน้าต่าง Reaction
           const targetingShape = ability.targeting?.shape || 'single';
-          if (targetingShape === 'single') {
-            if (!primaryHero) {
-              socket.emit(SOCKET_EVENTS.ROOM_ERROR, { message: 'กรุณาคลิกเลือกฮีโร่ที่ยังมีชีวิตเป็นเป้าหมาย' });
-              return;
-            }
+          if ((targetingShape === 'single' || targetingShape === 'chain') && primaryHero) {
             const distFt = getTokenDistanceFt(casterToken, primaryHero);
             if (rangeFt > 0 && distFt > rangeFt) {
               socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
@@ -1475,7 +1524,7 @@ export function registerCombatSocket(io, socket) {
             }
           }
 
-          // ทอยเต๋าโจมตีของมอนสเตอร์ล่วงหน้าเพื่อให้ผู้เล่นรู้แต้มโจมตี (หากออก Nat 1 ให้รัน Fumble ทันที)
+          // ทอยเต๋าโจมตีล่วงหน้าเพื่อให้ฝ่ายตั้งรับรู้แต้มโจมตี (หากออก Nat 1 ให้รัน Fumble ทันที)
           let preRolledAttack = null;
           const rollSpec = ability.roll || {};
           if (rollSpec.casterStat && !ability.flags?.autoHit && !ability.flags?.autoSuccess) {
@@ -1483,9 +1532,11 @@ export function registerCombatSocket(io, socket) {
             const targetInStealth = Boolean(
               primaryHero && (primaryHero.statuses || []).some((s) => s.id === 'stealth')
             );
+            const casterInStealth = (casterToken.statuses || []).some((s) => s.id === 'stealth');
             const casterHasValor = (casterToken.statuses || []).some((s) => s.id === 'valor_avs');
-            const hasAvs = rollMode === 'avs' || casterHasValor;
-            const hasDis = rollMode === 'dis' || targetInStealth;
+            const casterHasAttackDis = (casterToken.statuses || []).some((s) => Boolean(s.attackDisadvantage));
+            const hasAvs = rollMode === 'avs' || casterHasValor || casterInStealth;
+            const hasDis = rollMode === 'dis' || targetInStealth || casterHasAttackDis;
             const effMode = hasAvs && hasDis ? 'normal' : hasAvs ? 'avs' : hasDis ? 'dis' : 'normal';
             preRolledAttack = rollD20({ mod, mode: effMode, statKey: rollSpec.casterStat });
           }
@@ -1563,6 +1614,7 @@ export function registerCombatSocket(io, socket) {
             map,
             currentRound: combat.round || 1,
             preRolledAttack,
+            pvpMode,
           });
 
           if (instantResult.error) {
@@ -1621,6 +1673,7 @@ export function registerCombatSocket(io, socket) {
           map,
           currentRound: combat.round || 1,
           incomingAttackTotal,
+          pvpMode,
         });
 
         if (result.error) {
@@ -1866,9 +1919,48 @@ export function registerCombatSocket(io, socket) {
   );
 
   // 9. เครื่องมือ GM ปรับค่าบน Token
+  socket.on(SOCKET_EVENTS.COMBAT_SET_PVP_MODE, async ({ roomCode, pvpMode } = {}) => {
+    const code = roomCode || socket.data.roomCode;
+    if (!code || !socket.data.isGM) return;
+
+    try {
+      const combat = await getOrCreateCombat(code);
+      const nextMode = normalizePvpMode(pvpMode);
+      if (combat.pvpMode === nextMode) return;
+
+      combat.pvpMode = nextMode;
+      const modeLabel =
+        nextMode === 'ffa'
+          ? '⚔️ PVP เดี่ยว (FFA — ทุกคนเป็นศัตรูกัน)'
+          : nextMode === 'team'
+            ? '🚩 PVP แบ่งทีม (สู้ตามสีทีม)'
+            : '🛡️ โหมดปกติ (Co-op — ฮีโร่ปะทะมอนสเตอร์)';
+      appendLogs(
+        combat,
+        createLogEntry({
+          type: 'system',
+          actorName: 'Game Master',
+          actorColor: '#F2C679',
+          title: `เปลี่ยนโหมดห้อง: ${modeLabel}`,
+          detail:
+            nextMode === 'team'
+              ? 'คลิกที่โทเคนแต่ละตัวเพื่อจัดสีทีมได้ทันที'
+              : nextMode === 'ffa'
+                ? 'ผู้เล่นทุกคนสามารถโจมตีและโต้ตอบ Reaction กันเองได้'
+                : 'กลับสู่กติกาปาร์ตี้ร่วมมือกัน',
+        })
+      );
+      combat.markModified('logs');
+      await combat.save();
+      io.to(code).emit(SOCKET_EVENTS.COMBAT_STATE, combat.toObject());
+    } catch (error) {
+      console.error('COMBAT_SET_PVP_MODE error:', error);
+    }
+  });
+
   socket.on(
     SOCKET_EVENTS.COMBAT_GM_ADJUST,
-    async ({ roomCode, tokenId, hpDelta = 0, energyDelta = 0, burstDelta = 0, addStatusId = '', clearStatuses = false }) => {
+    async ({ roomCode, tokenId, hpDelta = 0, energyDelta = 0, burstDelta = 0, addStatusId = '', clearStatuses = false, team = undefined }) => {
       const code = roomCode || socket.data.roomCode;
       if (!code || !tokenId || !socket.data.isGM) return;
 
@@ -1923,6 +2015,14 @@ export function registerCombatSocket(io, socket) {
           token.statuses = [];
           clearTokenShield(token);
           notes.push('ล้างสถานะทั้งหมด');
+        }
+
+        if (team !== undefined && token.role !== 'npc') {
+          const cleanTeam = String(team || '').trim().toLowerCase();
+          if (cleanTeam === '' || PVP_TEAM_MAP[cleanTeam]) {
+            token.team = cleanTeam;
+            notes.push(cleanTeam ? `ย้ายไป${PVP_TEAM_MAP[cleanTeam].label}` : 'รีเซ็ตทีมเริ่มต้น');
+          }
         }
 
         if (notes.length > 0 && map.isActive) {

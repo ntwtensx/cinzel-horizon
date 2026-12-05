@@ -27,6 +27,8 @@ import {
 } from 'lucide-react';
 import {
   BOARD_CONFIG,
+  areTokensAllies,
+  areTokensEnemies,
   getGridDistanceFt,
   getTokenDistanceFt,
   isInsideBoard,
@@ -130,6 +132,7 @@ export default function ActionHotbar({ character }) {
   const vfxOverrides = useMapStore((s) => s.vfxOverrides);
 
   const combatPhase = useCombatStore((s) => s.phase);
+  const pvpMode = useCombatStore((s) => s.pvpMode);
   const order = useCombatStore((s) => s.order);
   const turnIndex = useCombatStore((s) => s.turnIndex);
   const targetingAbility = useCombatStore((s) => s.targetingAbility);
@@ -267,12 +270,12 @@ export default function ActionHotbar({ character }) {
     myStatuses.some((s) => s.id === 'valor_avs' || s.id === 'stealth') ||
     Boolean(
       selectedToken &&
-        selectedToken.role !== myToken.role &&
+        areTokensEnemies(myToken, selectedToken, pvpMode) &&
         (selectedToken.statuses || []).some((s) => s.id === 'conductive')
     );
   const hasAutoDis = Boolean(
     selectedToken &&
-      selectedToken.role !== myToken.role &&
+      areTokensEnemies(myToken, selectedToken, pvpMode) &&
       (selectedToken.statuses || []).some((s) => s.id === 'stealth')
   );
 
@@ -415,7 +418,7 @@ export default function ActionHotbar({ character }) {
       const targetTok = tokens.find((t) => t.id === targetId && (t.hp ?? 0) > 0) || null;
       if (
         targetTok &&
-        targetTok.role === myToken.role &&
+        areTokensAllies(myToken, targetTok, pvpMode) &&
         (rangeFt <= 0 || getTokenDistanceFt(myToken, targetTok) <= rangeFt)
       ) {
         return { tokenId: targetTok.id, name: targetTok.name };
@@ -516,9 +519,9 @@ export default function ActionHotbar({ character }) {
       const dist = getTokenDistanceFt(myToken, selectedToken);
       const validSide =
         armedAffects === 'enemies'
-          ? selectedToken.role !== myToken.role && selectedToken.role !== 'npc'
+          ? areTokensEnemies(myToken, selectedToken, pvpMode)
           : armedAffects === 'allies'
-            ? selectedToken.role === myToken.role
+            ? areTokensAllies(myToken, selectedToken, pvpMode)
             : selectedToken.role !== 'npc';
       const inRange = armedRange <= 0 || selectedToken.id === myToken.id || dist <= armedRange;
       if (validSide && inRange) {

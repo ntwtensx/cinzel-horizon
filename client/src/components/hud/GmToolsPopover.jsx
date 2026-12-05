@@ -30,6 +30,8 @@ export default function GmToolsPopover({
   onToggle,
   onClose,
   combatPhase,
+  pvpMode = 'coop',
+  onChangePvpMode,
   gmBypass,
   onToggleBypass,
   onStartCombat,
@@ -412,6 +414,56 @@ export default function GmToolsPopover({
                 <span>{isPrepMode ? 'กลับฉากหลักก่อนเริ่มศึก' : 'เริ่มการต่อสู้'}</span>
               </button>
             )}
+
+            {/* สลับโหมดการต่อสู้: ปกติ Co-op / ดวลเดี่ยว FFA / แบ่งทีม */}
+            <div
+              style={{
+                display: 'grid',
+                gap: 5,
+                padding: '7px 8px',
+                borderRadius: 10,
+                background: 'rgba(15, 20, 34, 0.72)',
+                border:
+                  pvpMode !== 'coop'
+                    ? '1px solid rgba(244, 63, 94, 0.5)'
+                    : '1px solid rgba(255, 255, 255, 0.1)',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', fontSize: '0.68rem', fontWeight: 700, color: pvpMode !== 'coop' ? '#FDA4AF' : 'var(--text-muted)' }}>
+                <span>โหมดการต่อสู้ (PVP)</span>
+                <span>
+                  {pvpMode === 'ffa' ? 'ดวลเดี่ยว' : pvpMode === 'team' ? 'แบ่งทีม' : 'ปกติ'}
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 4 }}>
+                {[
+                  { id: 'coop', label: 'ปกติ', color: '#6EE7B7' },
+                  { id: 'ffa', label: 'FFA', color: '#FB7185' },
+                  { id: 'team', label: 'แบ่งทีม', color: '#38BDF8' },
+                ].map((opt) => {
+                  const active = pvpMode === opt.id;
+                  return (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() => onChangePvpMode?.(opt.id)}
+                      style={{
+                        minHeight: 30,
+                        padding: '3px 6px',
+                        fontSize: '0.71rem',
+                        fontWeight: 700,
+                        color: active ? '#FFFBEB' : 'var(--text-muted)',
+                        borderColor: active ? opt.color : `${opt.color}44`,
+                        background: active ? `${opt.color}2E` : 'rgba(10, 12, 22, 0.5)',
+                      }}
+                    >
+                      {opt.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
 
             <button
               type="button"

@@ -13,6 +13,8 @@ import {
 import Konva from 'konva';
 import {
   BOARD_CONFIG,
+  areTokensAllies,
+  areTokensEnemies,
   canOccupyFootprint,
   findShortestPathFt,
   getGridDistanceFt,
@@ -265,6 +267,7 @@ export default function BattleCanvas({
   const portalTargetSceneId = useMapStore((s) => s.portalTargetSceneId);
 
   const combatPhase = useCombatStore((s) => s.phase);
+  const pvpMode = useCombatStore((s) => s.pvpMode);
   const order = useCombatStore((s) => s.order);
   const turnIndex = useCombatStore((s) => s.turnIndex);
   const targetingAbility = useCombatStore((s) => s.targetingAbility);
@@ -746,10 +749,10 @@ export default function BattleCanvas({
       const beamSet = new Set(lineTiles.map((cell) => `${cell.col},${cell.row}`));
       highlightedTokens = livingTokens.filter((t) => {
         if (t.id === caster.id) return false;
-        if (spec.affects === 'enemies' && (t.role === caster.role || t.role === 'npc')) {
+        if (spec.affects === 'enemies' && !areTokensEnemies(caster, t, pvpMode)) {
           return false;
         }
-        if (spec.affects === 'allies' && t.role !== caster.role) return false;
+        if (spec.affects === 'allies' && !areTokensAllies(caster, t, pvpMode)) return false;
         return getTokenOccupiedTiles(t).some((cell) => beamSet.has(`${cell.col},${cell.row}`));
       });
     } else if (shape === 'self_aura' && aoeCenter) {
@@ -758,8 +761,8 @@ export default function BattleCanvas({
           isWithinRadiusFt(aoeCenter.col, aoeCenter.row, cell.col, cell.row, radiusFt)
         );
         if (!hitAny) return false;
-        if (spec.affects === 'allies') return t.role === caster.role;
-        if (spec.affects === 'enemies') return t.role !== caster.role && t.role !== 'npc';
+        if (spec.affects === 'allies') return areTokensAllies(caster, t, pvpMode);
+        if (spec.affects === 'enemies') return areTokensEnemies(caster, t, pvpMode);
         return t.role !== 'npc';
       });
     } else if (
@@ -778,22 +781,22 @@ export default function BattleCanvas({
           )
         );
         if (!hitAny) return false;
-        if (spec.affects === 'enemies') return t.role !== caster.role && t.role !== 'npc';
-        if (spec.affects === 'allies') return t.role === caster.role;
+        if (spec.affects === 'enemies') return areTokensEnemies(caster, t, pvpMode);
+        if (spec.affects === 'allies') return areTokensAllies(caster, t, pvpMode);
         return t.role !== 'npc';
       });
     } else if (shape === 'box2x2' && box2x2Tiles.length > 0) {
       const boxSet = new Set(box2x2Tiles.map((cell) => cell.col + ',' + cell.row));
       highlightedTokens = livingTokens.filter((t) => {
         if (t.id === caster.id) return false;
-        if (spec.affects === 'enemies' && (t.role === caster.role || t.role === 'npc')) return false;
-        if (spec.affects === 'allies' && t.role !== caster.role) return false;
+        if (spec.affects === 'enemies' && !areTokensEnemies(caster, t, pvpMode)) return false;
+        if (spec.affects === 'allies' && !areTokensAllies(caster, t, pvpMode)) return false;
         return getTokenOccupiedTiles(t).some((cell) => boxSet.has(cell.col + ',' + cell.row));
       });
     } else if (shape === 'single' || shape === 'chain') {
       highlightedTokens = livingTokens.filter((t) => {
-        if (spec.affects === 'enemies' && (t.role === caster.role || t.role === 'npc')) return false;
-        if (spec.affects === 'allies' && t.role !== caster.role) return false;
+        if (spec.affects === 'enemies' && !areTokensEnemies(caster, t, pvpMode)) return false;
+        if (spec.affects === 'allies' && !areTokensAllies(caster, t, pvpMode)) return false;
         if (rangeFt > 0 && getTokenDistanceFt(caster, t) > rangeFt) return false;
         return true;
       });
@@ -826,8 +829,7 @@ export default function BattleCanvas({
               .filter(
                 (t) =>
                   !visited.has(t.id) &&
-                  t.role !== caster.role &&
-                  t.role !== 'npc' &&
+                  areTokensEnemies(caster, t, pvpMode) &&
                   getTokenDistanceFt(pivot, t) <= chainR
               )
               .sort((a, b) => getTokenDistanceFt(pivot, a) - getTokenDistanceFt(pivot, b))[0];
@@ -863,7 +865,7 @@ export default function BattleCanvas({
       highlightedTokens,
       chainSequence,
     };
-  }, [combatPhase, targetingAbility, tokens, visibleDisplayTokens, hoverTile, selectedTokenId, cols, rows, map]);
+  }, [pvpMode, combatPhase, targetingAbility, tokens, visibleDisplayTokens, hoverTile, selectedTokenId, cols, rows, map]);
 
   const getPointerTile = () => {
     const stage = stageRef.current;
@@ -1043,11 +1045,12 @@ export default function BattleCanvas({
       useRoomStore.getState().setError(`${clickedDisplayName} สิ้นชีพไปแล้ว ห้ามใช้สกิลใส่`);
       return;
     }
-    if (spec.affects === 'enemies' && (clicked.role === caster.role || clicked.role === 'npc')) {
+    const activePvpMode = useCombatStore.getState().pvpMode;
+    if (spec.affects === 'enemies' && !areTokensEnemies(caster, clicked, activePvpMode)) {
       useRoomStore.getState().setError('ท่านี้ใช้โจมตีศัตรูเท่านั้น กรุณาแตะเลือกศัตรู');
       return;
     }
-    if (spec.affects === 'allies' && clicked.role !== caster.role) {
+    if (spec.affects === 'allies' && !areTokensAllies(caster, clicked, activePvpMode)) {
       useRoomStore.getState().setError('ท่านี้ใช้กับฝ่ายเดียวกันเท่านั้น กรุณาแตะเลือกเพื่อนร่วมทีมหรือตัวเอง');
       return;
     }
@@ -1944,6 +1947,7 @@ export default function BattleCanvas({
             hitEvent={hitEventByToken[token.id] || null}
             isSelected={selectedTokenId === token.id}
             isActiveTurn={activeTurnTokenId === token.id}
+            pvpMode={pvpMode}
             canDrag={canDragToken(token)}
             isGM={isGM}
             freePlacement={freePlacement}
