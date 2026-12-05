@@ -1298,19 +1298,51 @@ export default function TokenNode({
         {showMerchantBadge && (
           <Group x={outerRadius * 0.72} y={outerRadius * 0.62} listening={false}>
             <Circle
-              radius={isBoss ? 12 : 10}
-              fill="#0B221E"
-              stroke="#FACC15"
-              strokeWidth={1.6}
+              radius={isBoss ? 12.5 : 10.5}
+              fill="#1E130A"
+              stroke="#FEF08A"
+              strokeWidth={1}
+              opacity={0.92}
               perfectDrawEnabled={false}
             />
-            <Text
-              text="🏷️"
-              x={isBoss ? -9 : -7.5}
-              y={isBoss ? -7 : -6}
-              width={isBoss ? 18 : 15}
-              align="center"
-              fontSize={isBoss ? 11.5 : 10}
+            <Circle
+              radius={isBoss ? 10.8 : 9}
+              fillRadialGradientStartPoint={{ x: -3, y: -3 }}
+              fillRadialGradientStartRadius={1}
+              fillRadialGradientEndPoint={{ x: 0, y: 0 }}
+              fillRadialGradientEndRadius={isBoss ? 11.5 : 9.6}
+              fillRadialGradientColorStops={[
+                0, '#FFFBEB',
+                0.38, '#FACC15',
+                0.8, '#D97706',
+                1, '#78350F',
+              ]}
+              stroke="#FDE68A"
+              strokeWidth={0.9}
+              perfectDrawEnabled={false}
+            />
+            <Circle
+              radius={isBoss ? 7.8 : 6.4}
+              stroke="#78350F"
+              strokeWidth={0.85}
+              opacity={0.7}
+              perfectDrawEnabled={false}
+            />
+            <Star
+              numPoints={4}
+              innerRadius={isBoss ? 2 : 1.6}
+              outerRadius={isBoss ? 5.2 : 4.2}
+              fill="#FFFBEB"
+              stroke="#92400E"
+              strokeWidth={0.55}
+              perfectDrawEnabled={false}
+            />
+            <Circle
+              x={isBoss ? -3.4 : -2.8}
+              y={isBoss ? -3.4 : -2.8}
+              radius={isBoss ? 1.4 : 1.15}
+              fill="#FFFFFF"
+              opacity={0.88}
               perfectDrawEnabled={false}
             />
           </Group>
