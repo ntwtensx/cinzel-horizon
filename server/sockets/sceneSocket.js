@@ -206,7 +206,7 @@ export function registerSceneSocket(io, socket) {
           order: count,
           name: cleanName,
           presetId: preset.id,
-          locationIcon: resolveSceneLocationIcon(locationIcon,
+          locationIcon: resolveSceneLocationIcon(locationIcon, preset.id),
           backgroundUrl:
             typeof backgroundUrl === 'string' &&
             backgroundUrl.length <= MAP_LIMITS.MAX_BG_DATA_URL_LENGTH &&
@@ -221,7 +221,7 @@ export function registerSceneSocket(io, socket) {
             : preset.gridColor,
           fogEnabled: Boolean(fogEnabled),
           visionMode: visionMode === 'dynamic' ? 'dynamic' : 'manual',
-          ambientLight: ['bright', 'dim', 'dark'].includes(ambientLight) ? ambientLight : 'bright', preset.id),
+          ambientLight: ['bright', 'dim', 'dark'].includes(ambientLight) ? ambientLight : 'bright',
           gridColor: preset.gridColor,
           gridOpacity: preset.defaultGridOpacity,
           cols: safeCols,
