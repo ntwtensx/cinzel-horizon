@@ -1,16 +1,13 @@
-﻿import { useEffect, useState } from 'react';
+﻿import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Check,
-  CheckCircle2,
-  Clock,
   Dices,
   Maximize2,
   Minimize2,
   Sparkles,
   X,
-  Zap,
 } from 'lucide-react';
 import { getChoiceSkillMeta } from '@shared/eventChoices.js';
 import { useEventChoiceStore } from '../../store/useEventChoiceStore.js';
@@ -23,35 +20,102 @@ function formatMod(mod) {
 
 export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
   const activeSession = useEventChoiceStore((s) => s.activeSession);
+  const privateDialogue = useEventChoiceStore((s) => s.privateDialogue);
+
   const [gmMinimized, setGmMinimized] = useState(false);
+  const [gmFilterKey, setGmFilterKey] = useState('all');
+  const [playerMinimized, setPlayerMinimized] = useState(false);
+  const [pendingOptionId, setPendingOptionId] = useState('');
 
   const isDiceSession = activeSession?.type === 'dice_choice';
   const sessionId = activeSession?.id || '';
-  const status = activeSession?.status || 'selecting';
 
-  // กางหน้าต่าง GM อัตโนมัติเมื่อเปิดอีเวนต์ใหม่หรือเพิ่งทอยเสร็จ
+  // รีเซ็ตสถานะย่อ/กรองเฉพาะเมื่อเปิดอีเวนต์ชุดใหม่เท่านั้น
   useEffect(() => {
     if (isDiceSession) {
       setGmMinimized(false);
+      setGmFilterKey('all');
+      setPlayerMinimized(false);
+      setPendingOptionId('');
     }
-  }, [isDiceSession, sessionId, status]);
+  }, [isDiceSession, sessionId]);
+
+  // ล้างสถานะกำลังส่งเมื่อคำบรรยายเด้งขึ้นหรือข้อมูลอัปเดตแล้ว
+  useEffect(() => {
+    if (privateDialogue || !isDiceSession) {
+      setPendingOptionId('');
+    }
+  }, [privateDialogue, isDiceSession, activeSession]);
+
+  const participants = activeSession?.participants || [];
+  const options = activeSession?.options || [];
+  const results = activeSession?.results || [];
+
+  const filteredGmResults = useMemo(() => {
+    const ordered = [...results].reverse();
+    if (gmFilterKey === 'all') return ordered;
+    return ordered.filter((r) => r.participantKey === gmFilterKey);
+  }, [results, gmFilterKey]);
 
   if (typeof document === 'undefined' || !isDiceSession) return null;
 
-  const participants = activeSession.participants || [];
-  const selections = activeSession.selections || {};
-  const options = activeSession.options || [];
-  const results = activeSession.results || [];
-  const selectedCount = participants.filter((p) => Boolean(selections[p.key])).length;
-  const statusAccent = status === 'resolved' ? '#4ADE80' : '#C084FC';
-
-  // ==================== มุมมองฝั่งผู้เล่น ====================
+  // ==================== มุมมองฝั่งผู้เล่น (ส่วนตัว — กดทอยได้ทุกข้อจนกว่า GM จะปิด) ====================
   if (!isGM) {
-    // เมื่อทอยเสร็จแล้ว ปิดหน้าต่างเลือกทันทีเพื่อให้เห็น VFX บนหัวโทเคนและกล่อง VN ส่วนตัวด้านล่าง
-    if (status !== 'selecting') return null;
+    // ระหว่างที่กล่องคำบรรยาย Visual Novel ส่วนตัวกำลังเปิดอยู่ ให้ซ่อนตัวเลือกไว้ก่อน
+    // เมื่อผู้เล่นกดปิดคำบรรยาย (privateDialogue === null) ตัวเลือกนี้จะเด้งกลับมาอัตโนมัติพร้อมขีดฆ่าข้อเดิม
+    if (privateDialogue) return null;
 
-    const myKey = activeSession.myParticipantKey || '';
-    const mySelectedOptionId = myKey ? selections[myKey] || '' : '';
+    const rolledCount = options.filter((o) => Boolean(o.myRoll)).length;
+    const remainingCount = Math.max(0, options.length - rolledCount);
+    const allRolled = options.length > 0 && remainingCount === 0;
+
+    if (playerMinimized) {
+      return createPortal(
+        <div
+          style={{
+            position: 'fixed',
+            bottom: 'calc(96px + var(--safe-bottom))',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 66,
+            pointerEvents: 'auto',
+          }}
+        >
+          <button
+            type="button"
+            className="glass-panel"
+            onClick={() => setPlayerMinimized(false)}
+            style={{
+              padding: '7px 14px',
+              borderRadius: 999,
+              cursor: 'pointer',
+              display: 'inline-flex',
+              alignItems: 'center',
+              gap: 8,
+              color: '#FFFBEB',
+              fontSize: '0.76rem',
+              fontWeight: 700,
+              borderColor: allRolled ? 'rgba(74, 222, 128, 0.55)' : 'rgba(192, 132, 252, 0.65)',
+              background: 'rgba(16, 20, 36, 0.94)',
+              boxShadow: '0 8px 26px rgba(0, 0, 0, 0.6)',
+            }}
+          >
+            <Dices size={14} color={allRolled ? '#4ADE80' : '#C084FC'} />
+            <span>
+              {activeSession.title || 'ตัวเลือกทอยเต๋า'} ({rolledCount}/{options.length})
+            </span>
+            <Maximize2 size={12} color="var(--gold)" />
+          </button>
+        </div>,
+        document.body
+      );
+    }
+
+    const handleRollOption = (opt) => {
+      if (!roomCode || opt.myRoll || pendingOptionId) return;
+      setPendingOptionId(opt.id);
+      socketActions.selectDiceChoice(roomCode, opt.id);
+    };
 
     return createPortal(
       <AnimatePresence>
@@ -67,7 +131,7 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
             alignItems: 'center',
             justifyContent: 'center',
             padding: 'max(12px, var(--safe-top)) 12px max(12px, var(--safe-bottom))',
-            background: 'rgba(5, 7, 14, 0.74)',
+            background: 'rgba(5, 7, 14, 0.72)',
             backdropFilter: 'blur(6px)',
           }}
         >
@@ -94,7 +158,7 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
             <div
               style={{
                 flexShrink: 0,
-                padding: '13px 16px',
+                padding: '13px 15px',
                 borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
                 background: 'rgba(10, 13, 24, 0.76)',
                 display: 'grid',
@@ -111,31 +175,41 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
                       flexShrink: 0,
                       display: 'grid',
                       placeItems: 'center',
-                      background: 'rgba(192, 132, 252, 0.18)',
-                      border: '1.5px solid #C084FC',
+                      background: allRolled ? 'rgba(74, 222, 128, 0.18)' : 'rgba(192, 132, 252, 0.18)',
+                      border: `1.5px solid ${allRolled ? '#4ADE80' : '#C084FC'}`,
                     }}
                   >
-                    <Dices size={16} color="#E9D5FF" />
+                    <Dices size={16} color={allRolled ? '#4ADE80' : '#E9D5FF'} />
                   </div>
                   <div style={{ fontSize: '0.94rem', fontWeight: 800, color: '#FFFBEB', lineHeight: 1.25 }}>
                     {activeSession.title || 'เลือกวิธีการตรวจสอบ'}
                   </div>
                 </div>
 
-                <span
-                  className="badge-pill font-display"
-                  style={{
-                    padding: '2px 8px',
-                    fontSize: '0.68rem',
-                    fontWeight: 800,
-                    color: '#E9D5FF',
-                    borderColor: 'rgba(192, 132, 252, 0.55)',
-                    background: 'rgba(192, 132, 252, 0.16)',
-                    flexShrink: 0,
-                  }}
-                >
-                  เลือกแล้ว {selectedCount}/{participants.length}
-                </span>
+                <div style={{ display: 'inline-flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
+                  <span
+                    className="badge-pill font-display"
+                    style={{
+                      padding: '2px 8px',
+                      fontSize: '0.67rem',
+                      fontWeight: 800,
+                      color: allRolled ? '#6EE7B7' : '#E9D5FF',
+                      borderColor: allRolled ? 'rgba(74, 222, 128, 0.55)' : 'rgba(192, 132, 252, 0.55)',
+                      background: allRolled ? 'rgba(74, 222, 128, 0.16)' : 'rgba(192, 132, 252, 0.16)',
+                    }}
+                  >
+                    ทอยแล้ว {rolledCount}/{options.length}
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => setPlayerMinimized(true)}
+                    title="ย่อหน้าต่างเพื่อดูแผนที่ชั่วคราว"
+                    style={{ width: 28, height: 28, padding: 0, display: 'grid', placeItems: 'center' }}
+                  >
+                    <Minimize2 size={13} />
+                  </button>
+                </div>
               </div>
 
               {activeSession.sceneIntro && (
@@ -145,7 +219,7 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
               )}
             </div>
 
-            {/* รายการตัวเลือกทักษะ */}
+            {/* รายการตัวเลือกทักษะ (ทอยไปแล้วจะขีดฆ่าและกดซ้ำไม่ได้) */}
             <div
               style={{
                 flex: 1,
@@ -160,32 +234,39 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
             >
               {options.map((opt) => {
                 const sm = getChoiceSkillMeta(opt.skillId);
-                const isSelected = mySelectedOptionId === opt.id;
+                const myRoll = opt.myRoll && !opt.myRoll.pending ? opt.myRoll : null;
+                const isRolled = Boolean(myRoll);
+                const isPending = pendingOptionId === opt.id;
                 const modVal = Number(opt.myMod ?? 0);
 
                 return (
                   <motion.button
                     key={opt.id}
                     type="button"
-                    whileHover={{ y: -1, scale: 1.005 }}
-                    whileTap={{ scale: 0.99 }}
-                    onClick={() => socketActions.selectDiceChoice(roomCode, opt.id)}
+                    disabled={isRolled || Boolean(pendingOptionId)}
+                    whileHover={!isRolled && !pendingOptionId ? { y: -1, scale: 1.005 } : undefined}
+                    whileTap={!isRolled && !pendingOptionId ? { scale: 0.99 } : undefined}
+                    onClick={() => handleRollOption(opt)}
                     style={{
                       width: '100%',
                       padding: '11px 13px',
                       borderRadius: 12,
-                      cursor: 'pointer',
+                      cursor: isRolled ? 'not-allowed' : pendingOptionId ? 'wait' : 'pointer',
                       textAlign: 'left',
                       fontFamily: 'var(--font-body)',
                       display: 'grid',
                       gap: 6,
-                      border: `1.5px solid ${isSelected ? sm.color : `${sm.color}48`}`,
-                      borderLeft: `4px solid ${sm.color}`,
-                      background: isSelected
-                        ? `linear-gradient(135deg, ${sm.color}2A, rgba(16, 20, 34, 0.94))`
-                        : 'rgba(13, 16, 28, 0.86)',
-                      boxShadow: isSelected ? `0 0 22px ${sm.color}30` : 'none',
-                      transition: 'border-color 0.18s ease, background 0.18s ease',
+                      border: isRolled
+                        ? '1px solid rgba(255, 255, 255, 0.1)'
+                        : `1.5px solid ${isPending ? sm.color : `${sm.color}55`}`,
+                      borderLeft: `4px solid ${isRolled ? 'rgba(148, 163, 184, 0.45)' : sm.color}`,
+                      background: isRolled
+                        ? 'rgba(12, 15, 24, 0.56)'
+                        : isPending
+                          ? `linear-gradient(135deg, ${sm.color}2A, rgba(16, 20, 34, 0.94))`
+                          : 'rgba(14, 18, 32, 0.88)',
+                      opacity: isRolled ? 0.58 : 1,
+                      transition: 'opacity 0.18s ease, border-color 0.18s ease, background 0.18s ease',
                     }}
                   >
                     <div
@@ -197,62 +278,105 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
                       }}
                     >
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
-                        <span
-                          className="font-display"
+                        {isRolled ? (
+                          <span
+                            style={{
+                              width: 20,
+                              height: 20,
+                              borderRadius: 6,
+                              display: 'grid',
+                              placeItems: 'center',
+                              background: `${myRoll.tierColor || '#94A3B8'}22`,
+                              border: `1px solid ${myRoll.tierColor || '#94A3B8'}66`,
+                              color: myRoll.tierColor || '#94A3B8',
+                              flexShrink: 0,
+                            }}
+                          >
+                            <Check size={12} strokeWidth={3} />
+                          </span>
+                        ) : (
+                          <span
+                            className="font-display"
+                            style={{
+                              fontSize: '0.64rem',
+                              fontWeight: 800,
+                              padding: '1px 6px',
+                              borderRadius: 6,
+                              color: sm.color,
+                              background: `${sm.color}22`,
+                              border: `1px solid ${sm.color}55`,
+                            }}
+                          >
+                            {sm.stat}
+                          </span>
+                        )}
+
+                        <strong
                           style={{
-                            fontSize: '0.64rem',
-                            fontWeight: 800,
-                            padding: '1px 6px',
-                            borderRadius: 6,
-                            color: sm.color,
-                            background: `${sm.color}22`,
-                            border: `1px solid ${sm.color}55`,
+                            fontSize: '0.86rem',
+                            color: isRolled ? '#94A3B8' : '#FFFBEB',
+                            textDecoration: isRolled ? 'line-through' : 'none',
+                            textDecorationThickness: '1.5px',
+                            textDecorationColor: 'rgba(148, 163, 184, 0.85)',
                           }}
                         >
-                          {sm.stat}
-                        </span>
-                        <strong style={{ fontSize: '0.86rem', color: '#FFFBEB' }}>
                           {sm.name}
                         </strong>
-                        <span style={{ fontSize: '0.76rem', color: '#CBD5E1' }}>
+                        <span
+                          style={{
+                            fontSize: '0.76rem',
+                            color: isRolled ? '#64748B' : '#CBD5E1',
+                            textDecoration: isRolled ? 'line-through' : 'none',
+                          }}
+                        >
                           {sm.th}
                         </span>
                       </div>
 
                       <div style={{ display: 'inline-flex', alignItems: 'center', gap: 6, flexShrink: 0 }}>
-                        <span
-                          className="badge-pill font-display"
-                          style={{
-                            padding: '2px 8px',
-                            fontSize: '0.74rem',
-                            fontWeight: 800,
-                            color: sm.color,
-                            borderColor: `${sm.color}66`,
-                            background: `${sm.color}1C`,
-                          }}
-                        >
-                          {formatMod(modVal)}
-                        </span>
-                        {isSelected && (
+                        {isRolled ? (
                           <span
+                            className="badge-pill font-display"
                             style={{
-                              width: 22,
-                              height: 22,
-                              borderRadius: '50%',
-                              display: 'grid',
-                              placeItems: 'center',
-                              background: sm.color,
-                              color: '#0D101B',
+                              padding: '2px 8px',
+                              fontSize: '0.7rem',
+                              fontWeight: 800,
+                              color: myRoll.tierColor || '#CBD5E1',
+                              borderColor: `${myRoll.tierColor || '#94A3B8'}55`,
+                              background: `${myRoll.tierColor || '#94A3B8'}18`,
                             }}
                           >
-                            <Check size={13} strokeWidth={3} />
+                            {myRoll.isNat20 ? 'NAT 20 · ' : myRoll.isNat1 ? 'NAT 1 · ' : ''}
+                            ทอยได้ {myRoll.total}
+                          </span>
+                        ) : (
+                          <span
+                            className="badge-pill font-display"
+                            style={{
+                              padding: '2px 8px',
+                              fontSize: '0.74rem',
+                              fontWeight: 800,
+                              color: sm.color,
+                              borderColor: `${sm.color}66`,
+                              background: `${sm.color}1C`,
+                            }}
+                          >
+                            {isPending ? 'กำลังทอย...' : formatMod(modVal)}
                           </span>
                         )}
                       </div>
                     </div>
 
                     {opt.contextText && (
-                      <div style={{ fontSize: '0.78rem', color: '#E2E8F0', lineHeight: 1.46 }}>
+                      <div
+                        style={{
+                          fontSize: '0.78rem',
+                          color: isRolled ? '#64748B' : '#E2E8F0',
+                          lineHeight: 1.46,
+                          textDecoration: isRolled ? 'line-through' : 'none',
+                          textDecorationColor: 'rgba(100, 116, 139, 0.85)',
+                        }}
+                      >
                         {opt.contextText}
                       </div>
                     )}
@@ -261,48 +385,36 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
               })}
             </div>
 
-            {/* แถบสถานะเพื่อนร่วมทีมด้านล่าง */}
+            {/* แถบคำแนะนำด้านล่าง */}
             <div
               style={{
                 flexShrink: 0,
                 padding: '10px 15px',
                 borderTop: '1px solid rgba(255, 255, 255, 0.08)',
                 background: 'rgba(10, 13, 24, 0.82)',
-                display: 'grid',
-                gap: 7,
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+                flexWrap: 'wrap',
               }}
             >
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
-                {participants.map((p) => {
-                  const picked = Boolean(selections[p.key]);
-                  return (
-                    <span
-                      key={p.key}
-                      className="badge-pill"
-                      style={{
-                        padding: '2px 8px',
-                        fontSize: '0.68rem',
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 4,
-                        color: picked ? '#6EE7B7' : 'var(--text-muted)',
-                        borderColor: picked ? 'rgba(110, 231, 183, 0.5)' : 'rgba(255,255,255,0.12)',
-                        background: picked ? 'rgba(110, 231, 183, 0.14)' : 'rgba(255,255,255,0.04)',
-                      }}
-                    >
-                      {picked ? <CheckCircle2 size={11} /> : <Clock size={11} />}
-                      <span>{p.name}</span>
-                    </span>
-                  );
-                })}
+              <div style={{ fontSize: '0.71rem', color: allRolled ? '#6EE7B7' : 'var(--text-muted)' }}>
+                {allRolled
+                  ? 'ตรวจสอบครบทุกตัวเลือกแล้ว — รอ GM ดำเนินฉากต่อหรือย่อหน้าต่างเพื่อดูแผนที่ได้'
+                  : 'กดเลือกเพื่อทอยและอ่านผลทันที — ข้อที่ทอยไปแล้วจะถูกขีดฆ่าและทอยซ้ำไม่ได้'}
               </div>
 
-              <div style={{ fontSize: '0.71rem', color: mySelectedOptionId ? '#6EE7B7' : 'var(--text-muted)' }}>
-                {mySelectedOptionId
-                  ? 'เลือกเรียบร้อยแล้ว (เปลี่ยนตัวเลือกได้จนกว่าเพื่อนจะเลือกครบ) — ระบบจะทอยอัตโนมัติเมื่อครบทุกคน'
-                  : 'แตะเลือกการกระทำที่ต้องการทอย ระบบจะทอยลูกเต๋าอัตโนมัติเมื่อเพื่อนเลือกครบทุกคน'}
-              </div>
+              {allRolled && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setPlayerMinimized(true)}
+                  style={{ minHeight: 28, padding: '3px 10px', fontSize: '0.71rem', color: '#FDE68A' }}
+                >
+                  ย่อดูแผนที่
+                </button>
+              )}
             </div>
           </motion.div>
         </div>
@@ -332,16 +444,14 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
             display: 'inline-flex',
             alignItems: 'center',
             gap: 8,
-            borderColor: statusAccent,
+            borderColor: '#C084FC',
             background: 'rgba(14, 18, 32, 0.94)',
             boxShadow: '0 8px 24px rgba(0, 0, 0, 0.55)',
           }}
         >
-          <Dices size={14} color={statusAccent} />
+          <Dices size={14} color="#C084FC" />
           <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#FFFBEB' }}>
-            {status === 'resolved'
-              ? `สรุปผลทอย: ${activeSession.title} (${results.length} คน)`
-              : `กำลังรอเลือก: ${selectedCount}/${participants.length}`}
+            {activeSession.title} · ทอยแล้ว {results.length} ครั้ง
           </span>
           <button
             type="button"
@@ -374,16 +484,16 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
     );
   }
 
-  // ==================== มุมมองฝั่ง GM (แดชบอร์ดมอนิเตอร์ + สรุปผล) ====================
+  // ==================== มุมมองฝั่ง GM (แดชบอร์ดมอนิเตอร์แบบเรียลไทม์) ====================
   return createPortal(
     <AnimatePresence>
       <div
-        key={`gm-dice-dashboard-${sessionId}-${status}`}
+        key={`gm-dice-dashboard-${sessionId}`}
         style={{
           position: 'fixed',
           top: 'calc(58px + var(--safe-top))',
           right: 'calc(12px + var(--safe-right))',
-          width: 'min(430px, calc(100vw - 24px))',
+          width: 'min(440px, calc(100vw - 24px))',
           maxHeight: 'calc(100dvh - 110px - var(--safe-top) - var(--safe-bottom))',
           zIndex: 66,
           pointerEvents: 'auto',
@@ -423,10 +533,10 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-              <Dices size={16} color={statusAccent} style={{ flexShrink: 0 }} />
+              <Dices size={16} color="#C084FC" style={{ flexShrink: 0 }} />
               <div style={{ minWidth: 0 }}>
                 <div style={{ fontSize: '0.84rem', fontWeight: 800, color: '#FFFBEB', lineHeight: 1.25 }}>
-                  {status === 'resolved' ? 'สรุปผล Choice & Dice' : 'กำลังรอผู้เล่นเลือกตัวเลือก'}
+                  Choice &amp; Dice (ส่วนตัว · เปิดอยู่)
                 </div>
                 <div
                   style={{
@@ -437,7 +547,7 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
                     whiteSpace: 'nowrap',
                   }}
                 >
-                  {activeSession.title}
+                  {activeSession.title} · รวม {results.length} การทอย
                 </div>
               </div>
             </div>
@@ -464,7 +574,67 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
             </div>
           </div>
 
-          {/* เนื้อหาหลักเลื่อนได้ */}
+          {/* แถบกรองตามผู้เล่น */}
+          <div
+            style={{
+              flexShrink: 0,
+              padding: '8px 12px',
+              borderBottom: '1px solid rgba(255, 255, 255, 0.07)',
+              background: 'rgba(10, 13, 24, 0.5)',
+              display: 'flex',
+              flexWrap: 'wrap',
+              gap: 5,
+            }}
+          >
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setGmFilterKey('all')}
+              style={{
+                minHeight: 24,
+                padding: '2px 8px',
+                fontSize: '0.67rem',
+                fontWeight: 700,
+                color: gmFilterKey === 'all' ? '#FFFBEB' : 'var(--text-muted)',
+                borderColor: gmFilterKey === 'all' ? 'var(--gold)' : 'rgba(255,255,255,0.12)',
+                background: gmFilterKey === 'all' ? 'rgba(242, 198, 121, 0.16)' : 'transparent',
+              }}
+            >
+              ทั้งหมด ({results.length})
+            </button>
+
+            {participants.map((p) => {
+              const active = gmFilterKey === p.key;
+              const count = Number(p.rolledCount || 0);
+              return (
+                <button
+                  key={p.key}
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setGmFilterKey(p.key)}
+                  style={{
+                    minHeight: 24,
+                    padding: '2px 8px',
+                    fontSize: '0.67rem',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                    color: active ? '#FFFBEB' : p.color || '#CBD5E1',
+                    borderColor: active ? p.color || '#C084FC' : 'rgba(255,255,255,0.12)',
+                    background: active ? `${p.color || '#C084FC'}26` : 'transparent',
+                  }}
+                >
+                  <span>{p.name}</span>
+                  <span className="font-display" style={{ opacity: 0.85 }}>
+                    {count}/{options.length}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+
+          {/* รายการผลทอยแบบเรียลไทม์ (ใหม่สุดอยู่บน) */}
           <div
             style={{
               flex: 1,
@@ -472,224 +642,107 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
               overflowY: 'auto',
               padding: '10px 12px',
               display: 'grid',
-              gap: 9,
+              gap: 8,
               alignContent: 'start',
             }}
           >
-            {status === 'selecting' ? (
-              <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: '0.73rem' }}>
-                  <span style={{ color: 'var(--text-muted)' }}>สถานะผู้เล่นในห้อง</span>
-                  <strong className="font-display" style={{ color: '#E9D5FF' }}>
-                    เลือกแล้ว {selectedCount} / {participants.length}
-                  </strong>
-                </div>
-
-                {participants.length === 0 ? (
-                  <div
-                    style={{
-                      padding: '14px 10px',
-                      borderRadius: 10,
-                      textAlign: 'center',
-                      fontSize: '0.74rem',
-                      color: 'var(--text-muted)',
-                      background: 'rgba(10, 13, 24, 0.65)',
-                      border: '1px dashed rgba(255,255,255,0.16)',
-                    }}
-                  >
-                    ยังไม่มีผู้เล่นออนไลน์ในห้อง — เมื่อผู้เล่นเข้าห้องจะเห็นหน้าต่างเลือกทันที
-                  </div>
-                ) : (
-                  <div style={{ display: 'grid', gap: 6 }}>
-                    {participants.map((p) => {
-                      const pickedId = selections[p.key];
-                      const pickedOpt = options.find((o) => o.id === pickedId);
-                      const sm = pickedOpt ? getChoiceSkillMeta(pickedOpt.skillId) : null;
-
-                      return (
-                        <div
-                          key={p.key}
-                          style={{
-                            padding: '7px 10px',
-                            borderRadius: 10,
-                            background: 'rgba(11, 14, 24, 0.78)',
-                            border: `1px solid ${pickedOpt ? 'rgba(110, 231, 183, 0.4)' : 'rgba(255,255,255,0.1)'}`,
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
-                            gap: 8,
-                          }}
-                        >
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 7, minWidth: 0 }}>
-                            <span
-                              style={{
-                                width: 8,
-                                height: 8,
-                                borderRadius: '50%',
-                                background: p.color || '#F2C679',
-                                flexShrink: 0,
-                              }}
-                            />
-                            <strong style={{ fontSize: '0.78rem', color: '#FFFBEB' }}>{p.name}</strong>
-                          </div>
-
-                          {pickedOpt && sm ? (
-                            <span
-                              className="badge-pill"
-                              style={{
-                                padding: '2px 8px',
-                                fontSize: '0.67rem',
-                                fontWeight: 700,
-                                color: sm.color,
-                                borderColor: `${sm.color}55`,
-                                background: `${sm.color}1C`,
-                                display: 'inline-flex',
-                                alignItems: 'center',
-                                gap: 4,
-                              }}
-                            >
-                              <Check size={11} strokeWidth={3} /> {sm.name} (DC {pickedOpt.dc})
-                            </span>
-                          ) : (
-                            <span style={{ fontSize: '0.69rem', color: 'var(--text-muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                              <Clock size={11} /> กำลังเลือก...
-                            </span>
-                          )}
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-
+            {filteredGmResults.length === 0 ? (
+              <div
+                style={{
+                  padding: '18px 12px',
+                  borderRadius: 10,
+                  textAlign: 'center',
+                  fontSize: '0.74rem',
+                  color: 'var(--text-muted)',
+                  background: 'rgba(10, 13, 24, 0.6)',
+                  border: '1px dashed rgba(255,255,255,0.14)',
+                }}
+              >
+                รอผู้เล่นกดทอยตัวเลือก — เมื่อใครกดทอย ผลลัพธ์และข้อความที่ได้รับจะเด้งขึ้นที่นี่ทันที
+              </div>
+            ) : (
+              filteredGmResults.map((res) => (
                 <div
+                  key={res.id || `${res.participantKey}-${res.optionId}-${res.rolledAt}`}
                   style={{
-                    padding: '8px 10px',
-                    borderRadius: 10,
-                    background: 'rgba(10, 13, 24, 0.6)',
-                    border: '1px solid rgba(255,255,255,0.08)',
+                    padding: '9px 11px',
+                    borderRadius: 11,
+                    background: 'rgba(11, 14, 24, 0.84)',
+                    border: `1px solid ${res.tierColor}44`,
+                    borderLeft: `3.5px solid ${res.tierColor}`,
                     display: 'grid',
-                    gap: 4,
+                    gap: 6,
                   }}
                 >
-                  <span style={{ fontSize: '0.68rem', fontWeight: 700, color: 'var(--text-muted)' }}>
-                    ตัวเลือกที่ส่งออกไป ({options.length})
-                  </span>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
-                    {options.map((opt) => {
-                      const sm = getChoiceSkillMeta(opt.skillId);
-                      return (
-                        <span
-                          key={opt.id}
-                          style={{
-                            fontSize: '0.66rem',
-                            padding: '2px 7px',
-                            borderRadius: 6,
-                            background: `${sm.color}18`,
-                            border: `1px solid ${sm.color}44`,
-                            color: '#E2E8F0',
-                          }}
-                        >
-                          <strong style={{ color: sm.color }}>{sm.name}</strong> · DC {opt.dc}
-                          {opt.highDc > opt.dc ? `/${opt.highDc}` : ''}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                    <div style={{ minWidth: 0 }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <strong style={{ fontSize: '0.82rem', color: res.actorColor || '#FFFBEB' }}>
+                          {res.actorName}
+                        </strong>
+                        <span style={{ fontSize: '0.7rem', color: '#CBD5E1' }}>
+                          · {res.skillName} ({res.skillTh})
                         </span>
-                      );
-                    })}
-                  </div>
-                </div>
-              </>
-            ) : (
-              /* โหมดสรุปผลหลังทอยเสร็จ */
-              <div style={{ display: 'grid', gap: 8 }}>
-                {results.length === 0 ? (
-                  <div style={{ fontSize: '0.74rem', color: 'var(--text-muted)', textAlign: 'center', padding: 14 }}>
-                    ไม่มีผู้เล่นที่เลือกตัวเลือกก่อนปิดการทอย
-                  </div>
-                ) : (
-                  results.map((res) => (
-                    <div
-                      key={`${res.participantKey}-${res.optionId}`}
-                      style={{
-                        padding: '9px 11px',
-                        borderRadius: 11,
-                        background: 'rgba(11, 14, 24, 0.84)',
-                        border: `1px solid ${res.tierColor}44`,
-                        borderLeft: `3.5px solid ${res.tierColor}`,
-                        display: 'grid',
-                        gap: 6,
-                      }}
-                    >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                        <div style={{ minWidth: 0 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                            <strong style={{ fontSize: '0.82rem', color: res.actorColor || '#FFFBEB' }}>
-                              {res.actorName}
-                            </strong>
-                            <span style={{ fontSize: '0.7rem', color: '#CBD5E1' }}>
-                              · {res.skillName} ({res.skillTh})
-                            </span>
-                          </div>
-                          <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)', marginTop: 1 }}>
-                            {res.formula} → {res.breakdown}
-                          </div>
-                        </div>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2, flexShrink: 0 }}>
-                          <span
-                            className="font-display"
-                            style={{
-                              fontSize: '1.05rem',
-                              fontWeight: 900,
-                              lineHeight: 1,
-                              color: res.isNat20
-                                ? '#FACC15'
-                                : res.isNat1
-                                  ? '#FB7185'
-                                  : res.tierColor,
-                            }}
-                          >
-                            {res.total}
-                          </span>
-                          <span
-                            className="badge-pill"
-                            style={{
-                              padding: '1px 6px',
-                              fontSize: '0.6rem',
-                              fontWeight: 800,
-                              color: res.tierColor,
-                              borderColor: `${res.tierColor}66`,
-                              background: `${res.tierColor}1C`,
-                            }}
-                          >
-                            {res.tierLabel}
-                          </span>
-                        </div>
                       </div>
-
-                      {/* ข้อความบรรยายที่ส่งเข้ากล่อง VN ส่วนตัวของผู้เล่นคนนี้ */}
-                      <div
-                        style={{
-                          padding: '6px 8px',
-                          borderRadius: 8,
-                          background: 'rgba(255, 255, 255, 0.04)',
-                          border: '1px solid rgba(255, 255, 255, 0.07)',
-                          fontSize: '0.73rem',
-                          color: '#E2E8F0',
-                          lineHeight: 1.44,
-                        }}
-                      >
-                        <div style={{ fontSize: '0.64rem', color: 'var(--text-muted)', marginBottom: 2, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                          <Sparkles size={10} color={res.tierColor} /> ข้อความที่ส่งให้ {res.actorName} อ่าน:
-                        </div>
-                        <div>{res.narrativeText}</div>
+                      <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)', marginTop: 1 }}>
+                        {res.formula} → {res.breakdown}
                       </div>
                     </div>
-                  ))
-                )}
-              </div>
+
+                    <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: 2, flexShrink: 0 }}>
+                      <span
+                        className="font-display"
+                        style={{
+                          fontSize: '1.05rem',
+                          fontWeight: 900,
+                          lineHeight: 1,
+                          color: res.isNat20
+                            ? '#FACC15'
+                            : res.isNat1
+                              ? '#FB7185'
+                              : res.tierColor,
+                        }}
+                      >
+                        {res.total}
+                      </span>
+                      <span
+                        className="badge-pill"
+                        style={{
+                          padding: '1px 6px',
+                          fontSize: '0.6rem',
+                          fontWeight: 800,
+                          color: res.tierColor,
+                          borderColor: `${res.tierColor}66`,
+                          background: `${res.tierColor}1C`,
+                        }}
+                      >
+                        {res.tierLabel}
+                      </span>
+                    </div>
+                  </div>
+
+                  <div
+                    style={{
+                      padding: '6px 8px',
+                      borderRadius: 8,
+                      background: 'rgba(255, 255, 255, 0.04)',
+                      border: '1px solid rgba(255, 255, 255, 0.07)',
+                      fontSize: '0.73rem',
+                      color: '#E2E8F0',
+                      lineHeight: 1.44,
+                    }}
+                  >
+                    <div style={{ fontSize: '0.64rem', color: 'var(--text-muted)', marginBottom: 2, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+                      <Sparkles size={10} color={res.tierColor} /> ข้อความที่ส่งให้ {res.actorName}:
+                    </div>
+                    <div>{res.narrativeText}</div>
+                  </div>
+                </div>
+              ))
             )}
           </div>
 
-          {/* แถบปุ่มด้านล่าง GM */}
+          {/* แถบปุ่มล่าง GM */}
           <div
             style={{
               flexShrink: 0,
@@ -702,55 +755,22 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
               gap: 6,
             }}
           >
-            {status === 'selecting' ? (
-              <>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={() => socketActions.closeEventChoice(roomCode)}
-                  style={{ minHeight: 32, padding: '5px 10px', fontSize: '0.73rem', color: '#FDA4AF' }}
-                >
-                  ยกเลิก
-                </button>
-                <button
-                  type="button"
-                  className="btn-gold"
-                  disabled={selectedCount === 0}
-                  onClick={() => socketActions.forceResolveDiceChoice(roomCode)}
-                  style={{
-                    minHeight: 32,
-                    padding: '5px 12px',
-                    fontSize: '0.74rem',
-                    fontWeight: 800,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 5,
-                    opacity: selectedCount > 0 ? 1 : 0.45,
-                  }}
-                >
-                  <Zap size={13} /> บังคับทอยทันที ({selectedCount}/{participants.length})
-                </button>
-              </>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={() => setGmMinimized(true)}
-                  style={{ minHeight: 32, padding: '5px 10px', fontSize: '0.73rem' }}
-                >
-                  ย่อเก็บไว้ดูแผนที่
-                </button>
-                <button
-                  type="button"
-                  className="btn-gold"
-                  onClick={() => socketActions.closeEventChoice(roomCode)}
-                  style={{ minHeight: 32, padding: '5px 14px', fontSize: '0.75rem', fontWeight: 800 }}
-                >
-                  ปิดสรุปผล
-                </button>
-              </>
-            )}
+            <button
+              type="button"
+              className="btn-ghost"
+              onClick={() => setGmMinimized(true)}
+              style={{ minHeight: 32, padding: '5px 10px', fontSize: '0.73rem' }}
+            >
+              ย่อเก็บไว้ดูแผนที่
+            </button>
+            <button
+              type="button"
+              className="btn-gold"
+              onClick={() => socketActions.closeEventChoice(roomCode)}
+              style={{ minHeight: 32, padding: '5px 14px', fontSize: '0.75rem', fontWeight: 800 }}
+            >
+              ปิดอีเวนต์ตัวเลือกนี้
+            </button>
           </div>
         </motion.div>
       </div>
