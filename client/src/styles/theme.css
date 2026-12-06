@@ -1098,3 +1098,15 @@ body,
     gap: 7px !important;
   }
 }
+
+/* ปุ่มตัวเลือกใน ActionChoiceBar และ DiceChoiceOverlay (Hover นิ่งไม่ขยับขนาดกันกระตุก) */
+.event-choice-opt-btn {
+  transition: filter 0.14s ease, border-color 0.14s ease, box-shadow 0.14s ease, background-color 0.14s ease;
+}
+.event-choice-opt-btn:hover:not(:disabled) {
+  filter: brightness(1.14);
+  box-shadow: 0 0 0 1px rgba(242, 198, 121, 0.35), 0 8px 22px rgba(0, 0, 0, 0.52);
+}
+.event-choice-opt-btn:active:not(:disabled) {
+  filter: brightness(0.96);
+}

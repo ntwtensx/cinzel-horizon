@@ -1,4 +1,4 @@
-﻿import { useEffect, useMemo, useState } from 'react';
+﻿import { memo, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -13,12 +13,21 @@ import { getChoiceSkillMeta } from '@shared/eventChoices.js';
 import { useEventChoiceStore } from '../../store/useEventChoiceStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 
+const MODAL_INITIAL = { opacity: 0, y: 14 };
+const MODAL_ANIMATE = { opacity: 1, y: 0 };
+const MODAL_EXIT = { opacity: 0, y: 10 };
+const MODAL_TRANSITION = { duration: 0.18, ease: 'easeOut' };
+
+const GM_INITIAL = { opacity: 0, y: -10 };
+const GM_ANIMATE = { opacity: 1, y: 0 };
+const GM_EXIT = { opacity: 0, y: -8 };
+
 function formatMod(mod) {
   const n = Number(mod) || 0;
   return n >= 0 ? `+${n}` : `${n}`;
 }
 
-export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
+function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
   const activeSession = useEventChoiceStore((s) => s.activeSession);
   const privateDialogue = useEventChoiceStore((s) => s.privateDialogue);
 
@@ -61,8 +70,6 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
 
   // ==================== มุมมองฝั่งผู้เล่น (ส่วนตัว — กดทอยได้ทุกข้อจนกว่า GM จะปิด) ====================
   if (!isGM) {
-    // ระหว่างที่กล่องคำบรรยาย Visual Novel ส่วนตัวกำลังเปิดอยู่ ให้ซ่อนตัวเลือกไว้ก่อน
-    // เมื่อผู้เล่นกดปิดคำบรรยาย (privateDialogue === null) ตัวเลือกนี้จะเด้งกลับมาอัตโนมัติพร้อมขีดฆ่าข้อเดิม
     if (privateDialogue) return null;
 
     const rolledCount = options.filter((o) => Boolean(o.myRoll)).length;
@@ -136,10 +143,10 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
           }}
         >
           <motion.div
-            initial={{ opacity: 0, y: 18, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.96 }}
-            transition={{ duration: 0.2 }}
+            initial={MODAL_INITIAL}
+            animate={MODAL_ANIMATE}
+            exit={MODAL_EXIT}
+            transition={MODAL_TRANSITION}
             className="hud-interactive"
             style={{
               width: 'min(560px, 100%)',
@@ -219,12 +226,13 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
               )}
             </div>
 
-            {/* รายการตัวเลือกทักษะ (ทอยไปแล้วจะขีดฆ่าและกดซ้ำไม่ได้) */}
+            {/* รายการตัวเลือกทักษะ (ไม่ขยับ scale/y ตอน hover และล็อก overflowX) */}
             <div
               style={{
                 flex: 1,
                 minHeight: 0,
                 overflowY: 'auto',
+                overflowX: 'hidden',
                 WebkitOverflowScrolling: 'touch',
                 padding: '12px 15px',
                 display: 'grid',
@@ -238,15 +246,15 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
                 const isRolled = Boolean(myRoll);
                 const isPending = pendingOptionId === opt.id;
                 const modVal = Number(opt.myMod ?? 0);
+                const isInteractive = !isRolled && !pendingOptionId;
 
                 return (
-                  <motion.button
+                  <button
                     key={opt.id}
                     type="button"
-                    disabled={isRolled || Boolean(pendingOptionId)}
-                    whileHover={!isRolled && !pendingOptionId ? { y: -1, scale: 1.005 } : undefined}
-                    whileTap={!isRolled && !pendingOptionId ? { scale: 0.99 } : undefined}
+                    disabled={!isInteractive}
                     onClick={() => handleRollOption(opt)}
+                    className={isInteractive ? 'event-choice-opt-btn' : undefined}
                     style={{
                       width: '100%',
                       padding: '11px 13px',
@@ -264,9 +272,8 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
                         ? 'rgba(12, 15, 24, 0.56)'
                         : isPending
                           ? `linear-gradient(135deg, ${sm.color}2A, rgba(16, 20, 34, 0.94))`
-                          : 'rgba(14, 18, 32, 0.88)',
+                          : 'rgba(14, 18, 32, 0.9)',
                       opacity: isRolled ? 0.58 : 1,
-                      transition: 'opacity 0.18s ease, border-color 0.18s ease, background 0.18s ease',
                     }}
                   >
                     <div
@@ -380,7 +387,7 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
                         {opt.contextText}
                       </div>
                     )}
-                  </motion.button>
+                  </button>
                 );
               })}
             </div>
@@ -502,10 +509,10 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
         }}
       >
         <motion.div
-          initial={{ opacity: 0, y: -12, scale: 0.97 }}
-          animate={{ opacity: 1, y: 0, scale: 1 }}
-          exit={{ opacity: 0, y: -10, scale: 0.97 }}
-          transition={{ duration: 0.18 }}
+          initial={GM_INITIAL}
+          animate={GM_ANIMATE}
+          exit={GM_EXIT}
+          transition={MODAL_TRANSITION}
           className="hud-interactive"
           style={{
             display: 'flex',
@@ -634,12 +641,13 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
             })}
           </div>
 
-          {/* รายการผลทอยแบบเรียลไทม์ (ใหม่สุดอยู่บน) */}
+          {/* รายการผลทอยแบบเรียลไทม์ */}
           <div
             style={{
               flex: 1,
               minHeight: 0,
               overflowY: 'auto',
+              overflowX: 'hidden',
               padding: '10px 12px',
               display: 'grid',
               gap: 8,
@@ -778,3 +786,5 @@ export default function DiceChoiceOverlay({ isGM = false, roomCode = '' }) {
     document.body
   );
 }
+
+export default memo(DiceChoiceOverlay);

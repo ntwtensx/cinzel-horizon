@@ -1,4 +1,4 @@
-﻿import { useEffect } from 'react';
+﻿import { memo, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Check, ListChecks, RotateCcw, X, Zap } from 'lucide-react';
@@ -6,7 +6,15 @@ import { useEventChoiceStore } from '../../store/useEventChoiceStore.js';
 import { useMapStore } from '../../store/useMapStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 
-export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
+const BAR_INITIAL = { opacity: 0, y: 12 };
+const BAR_EXIT = { opacity: 0, y: 8 };
+const BAR_TRANSITION = { duration: 0.18, ease: 'easeOut' };
+
+const NOTICE_INITIAL = { opacity: 0, y: 10 };
+const NOTICE_ANIMATE = { opacity: 1, y: 0 };
+const NOTICE_EXIT = { opacity: 0, y: 8 };
+
+function ActionChoiceBar({ isGM = false, roomCode = '' }) {
   const activeSession = useEventChoiceStore((s) => s.activeSession);
   const lastActionNotice = useEventChoiceStore((s) => s.lastActionNotice);
   const clearLastActionNotice = useEventChoiceStore((s) => s.clearLastActionNotice);
@@ -60,10 +68,10 @@ export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
         {isActionActive && (
           <motion.div
             key={activeSession.id}
-            initial={{ opacity: 0, y: 14, scale: 0.97 }}
-            animate={{ opacity: isClosing ? 0.88 : 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.96 }}
-            transition={{ duration: 0.2, ease: 'easeOut' }}
+            initial={BAR_INITIAL}
+            animate={{ opacity: isClosing ? 0.88 : 1, y: 0 }}
+            exit={BAR_EXIT}
+            transition={BAR_TRANSITION}
             style={{
               pointerEvents: 'auto',
               display: 'grid',
@@ -87,7 +95,7 @@ export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
                   borderColor: isChecklist
                     ? 'rgba(52, 211, 153, 0.45)'
                     : 'rgba(56, 189, 248, 0.45)',
-                  background: 'rgba(10, 14, 24, 0.86)',
+                  background: 'rgba(10, 14, 24, 0.9)',
                 }}
               >
                 <span
@@ -99,7 +107,9 @@ export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
                   }}
                 >
                   {isChecklist ? <ListChecks size={12} /> : <Zap size={12} />}
-                  <span>{isChecklist ? `Checklist (${completedCount}/${options.length})` : 'One Selection'}</span>
+                  <span>
+                    {isChecklist ? `Checklist (${completedCount}/${options.length})` : 'One Selection'}
+                  </span>
                 </span>
 
                 {isChecklist && completedCount > 0 && (
@@ -141,14 +151,15 @@ export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
               </div>
             )}
 
-            {/* รายการปุ่มตัวเลือกเพียวๆ ไม่มีหัวข้อ ไม่มีคำถาม */}
+            {/* รายการปุ่มตัวเลือกเพียวๆ ไม่มีหัวข้อ ไม่มีคำถาม (ล็อก overflowX และไม่ขยับขนาดตอน hover) */}
             <div
               style={{
                 display: 'grid',
                 gap: 6,
                 maxHeight: '42dvh',
                 overflowY: 'auto',
-                padding: '2px 1px',
+                overflowX: 'hidden',
+                padding: '2px',
               }}
             >
               {options.map((opt, idx) => {
@@ -157,13 +168,12 @@ export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
                 const canClick = !isClosing && (!done || (isGM && isChecklist));
 
                 return (
-                  <motion.button
+                  <button
                     key={opt.id}
                     type="button"
                     disabled={!canClick}
                     onClick={() => handleSelectOption(opt)}
-                    whileHover={canClick ? { y: -1, scale: 1.008 } : undefined}
-                    whileTap={canClick ? { scale: 0.985 } : undefined}
+                    className={canClick ? 'event-choice-opt-btn' : undefined}
                     style={{
                       width: '100%',
                       minHeight: 42,
@@ -176,25 +186,22 @@ export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
                       alignItems: 'center',
                       justifyContent: 'space-between',
                       gap: 10,
-                      backdropFilter: 'blur(10px)',
-                      WebkitBackdropFilter: 'blur(10px)',
                       border: isPickedSingle
                         ? '1.5px solid #F2C679'
                         : done
                           ? '1px solid rgba(255, 255, 255, 0.1)'
                           : '1.5px solid rgba(242, 198, 121, 0.42)',
                       background: isPickedSingle
-                        ? 'linear-gradient(135deg, rgba(242, 198, 121, 0.28), rgba(20, 24, 38, 0.94))'
+                        ? 'linear-gradient(135deg, rgba(242, 198, 121, 0.28), rgba(20, 24, 38, 0.96))'
                         : done
-                          ? 'rgba(12, 15, 24, 0.62)'
-                          : 'linear-gradient(135deg, rgba(20, 25, 42, 0.92), rgba(11, 14, 24, 0.94))',
+                          ? 'rgba(12, 15, 24, 0.72)'
+                          : 'linear-gradient(135deg, rgba(20, 25, 42, 0.95), rgba(11, 14, 24, 0.97))',
                       boxShadow: isPickedSingle
                         ? '0 0 20px rgba(242, 198, 121, 0.35)'
                         : done
                           ? 'none'
-                          : '0 8px 24px rgba(0, 0, 0, 0.45)',
+                          : '0 8px 22px rgba(0, 0, 0, 0.45)',
                       opacity: isPickedSingle ? 1 : done ? 0.52 : isClosing ? 0.4 : 1,
-                      transition: 'opacity 0.2s ease, border-color 0.2s ease, background 0.2s ease',
                     }}
                   >
                     <span
@@ -245,7 +252,7 @@ export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
                       </span>
                     </span>
 
-                    {/* ป้ายชื่อตัวละครที่กด (แสดงเฉพาะฝั่ง GM เพื่อช่วยรับช่วงโรลเพลย์) */}
+                    {/* ป้ายชื่อตัวละครที่กด (แสดงเฉพาะฝั่ง GM) */}
                     {isGM && done && opt.pickedBy?.name && (
                       <span
                         style={{
@@ -262,7 +269,7 @@ export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
                         {opt.pickedBy.name}
                       </span>
                     )}
-                  </motion.button>
+                  </button>
                 );
               })}
             </div>
@@ -273,10 +280,10 @@ export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
         {isGM && !isActionActive && lastActionNotice && (
           <motion.div
             key={`gm-notice-${lastActionNotice.at || 'last'}`}
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 8 }}
-            transition={{ duration: 0.18 }}
+            initial={NOTICE_INITIAL}
+            animate={NOTICE_ANIMATE}
+            exit={NOTICE_EXIT}
+            transition={BAR_TRANSITION}
             className="glass-panel"
             style={{
               pointerEvents: 'auto',
@@ -288,7 +295,7 @@ export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
               gap: 8,
               fontSize: '0.74rem',
               borderColor: 'rgba(56, 189, 248, 0.5)',
-              background: 'rgba(12, 16, 28, 0.92)',
+              background: 'rgba(12, 16, 28, 0.94)',
               boxShadow: '0 8px 24px rgba(0, 0, 0, 0.5)',
             }}
           >
@@ -325,3 +332,5 @@ export default function ActionChoiceBar({ isGM = false, roomCode = '' }) {
     document.body
   );
 }
+
+export default memo(ActionChoiceBar);
