@@ -742,10 +742,13 @@ function CrewpointStudioModal({ roomCode = '' }) {
 
   const handleSaveTemplate = () => {
     if (!roomCode) return;
-    socketActions.saveCrewpointTemplate(roomCode, {
-      ...draft,
-      templateId: draft.templateId || `cp_tpl_${Date.now().toString(36)}`,
-    });
+    const nextTplId = draft.templateId || `cp_tpl_${Date.now().toString(36)}`;
+    const payload = { ...draft, templateId: nextTplId };
+    socketActions.saveCrewpointTemplate(roomCode, payload);
+    if (!draft.templateId) {
+      setDraft(payload);
+      if (editMode === 'new') setEditMode('template');
+    }
     showToast('บันทึกแม่แบบลงคลังเรียบร้อยแล้ว');
   };
 

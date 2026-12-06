@@ -385,6 +385,8 @@ export function sanitizeCrewpointOutcome(raw = {}) {
 
   return {
     narrativeText: clampText(raw?.narrativeText, CREWPOINT_LIMITS.MAX_NARRATIVE_LEN),
+    gmSpeakerName: clampText(raw?.gmSpeakerName, 60),
+    gmScript: clampText(raw?.gmScript, CREWPOINT_LIMITS.MAX_GM_SCRIPT_LEN || 2000),
     grantItems,
     grantGold,
     hpDice,

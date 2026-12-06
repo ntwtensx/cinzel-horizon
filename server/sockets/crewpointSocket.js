@@ -1154,11 +1154,17 @@ export function registerCrewpointSocket(io, socket) {
             playerSawVn: Boolean(res.shouldSendPlayerVn),
             createdAt: Date.now(),
           };
-          const roomSockets = await io.in(code).fetchSockets();
-          for (const rs of roomSockets) {
-            if (rs.data?.isGM) {
-              rs.emit(CREWPOINT_EVENTS.GM_SCRIPT_CUE, gmCuePayload);
-            }
+          const [roomSockets, sceneSockets] = await Promise.all([
+            io.in(code).fetchSockets(),
+            io.in(sceneChannel).fetchSockets(),
+          ]);
+          const gmRecipients = new Map();
+          for (const rs of [...roomSockets, ...sceneSockets]) {
+            if (rs.data?.isGM) gmRecipients.set(rs.id, rs);
+          }
+          if (socket.data?.isGM) gmRecipients.set(socket.id, socket);
+          for (const gmSock of gmRecipients.values()) {
+            gmSock.emit(CREWPOINT_EVENTS.GM_SCRIPT_CUE, gmCuePayload);
           }
         }
 
