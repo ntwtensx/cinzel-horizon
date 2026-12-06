@@ -1,45 +1,17 @@
 import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
-import { appendLogs, breakAegisDomeFocus, createLogEntry } from '../engines/combatEngine.js';
-import {
-  BOARD_CONFIG,
-  findShortestPathFt,
-  getTokenOccupiedTiles,
-  getTokenSpan,
-} from '../../shared/gameRules.js';
-import {
-  MAP_LIMITS,
-  MAP_PRESET_MAP,
-  MAP_SCENE_EVENTS,
-  SCENE_EVENTS,
-  VISION_EVENTS,
-  VISION_MODES,
-  getSceneSocketRoom,
-  parseTileKey,
-  tileKey,
-} from '../../shared/mapPresets.js';
+import { appendLogs, breakAegisDomeFocus, createLogEntry, BOARD_CONFIG, findShortestPathFt, getTokenOccupiedTiles, getTokenSpan } from '../../shared/gameRules.js';
+import { MAP_LIMITS, MAP_PRESET_MAP, MAP_SCENE_EVENTS, SCENE_EVENTS, VISION_EVENTS, VISION_MODES, getSceneSocketRoom, parseTileKey, tileKey } from '../../shared/mapPresets.js';
 import { TOKEN_FORGE_LIMITS } from '../../shared/tokenForge.js';
-import {
-  computeMergedExploredTiles,
-  findNearestFreeFootprint,
-  getMovementBlockReason,
-} from '../../shared/visionEngine.js';
+import { computeMergedExploredTiles, findNearestFreeFootprint, getMovementBlockReason } from '../../shared/visionEngine.js';
 import { getCharacterBlueprint } from '../../shared/characters/index.js';
 import { computeCharacterStats } from '../../shared/skillsAndStats.js';
 import { MapScene } from '../models/MapScene.js';
 import { CombatSession } from '../models/CombatSession.js';
 import { CharacterState } from '../models/CharacterState.js';
 import { rollD20 } from '../engines/diceEngine.js';
-import {
-  appendLogs,
-  cleanupRemovedTokenEffects,
-  createLogEntry,
-} from '../engines/combatEngine.js';
-import {
-  getActiveSceneDoc,
-  getSceneSummaries,
-  getTargetSceneForSocket,
-} from '../utils/sceneHelper.js';
+import { cleanupRemovedTokenEffects } from '../engines/combatEngine.js';
+import { getActiveSceneDoc, getSceneSummaries, getTargetSceneForSocket } from '../utils/sceneHelper.js';
 import { validateAvatarUrl } from './tokenForgeSocket.js';
 
 const movingTokenLocks = new Set();
