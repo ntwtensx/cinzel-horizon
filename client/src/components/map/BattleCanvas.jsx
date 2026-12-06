@@ -1926,6 +1926,22 @@ export default function BattleCanvas({
       </Layer>
 
       {/* เลเยอร์ 3: ประตูเปิด-ปิดได้, หมุดประตูวาร์ป และโทเคนทั้งหมดบนกระดาน */}
+      {/* เลเยอร์ 2.5 (แยกอิสระ): ประกายแสง Crewpoint — ไม่รบกวนการวาดซ้ำของ Layer โทเคน */}
+      <CrewpointLayer
+        crewpoints={crewpoints}
+        tileSize={tileSize}
+        cols={cols}
+        rows={rows}
+        isGM={isGM}
+        interactive={!isMapToolActive && !targetingAbility && !placingCrewpoint}
+        onSelect={(cp) => openCrewpoint(cp.id)}
+        onMove={(cpId, nextCol, nextRow) => {
+          if (isGM && room?.code) {
+            socketActions.moveCrewpoint(room.code, cpId, nextCol, nextRow);
+          }
+        }}
+      />
+
       <Layer ref={tokenLayerRef} listening={!isMapToolActive}>
         <MapDoorsOverlay
           doors={doors}
@@ -1957,21 +1973,6 @@ export default function BattleCanvas({
           }}
           listening={isGM && !isMapToolActive && !targetingAbility}
           tileSize={tileSize}
-        />
-
-        <CrewpointLayer
-          crewpoints={crewpoints}
-          tileSize={tileSize}
-          cols={cols}
-          rows={rows}
-          isGM={isGM}
-          interactive={!isMapToolActive && !targetingAbility && !placingCrewpoint}
-          onSelect={(cp) => openCrewpoint(cp.id)}
-          onMove={(cpId, nextCol, nextRow) => {
-            if (isGM && room?.code) {
-              socketActions.moveCrewpoint(room.code, cpId, nextCol, nextRow);
-            }
-          }}
         />
 
         {visibleDisplayTokens.map((token) => (
