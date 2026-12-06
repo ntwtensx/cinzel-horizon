@@ -11,6 +11,7 @@ const DiceOptionSchema = new mongoose.Schema(
       failText: { type: String, default: '' },
       passText: { type: String, default: '' },
       highPassText: { type: String, default: '' },
+      exceptionalText: { type: String, default: '' },
     },
   },
   { _id: false }

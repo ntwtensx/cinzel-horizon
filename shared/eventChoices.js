@@ -35,6 +35,45 @@ export const EVENT_CATEGORIES = [
   'ทั่วไป',
 ];
 
+export const DC_TIER_BANDS = [
+  {
+    key: 'failText',
+    tier: 'fail',
+    label: 'DC ต่ำกว่า 10 (ล้มเหลว)',
+    shortLabel: 'ล้มเหลว (ต่ำกว่า 10)',
+    color: '#FB7185',
+    passed: false,
+    placeholder: 'ข้อความเมื่อทอยได้ต่ำกว่า 10 — เช่น คุณค้นหาแล้วแต่ยังไม่พบเบาะแสใดๆ...',
+  },
+  {
+    key: 'passText',
+    tier: 'pass',
+    label: 'DC 10–13 (สำเร็จขั้นต้น)',
+    shortLabel: 'สำเร็จขั้นต้น (10–13)',
+    color: '#4ADE80',
+    passed: true,
+    placeholder: 'ข้อความเมื่อทอยได้ 10–13 — ข้อมูลพื้นฐานที่สังเกตเห็น...',
+  },
+  {
+    key: 'highPassText',
+    tier: 'highPass',
+    label: 'DC 14–17 (สำเร็จระดับสูง)',
+    shortLabel: 'สำเร็จระดับสูง (14–17)',
+    color: '#38BDF8',
+    passed: true,
+    placeholder: 'ข้อความเมื่อทอยได้ 14–17 — รายละเอียดเชิงลึกหรือเบาะแสสำคัญ...',
+  },
+  {
+    key: 'exceptionalText',
+    tier: 'exceptional',
+    label: 'DC 18+ (สำเร็จยอดเยี่ยม)',
+    shortLabel: 'สำเร็จยอดเยี่ยม (18+)',
+    color: '#FACC15',
+    passed: true,
+    placeholder: 'ข้อความเมื่อทอยได้ 18 ขึ้นไป — ความลับทั้งหมดหรือรายละเอียดที่ซ่อนอยู่...',
+  },
+];
+
 export const DEFAULT_EVENT_TEMPLATES = [
   {
     templateId: 'starter_dice_ruins_wood',
@@ -48,39 +87,43 @@ export const DEFAULT_EVENT_TEMPLATES = [
         id: 'opt_inv',
         skillId: 'investigation',
         contextText: 'คุณเลือกที่จะสำรวจหาร่องรอยต่างๆ ตามซากไม้',
-        dc: 12,
-        highDc: 16,
+        dc: 10,
+        highDc: 14,
         outcomes: {
           failText: 'คุณคุ้ยดูตามกองไม้แต่พบเพียงเศษไม้ผุพังและฝุ่นหนา ยังไม่เจอร่องรอยที่ชัดเจนนัก',
-          passText: 'ใต้แผ่นไม้หัก คุณพบรอยกรงเล็บลึก 3 รอย พร้อมเศษผ้าคลุมสีเข้มที่เกี่ยวติดอยู่',
+          passText: 'ใต้แผ่นไม้หัก คุณพบรอยกรงเล็บลึก 3 รอยที่ยังดูใหม่ผิดปกติ',
           highPassText:
-            'คุณพบรอยกรงเล็บลึก 3 รอย เศษผ้าคลุมสีเข้ม และสังเกตเห็นรอยเลือดแห้งที่ลากยาวหายเข้าไปทางช่องลับด้านทิศเหนือ / ดูเหมือนมีคนถูกพาตัวไปเมื่อไม่กี่ชั่วโมงก่อน',
+            'ใต้แผ่นไม้หัก คุณพบรอยกรงเล็บลึก 3 รอย พร้อมเศษผ้าคลุมสีเข้มที่เกี่ยวติดอยู่กับตะปูเหล็ก',
+          exceptionalText:
+            'คุณพบรอยกรงเล็บลึก 3 รอย เศษผ้าคลุมสีเข้มที่มีตราสัญลักษณ์กิลด์เงา และรอยเลือดแห้งที่ลากยาวหายเข้าไปทางช่องลับด้านทิศเหนือ / ดูเหมือนมีคนถูกพาตัวไปเมื่อไม่กี่ชั่วโมงก่อน',
         },
       },
       {
         id: 'opt_perc',
         skillId: 'perception',
         contextText: 'คุณกวาดสายตาและเงี่ยหูฟังความผิดปกติรอบบริเวณ',
-        dc: 12,
-        highDc: 16,
+        dc: 10,
+        highDc: 14,
         outcomes: {
           failText: 'รอบด้านเงียบสงัด มีเพียงเสียงลมพัดผ่านซากไม้ คุณยังไม่สัมผัสถึงสิ่งผิดปกติ',
-          passText: 'คุณได้ยินเสียงกรวดกระทบกันเบาๆ มาจากเงามืดหลังเสาหินห่างออกไปไม่ไกล',
-          highPassText:
-            'คุณได้ยินเสียงหายใจแผ่วเบาหลังเสาหินด้านขวา และมองเห็นเงาร่างหนึ่งกำลังแอบจ้องพวกคุณอยู่จากมุมสูง',
+          passText: 'คุณรู้สึกได้ว่ามีเสียงกรวดกระทบกันเบาๆ ดังมาจากมุมมืดใกล้ๆ',
+          highPassText: 'คุณจับทิศทางได้ว่าเสียงกรวดดังมาจากหลังเสาหินด้านขวา ห่างออกไปราว 20 ฟุต',
+          exceptionalText:
+            'คุณได้ยินเสียงหายใจแผ่วเบาหลังเสาหินด้านขวา และมองเห็นเงาร่างหนึ่งกำลังถือหน้าไม้แอบจ้องพวกคุณอยู่จากมุมสูง',
         },
       },
       {
         id: 'opt_arcana',
         skillId: 'arcana',
         contextText: 'คุณเพ่งสัมผัสพลังเวทที่อาจหลงเหลืออยู่ในซากปรักหักพัง',
-        dc: 13,
-        highDc: 17,
+        dc: 10,
+        highDc: 14,
         outcomes: {
           failText: 'คุณไม่สัมผัสถึงกระแสเวทมนตร์ใดๆ นอกจากความเย็นชื้นธรรมดาของซากไม้เก่า',
-          passText: 'ปลายนิ้วของคุณรู้สึกถึงไอเวทจางๆ ที่ยังอุ่นอยู่ ร่องรอยนี้เกิดจากคาถาเคลื่อนย้ายระดับต่ำ',
-          highPassText:
-            'อักขระที่ถูกขูดลบออกยังคงเรืองแสงในสายตาคุณ นี่คือวงเวทปิดผนึกที่เพิ่งถูกทำลายจากด้านในไม่เกินครึ่งวัน',
+          passText: 'ปลายนิ้วของคุณรู้สึกถึงไอเวทจางๆ ที่ยังหลงเหลืออยู่รอบกองไม้',
+          highPassText: 'ไอเวทยังอุ่นอยู่เล็กน้อย บ่งชี้ว่าเพิ่งมีการร่ายคาถาเคลื่อนย้ายระดับต่ำที่นี่เมื่อไม่นาน',
+          exceptionalText:
+            'อักขระที่ถูกขูดลบออกยังคงเรืองแสงในสายตาคุณ นี่คือวงเวทปิดผนึกที่เพิ่งถูกทำลายจากด้านในไม่เกินครึ่งวัน และเชื่อมโยงกับมิติชั้นล่าง',
         },
       },
     ],
@@ -153,17 +196,63 @@ export function getChoiceSkillMeta(skillId = 'investigation') {
   };
 }
 
-export function resolveOutcomeTier(total, dc = 12, highDc = 0) {
+// เกณฑ์มาตรฐาน 4 ระดับ: ต่ำกว่า 10 (ล้มเหลว) / 10-13 (สำเร็จขั้นต้น) / 14-17 (สำเร็จระดับสูง) / 18+ (สำเร็จยอดเยี่ยม)
+export function resolveOutcomeTier(total) {
   const score = Number(total) || 0;
-  const baseDc = Math.max(1, Math.min(30, Math.round(Number(dc) || 12)));
-  const topDc = Math.round(Number(highDc) || 0);
-  if (topDc > baseDc && score >= topDc) {
-    return { tier: 'highPass', label: `ผ่านระดับสูง (DC ${topDc})`, passed: true, color: '#FACC15' };
+  if (score >= 18) {
+    return {
+      tier: 'exceptional',
+      label: 'สำเร็จยอดเยี่ยม (18+)',
+      passed: true,
+      color: '#FACC15',
+    };
   }
-  if (score >= baseDc) {
-    return { tier: 'pass', label: `ผ่าน (DC ${baseDc})`, passed: true, color: '#4ADE80' };
+  if (score >= 14) {
+    return {
+      tier: 'highPass',
+      label: 'สำเร็จระดับสูง (14–17)',
+      passed: true,
+      color: '#38BDF8',
+    };
   }
-  return { tier: 'fail', label: `ไม่ผ่าน (DC ${baseDc})`, passed: false, color: '#FB7185' };
+  if (score >= 10) {
+    return {
+      tier: 'pass',
+      label: 'สำเร็จขั้นต้น (10–13)',
+      passed: true,
+      color: '#4ADE80',
+    };
+  }
+  return {
+    tier: 'fail',
+    label: 'ล้มเหลว (ต่ำกว่า 10)',
+    passed: false,
+    color: '#FB7185',
+  };
+}
+
+export function resolveOutcomeNarrative(outcomes = {}, tierInfo = null) {
+  const tier = tierInfo?.tier || 'fail';
+  const failText = String(outcomes?.failText || '').trim();
+  const passText = String(outcomes?.passText || '').trim();
+  const highPassText = String(outcomes?.highPassText || '').trim();
+  const exceptionalText = String(outcomes?.exceptionalText || '').trim();
+
+  let picked = '';
+  if (tier === 'exceptional') {
+    picked = exceptionalText || highPassText || passText;
+  } else if (tier === 'highPass') {
+    picked = highPassText || passText;
+  } else if (tier === 'pass') {
+    picked = passText;
+  } else {
+    picked = failText;
+  }
+
+  if (picked) return picked;
+  return tierInfo?.passed
+    ? 'คุณสังเกตเห็นรายละเอียดสำคัญบางอย่างจากสิ่งที่เพิ่งตรวจสอบ'
+    : 'คุณพยายามตรวจสอบแล้ว แต่ยังไม่พบเบาะแสเพิ่มเติมในตอนนี้';
 }
 
 function clampText(val, maxLen) {
@@ -183,19 +272,17 @@ export function sanitizeEventTemplateInput(raw = {}, fallbackId = '') {
     .slice(0, EVENT_CHOICE_LIMITS.MAX_OPTIONS)
     .map((opt, idx) => {
       const meta = getChoiceSkillMeta(opt?.skillId);
-      const dc = Math.max(1, Math.min(30, Math.round(Number(opt?.dc) || 12)));
-      const parsedHigh = Math.round(Number(opt?.highDc) || 0);
-      const highDc = parsedHigh > dc ? Math.min(35, parsedHigh) : 0;
       return {
         id: clampText(opt?.id, 48) || `dopt_${idx + 1}`,
         skillId: meta.id,
         contextText: clampText(opt?.contextText, EVENT_CHOICE_LIMITS.MAX_CONTEXT_LENGTH),
-        dc,
-        highDc,
+        dc: 10,
+        highDc: 14,
         outcomes: {
           failText: clampText(opt?.outcomes?.failText, EVENT_CHOICE_LIMITS.MAX_OUTCOME_LENGTH),
           passText: clampText(opt?.outcomes?.passText, EVENT_CHOICE_LIMITS.MAX_OUTCOME_LENGTH),
           highPassText: clampText(opt?.outcomes?.highPassText, EVENT_CHOICE_LIMITS.MAX_OUTCOME_LENGTH),
+          exceptionalText: clampText(opt?.outcomes?.exceptionalText, EVENT_CHOICE_LIMITS.MAX_OUTCOME_LENGTH),
         },
       };
     })

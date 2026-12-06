@@ -18,6 +18,7 @@ import {
 } from 'lucide-react';
 import {
   ABILITY_META,
+  DC_TIER_BANDS,
   EVENT_CATEGORIES,
   EVENT_CHOICE_LIMITS,
   SKILLS_18,
@@ -38,6 +39,7 @@ function createEmptyDiceOption(idx = 1) {
       failText: '',
       passText: '',
       highPassText: '',
+      exceptionalText: '',
     },
   };
 }
@@ -134,6 +136,7 @@ export default function EventLibraryModal({ isOpen, onClose, roomCode }) {
               failText: o.outcomes?.failText || '',
               passText: o.outcomes?.passText || '',
               highPassText: o.outcomes?.highPassText || '',
+              exceptionalText: o.outcomes?.exceptionalText || '',
             },
           }))
         : [createEmptyDiceOption(1)]
@@ -565,8 +568,7 @@ export default function EventLibraryModal({ isOpen, onClose, roomCode }) {
                                             color: '#E2E8F0',
                                           }}
                                         >
-                                          <strong style={{ color: sm.color }}>{sm.name}</strong> · DC {opt.dc}
-                                          {opt.highDc > opt.dc ? `/${opt.highDc}` : ''}
+                                          <strong style={{ color: sm.color }}>{sm.name}</strong> · {sm.th}
                                         </span>
                                       );
                                     })
@@ -838,62 +840,31 @@ export default function EventLibraryModal({ isOpen, onClose, roomCode }) {
                               )}
                             </div>
 
-                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 78px 92px', gap: 6 }}>
-                              <div style={{ display: 'grid', gap: 3 }}>
-                                <label style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
-                                  ทักษะ / ค่าพลังที่ทอย
-                                </label>
-                                <select
-                                  className="input-cozy"
-                                  value={opt.skillId}
-                                  onChange={(e) => updateDiceOpt(idx, { skillId: e.target.value })}
-                                  style={{ padding: '6px 8px', fontSize: '0.76rem' }}
-                                >
-                                  <optgroup label="ทักษะพิเศษ 18 รายการ">
-                                    {SKILLS_18.map((sk) => (
-                                      <option key={sk.id} value={sk.id}>
-                                        {sk.name} — {sk.th} ({sk.stat})
-                                      </option>
-                                    ))}
-                                  </optgroup>
-                                  <optgroup label="ค่าพลังหลัก 6 ด้าน">
-                                    {STAT_KEYS.map((k) => (
-                                      <option key={k} value={k}>
-                                        {k} — {ABILITY_META[k].th}
-                                      </option>
-                                    ))}
-                                  </optgroup>
-                                </select>
-                              </div>
-
-                              <div style={{ display: 'grid', gap: 3 }}>
-                                <label style={{ fontSize: '0.67rem', color: '#4ADE80' }}>DC หลัก</label>
-                                <input
-                                  type="number"
-                                  min={1}
-                                  max={30}
-                                  className="input-cozy"
-                                  value={opt.dc}
-                                  onChange={(e) => updateDiceOpt(idx, { dc: Number(e.target.value) })}
-                                  style={{ padding: '6px 8px', fontSize: '0.78rem' }}
-                                />
-                              </div>
-
-                              <div style={{ display: 'grid', gap: 3 }}>
-                                <label style={{ fontSize: '0.67rem', color: '#FACC15' }}>
-                                  DC สูง (ไม่บังคับ)
-                                </label>
-                                <input
-                                  type="number"
-                                  min={0}
-                                  max={35}
-                                  className="input-cozy"
-                                  placeholder="0 = ปิด"
-                                  value={opt.highDc || ''}
-                                  onChange={(e) => updateDiceOpt(idx, { highDc: Number(e.target.value) || 0 })}
-                                  style={{ padding: '6px 8px', fontSize: '0.78rem' }}
-                                />
-                              </div>
+                            <div style={{ display: 'grid', gap: 3 }}>
+                              <label style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
+                                ทักษะ / ค่าพลังที่ทอย
+                              </label>
+                              <select
+                                className="input-cozy"
+                                value={opt.skillId}
+                                onChange={(e) => updateDiceOpt(idx, { skillId: e.target.value })}
+                                style={{ padding: '7px 9px', fontSize: '0.78rem' }}
+                              >
+                                <optgroup label="ทักษะพิเศษ 18 รายการ">
+                                  {SKILLS_18.map((sk) => (
+                                    <option key={sk.id} value={sk.id}>
+                                      {sk.name} — {sk.th} ({sk.stat})
+                                    </option>
+                                  ))}
+                                </optgroup>
+                                <optgroup label="ค่าพลังหลัก 6 ด้าน">
+                                  {STAT_KEYS.map((k) => (
+                                    <option key={k} value={k}>
+                                      {k} — {ABILITY_META[k].th}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              </select>
                             </div>
 
                             <div style={{ display: 'grid', gap: 3 }}>
@@ -910,49 +881,36 @@ export default function EventLibraryModal({ isOpen, onClose, roomCode }) {
                               />
                             </div>
 
-                            <div style={{ display: 'grid', gap: 6 }}>
-                              <div style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
-                                ข้อความบรรยายส่วนตัวในกล่อง VN (ใช้เครื่องหมาย / คั่นประโยคได้)
+                            <div style={{ display: 'grid', gap: 7 }}>
+                              <div style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                                ข้อความบรรยายส่วนตัวในกล่อง VN ตามระดับผลทอย (ใช้ / คั่นประโยคได้)
                               </div>
 
-                              <textarea
-                                className="input-cozy"
-                                rows={2}
-                                placeholder="❌ ไม่ผ่าน (ทอยน้อยกว่า DC): คุณค้นหาแล้วแต่ยังไม่พบอะไรผิดปกติ..."
-                                value={opt.outcomes.failText}
-                                onChange={(e) => updateDiceOutcome(idx, 'failText', e.target.value)}
-                                style={{
-                                  padding: '6px 9px',
-                                  fontSize: '0.76rem',
-                                  borderColor: 'rgba(251, 113, 133, 0.35)',
-                                }}
-                              />
-
-                              <textarea
-                                className="input-cozy"
-                                rows={2}
-                                placeholder="✅ ผ่าน (ทอยถึง DC หลัก): คุณสังเกตเห็นร่องรอยสำคัญ..."
-                                value={opt.outcomes.passText}
-                                onChange={(e) => updateDiceOutcome(idx, 'passText', e.target.value)}
-                                style={{
-                                  padding: '6px 9px',
-                                  fontSize: '0.76rem',
-                                  borderColor: 'rgba(74, 222, 128, 0.35)',
-                                }}
-                              />
-
-                              <textarea
-                                className="input-cozy"
-                                rows={2}
-                                placeholder="⭐ ผ่านระดับสูง (ถ้าตั้ง DC สูงไว้ — เว้นว่างได้): ข้อมูลลับเพิ่มเติม..."
-                                value={opt.outcomes.highPassText}
-                                onChange={(e) => updateDiceOutcome(idx, 'highPassText', e.target.value)}
-                                style={{
-                                  padding: '6px 9px',
-                                  fontSize: '0.76rem',
-                                  borderColor: 'rgba(250, 204, 21, 0.32)',
-                                }}
-                              />
+                              {DC_TIER_BANDS.map((band) => (
+                                <div key={band.key} style={{ display: 'grid', gap: 3 }}>
+                                  <label
+                                    style={{
+                                      fontSize: '0.69rem',
+                                      fontWeight: 700,
+                                      color: band.color,
+                                    }}
+                                  >
+                                    {band.label}:
+                                  </label>
+                                  <textarea
+                                    className="input-cozy"
+                                    rows={2}
+                                    placeholder={band.placeholder}
+                                    value={opt.outcomes?.[band.key] || ''}
+                                    onChange={(e) => updateDiceOutcome(idx, band.key, e.target.value)}
+                                    style={{
+                                      padding: '6px 9px',
+                                      fontSize: '0.76rem',
+                                      borderColor: `${band.color}48`,
+                                    }}
+                                  />
+                                </div>
+                              ))}
                             </div>
                           </div>
                         );

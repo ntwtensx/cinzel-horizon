@@ -6,6 +6,7 @@ import {
   EVENT_CHOICE_LIMITS,
   getChoiceSkillMeta,
   resolveOutcomeTier,
+  resolveOutcomeNarrative,
   sanitizeEventTemplateInput,
 } from '../../shared/eventChoices.js';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
@@ -462,20 +463,8 @@ export function registerEventChoiceSocket(io, socket) {
 
       const modStr = mod === 0 ? '' : mod > 0 ? `+${mod}` : `${mod}`;
       const rollResult = rollFormula(`1d20${modStr}`, {}, 'normal');
-      const tierInfo = resolveOutcomeTier(rollResult.total, opt.dc, opt.highDc);
-
-      const rawText =
-        tierInfo.tier === 'highPass'
-          ? opt.outcomes?.highPassText || opt.outcomes?.passText || ''
-          : tierInfo.tier === 'pass'
-            ? opt.outcomes?.passText || ''
-            : opt.outcomes?.failText || '';
-
-      const finalText =
-        rawText.trim() ||
-        (tierInfo.passed
-          ? 'คุณสังเกตเห็นรายละเอียดสำคัญบางอย่างจากสิ่งที่เพิ่งตรวจสอบ'
-          : 'คุณพยายามตรวจสอบแล้ว แต่ยังไม่พบเบาะแสเพิ่มเติมในตอนนี้');
+      const tierInfo = resolveOutcomeTier(rollResult.total);
+      const finalText = resolveOutcomeNarrative(opt.outcomes, tierInfo);
 
       const lines = parseDialogueScript(finalText);
       const rolledAt = Date.now();
