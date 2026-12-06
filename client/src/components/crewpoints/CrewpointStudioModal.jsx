@@ -17,6 +17,8 @@ import {
   DoorOpen,
   Eye,
   EyeOff,
+  FileText,
+  Upload,
   GitBranch,
   Heart,
   Layers,
@@ -48,6 +50,10 @@ import {
   getCrewpointSparkleTheme,
   isOutcomeConfigured,
   resolveCrewpointTierOutcome,
+  parseCrewpointScript,
+  serializeCrewpointToScript,
+  CREWPOINT_AI_SCRIPT_TEMPLATE,
+  CREWPOINT_AI_PROMPT_GUIDE,
 } from '@shared/crewpoints.js';
 import { CURRENCY, ITEM_RARITY_LIST } from '@shared/inventory.js';
 import { useCrewpointStore } from '../../store/useCrewpointStore.js';
@@ -471,7 +477,7 @@ function RewardsAndHooksSubPanel({
           </div>
         )}
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 64px auto', gap: 6 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 64px auto', gap: 6 }}>
           <select
             className="input-cozy"
             value={selectedTplId}
@@ -505,7 +511,7 @@ function RewardsAndHooksSubPanel({
           </button>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px auto', gap: 6 }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 110px auto', gap: 6 }}>
           <input
             className="input-cozy"
             placeholder="หรือพิมพ์ชื่อไอเทมด่วน (เช่น อัญมณีผลึกดารา)"
@@ -632,9 +638,15 @@ function CrewpointStudioModal({ roomCode = '' }) {
   const [rightCollapsed, setRightCollapsed] = useState(false);
   const [compactPane, setCompactPane] = useState('editor'); // 'list' | 'editor' | 'flow' (เมื่อจอแคบกว่า 1100px)
   const [isCompact, setIsCompact] = useState(() =>
-    typeof window !== 'undefined' ? window.innerWidth < 1100 : false
+    typeof window !== 'undefined' ? window.innerWidth < 1180 : false
   );
   const [saveToast, setSaveToast] = useState('');
+  const [importModalOpen, setImportModalOpen] = useState(false);
+  const [scriptText, setScriptText] = useState('');
+  const parsedScriptPreview = useMemo(() => {
+    if (!importModalOpen || !scriptText.trim()) return null;
+    return parseCrewpointScript(scriptText, itemTemplates);
+  }, [importModalOpen, scriptText, itemTemplates]);
 
   // สถานะ Live Simulator
   const [simCompletedIds, setSimCompletedIds] = useState([]);
@@ -651,7 +663,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
 
   useEffect(() => {
     if (typeof window === 'undefined') return undefined;
-    const onResize = () => setIsCompact(window.innerWidth < 1100);
+    const onResize = () => setIsCompact(window.innerWidth < 1180);
     window.addEventListener('resize', onResize);
     return () => window.removeEventListener('resize', onResize);
   }, []);
@@ -864,8 +876,8 @@ function CrewpointStudioModal({ roomCode = '' }) {
   };
 
   const gridCols = isCompact
-    ? '1fr'
-    : `${leftCollapsed ? '42px' : 'minmax(245px, 285px)'} minmax(0, 1fr) ${rightCollapsed ? '42px' : 'minmax(305px, 375px)'}`;
+    ? 'minmax(0, 1fr)'
+    : `${leftCollapsed ? '42px' : '276px'} minmax(0, 1fr) ${rightCollapsed ? '42px' : '340px'}`;
 
   const showLeftPane = !isCompact || compactPane === 'list';
   const showMiddlePane = !isCompact || compactPane === 'editor';
@@ -989,6 +1001,15 @@ function CrewpointStudioModal({ roomCode = '' }) {
               </button>
             </>
           )}
+
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={() => setImportModalOpen(true)}
+            style={{ minHeight: 32, padding: '5px 11px', fontSize: '0.75rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5, color: '#BAE6FD', borderColor: 'rgba(186, 230, 253, 0.5)', background: 'rgba(186, 230, 253, 0.12)' }}
+          >
+            <FileText size={14} /> Import Script
+          </button>
 
           <button
             type="button"
@@ -1124,8 +1145,12 @@ function CrewpointStudioModal({ roomCode = '' }) {
             <div
               style={{
                 borderRight: isCompact ? 'none' : '1px solid rgba(255, 255, 255, 0.08)',
-                background: 'rgba(11, 15, 28, 0.72)',
+                background: 'rgba(11, 15, 28, 0.92)',
+                minWidth: 0,
+                overflowX: 'hidden',
                 overflowY: 'auto',
+                position: 'relative',
+                zIndex: 3,
                 padding: 12,
                 display: 'grid',
                 gap: 14,
@@ -1425,7 +1450,11 @@ function CrewpointStudioModal({ roomCode = '' }) {
         {showMiddlePane && (
           <div
             style={{
+              minWidth: 0,
+              overflowX: 'hidden',
               overflowY: 'auto',
+              position: 'relative',
+              zIndex: 1,
               padding: '14px 18px',
               display: 'grid',
               gap: 13,
@@ -1470,7 +1499,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
 
               {pointMetaExpanded && (
                 <div style={{ padding: '12px 14px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'grid', gap: 10 }}>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 125px 125px', gap: 8 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) 118px 118px', gap: 8 }}>
                     <div style={{ display: 'grid', gap: 4 }}>
                       <label style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>ชื่อจุด Crewpoint</label>
                       <input
@@ -1793,7 +1822,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
                         <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#FDE68A', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
                           <Backpack size={13} /> เงื่อนไขไอเทมบังคับในกระเป๋า (ไม่บังคับ — เว้นว่างได้)
                         </span>
-                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 64px 1fr', gap: 6 }}>
+                        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(150px, 1fr))', gap: 6 }}>
                           <select
                             className="input-cozy"
                             value={activeChoice.itemRequirement?.templateId || ''}
@@ -1958,7 +1987,10 @@ function CrewpointStudioModal({ roomCode = '' }) {
             <div
               style={{
                 borderLeft: isCompact ? 'none' : '1px solid rgba(255, 255, 255, 0.08)',
-                background: 'rgba(11, 15, 28, 0.72)',
+                background: 'rgba(11, 15, 28, 0.92)',
+                minWidth: 0,
+                position: 'relative',
+                zIndex: 3,
                 display: 'flex',
                 flexDirection: 'column',
                 overflow: 'hidden',
@@ -2323,6 +2355,269 @@ function CrewpointStudioModal({ roomCode = '' }) {
           )
         )}
       </div>
+      {/* ==================== หน้าต่าง Import / Export Script Text ==================== */}
+      {importModalOpen && (
+        <div
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setImportModalOpen(false);
+          }}
+          style={{
+            position: 'fixed',
+            inset: 0,
+            zIndex: 95,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            padding: 16,
+            background: 'rgba(5, 8, 18, 0.78)',
+            backdropFilter: 'blur(8px)',
+          }}
+        >
+          <div
+            className="crewpoint-liquid-glass"
+            style={{
+              width: 'min(920px, 100%)',
+              maxHeight: '90dvh',
+              display: 'flex',
+              flexDirection: 'column',
+              overflow: 'hidden',
+              borderRadius: 18,
+              border: '1.5px solid rgba(186, 230, 253, 0.45)',
+              background: 'linear-gradient(155deg, rgba(17, 25, 44, 0.97), rgba(9, 13, 24, 0.99))',
+            }}
+          >
+            {/* หัวหน้าต่าง Import */}
+            <div
+              style={{
+                flexShrink: 0,
+                padding: '12px 16px',
+                borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 10,
+                flexWrap: 'wrap',
+              }}
+            >
+              <div style={{ display: 'flex', alignItems: 'center', gap: 9 }}>
+                <FileText size={18} color="#BAE6FD" />
+                <div>
+                  <strong style={{ fontSize: '0.94rem', color: '#FFFFFF' }}>Import / Export Crewpoint Script</strong>
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                    วางข้อความ Script ที่สร้างเองหรือให้ AI เขียนกลับมา ระบบจะแปลงเข้าแบบฟอร์มและผูกคลังไอเทมให้อัตโนมัติ
+                  </div>
+                </div>
+              </div>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setImportModalOpen(false)}
+                style={{ width: 30, height: 30, padding: 0, display: 'grid', placeItems: 'center' }}
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            {/* แถบปุ่มช่วยคัดลอก Template / โหลดตัวอย่าง / Export */}
+            <div
+              style={{
+                flexShrink: 0,
+                padding: '9px 16px',
+                borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+                background: 'rgba(12, 16, 28, 0.72)',
+                display: 'flex',
+                flexWrap: 'wrap',
+                gap: 7,
+                alignItems: 'center',
+              }}
+            >
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => {
+                  navigator.clipboard?.writeText(CREWPOINT_AI_PROMPT_GUIDE);
+                  showToast('คัดลอกคู่มือ + Template พร้อมส่งให้ AI แล้ว!');
+                }}
+                style={{ minHeight: 30, padding: '4px 11px', fontSize: '0.73rem', fontWeight: 700, color: '#FDE68A', borderColor: 'rgba(253, 230, 138, 0.5)', background: 'rgba(253, 230, 138, 0.12)', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+              >
+                <Copy size={13} /> คัดลอกคู่มือ + Template ให้ AI
+              </button>
+
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setScriptText(CREWPOINT_AI_SCRIPT_TEMPLATE)}
+                style={{ minHeight: 30, padding: '4px 11px', fontSize: '0.73rem', fontWeight: 700, color: '#A7F3D0', borderColor: 'rgba(167, 243, 208, 0.45)', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+              >
+                <Sparkles size={13} /> วาง Script ตัวอย่างเต็มรูปแบบ
+              </button>
+
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setScriptText(serializeCrewpointToScript(draft))}
+                style={{ minHeight: 30, padding: '4px 11px', fontSize: '0.73rem', fontWeight: 700, color: '#DDD6FE', borderColor: 'rgba(221, 214, 254, 0.45)', display: 'inline-flex', alignItems: 'center', gap: 5 }}
+              >
+                <Upload size={13} /> แปลงจุดปัจจุบันเป็น Script
+              </button>
+
+              {scriptText && (
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setScriptText('')}
+                  style={{ marginLeft: 'auto', minHeight: 28, padding: '3px 9px', fontSize: '0.7rem', color: '#FECDD3' }}
+                >
+                  ล้างช่องวาง
+                </button>
+              )}
+            </div>
+
+            {/* พื้นที่วางข้อความ + ผลวิเคราะห์สด */}
+            <div
+              style={{
+                flex: 1,
+                minHeight: 0,
+                overflowY: 'auto',
+                padding: '12px 16px',
+                display: 'grid',
+                gap: 10,
+              }}
+            >
+              <textarea
+                className="input-cozy"
+                rows={13}
+                value={scriptText}
+                onChange={(e) => setScriptText(e.target.value)}
+                placeholder="วางข้อความ Crewpoint Script ที่นี่... (กด 'วาง Script ตัวอย่างเต็มรูปแบบ' ด้านบนเพื่อดูรูปแบบ หรือกด 'คัดลอกคู่มือ + Template ให้ AI' เพื่อส่งให้ AI สร้างให้)"
+                style={{
+                  width: '100%',
+                  minHeight: 260,
+                  padding: '11px 13px',
+                  fontSize: '0.8rem',
+                  fontFamily: 'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
+                  lineHeight: 1.54,
+                  borderColor: 'rgba(186, 230, 253, 0.35)',
+                  background: 'rgba(7, 10, 20, 0.85)',
+                }}
+              />
+
+              {/* กล่องสรุปผลอ่าน Script แบบเรียลไทม์ */}
+              {parsedScriptPreview && (
+                <div
+                  style={{
+                    padding: '10px 12px',
+                    borderRadius: 11,
+                    background: parsedScriptPreview.ok
+                      ? 'rgba(167, 243, 208, 0.1)'
+                      : 'rgba(254, 205, 211, 0.12)',
+                    border: `1px solid ${
+                      parsedScriptPreview.ok
+                        ? 'rgba(167, 243, 208, 0.45)'
+                        : 'rgba(254, 205, 211, 0.55)'
+                    }`,
+                    display: 'grid',
+                    gap: 6,
+                    fontSize: '0.75rem',
+                  }}
+                >
+                  {parsedScriptPreview.ok ? (
+                    <>
+                      <div style={{ fontWeight: 800, color: '#A7F3D0', display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                        <Check size={14} />
+                        <span>
+                          อ่านสำเร็จ: "{parsedScriptPreview.crewpoint.title}" · พบ {parsedScriptPreview.crewpoint.choices.length} ตัวเลือก
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                        {parsedScriptPreview.crewpoint.choices.map((c, idx) => (
+                          <span
+                            key={c.id}
+                            style={{
+                              padding: '2px 8px',
+                              borderRadius: 999,
+                              fontSize: '0.67rem',
+                              color: '#F1F5F9',
+                              background: 'rgba(255, 255, 255, 0.08)',
+                              border: '1px solid rgba(255, 255, 255, 0.16)',
+                            }}
+                          >
+                            #{idx + 1} {c.label} ({c.actionType === 'dice' ? `🎲 ${c.skillId}` : '⚡ ทันที'}{c.hiddenByDefault ? ' · ซ่อน' : ''})
+                          </span>
+                        ))}
+                      </div>
+                    </>
+                  ) : (
+                    <div style={{ fontWeight: 700, color: '#FECDD3', display: 'flex', alignItems: 'center', gap: 6 }}>
+                      <AlertTriangle size={14} /> {parsedScriptPreview.error}
+                    </div>
+                  )}
+
+                  {parsedScriptPreview.warnings?.length > 0 && (
+                    <div style={{ display: 'grid', gap: 2, color: '#FDE68A', fontSize: '0.7rem' }}>
+                      {parsedScriptPreview.warnings.map((w, i) => (
+                        <div key={i}>⚠ {w}</div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* ปุ่มยืนยัน Import */}
+            <div
+              style={{
+                flexShrink: 0,
+                padding: '10px 16px',
+                borderTop: '1px solid rgba(255, 255, 255, 0.1)',
+                background: 'rgba(10, 14, 24, 0.85)',
+                display: 'flex',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                gap: 8,
+              }}
+            >
+              <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                เมื่อนำเข้าแล้วสามารถตรวจแผนผังโฟลว์และทดลองกดจำลองฝั่งขวาได้ทันที
+              </span>
+              <div style={{ display: 'inline-flex', gap: 7 }}>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setImportModalOpen(false)}
+                  style={{ minHeight: 32, padding: '4px 12px', fontSize: '0.75rem' }}
+                >
+                  ยกเลิก
+                </button>
+                <button
+                  type="button"
+                  className="btn-gold"
+                  disabled={!parsedScriptPreview?.ok}
+                  onClick={() => {
+                    if (!parsedScriptPreview?.ok) return;
+                    const imported = normalizeDraftFromSource(
+                      {
+                        ...parsedScriptPreview.crewpoint,
+                        id: editMode === 'scene' ? draft.id : '',
+                        templateId: editMode === 'template' ? draft.templateId : '',
+                      },
+                      editMode
+                    );
+                    setDraft(imported);
+                    setSelectedChoiceId(imported.choices[0]?.id || '');
+                    resetSim();
+                    setImportModalOpen(false);
+                    showToast(`นำเข้า Script สำเร็จ (${imported.choices.length} ตัวเลือก)!`);
+                  }}
+                  style={{ minHeight: 32, padding: '4px 15px', fontSize: '0.76rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+                >
+                  <Check size={14} /> นำเข้าลงแบบฟอร์ม Studio
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
     </div>,
     document.body
   );

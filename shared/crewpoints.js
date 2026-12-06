@@ -613,3 +613,610 @@ export const DEFAULT_CREWPOINT_TEMPLATES = [
 ];
 
 export { DC_TIER_BANDS, SKILLS_18, SKILL_MAP, STAT_KEYS, ABILITY_META, getChoiceSkillMeta, resolveOutcomeTier };
+
+
+// ==================== CREWPOINT SCRIPT TEXT PARSER & SERIALIZER ====================
+const SCRIPT_SKILL_ALIASES = (() => {
+  const map = new Map();
+  for (const k of STAT_KEYS) {
+    map.set(k.toLowerCase(), k);
+    if (ABILITY_META[k]?.name) map.set(ABILITY_META[k].name.toLowerCase(), k);
+    if (ABILITY_META[k]?.th) map.set(ABILITY_META[k].th.toLowerCase(), k);
+  }
+  for (const sk of SKILLS_18) {
+    map.set(sk.id.toLowerCase(), sk.id);
+    map.set(sk.name.toLowerCase(), sk.id);
+    map.set(sk.th.toLowerCase(), sk.id);
+    map.set(sk.name.toLowerCase().replace(/\s+/g, '_'), sk.id);
+  }
+  return map;
+})();
+
+function resolveScriptSkillId(rawVal) {
+  const clean = String(rawVal || '').trim().toLowerCase();
+  if (!clean) return 'investigation';
+  if (SCRIPT_SKILL_ALIASES.has(clean)) return SCRIPT_SKILL_ALIASES.get(clean);
+  const firstToken = clean.split(/[\s(—–-]+/)[0];
+  if (SCRIPT_SKILL_ALIASES.has(firstToken)) return SCRIPT_SKILL_ALIASES.get(firstToken);
+  return getChoiceSkillMeta(rawVal).id;
+}
+
+function parseScriptBool(val, fallback = false) {
+  const s = String(val ?? '').trim().toLowerCase();
+  if (['true', 'yes', '1', 'on', 'เปิด', 'ใช่', 'จริง'].includes(s)) return true;
+  if (['false', 'no', '0', 'off', 'ปิด', 'ไม่', 'เท็จ'].includes(s)) return false;
+  return fallback;
+}
+
+function resolveTierAlias(rawTier) {
+  const s = String(rawTier || '').trim().toLowerCase();
+  if (['fail', '<10', 'f', 'ล้มเหลว', 'พลาด'].includes(s)) return 'fail';
+  if (['pass', '10-13', '10–13', 'normal', 'ขั้นต้น', 'ผ่าน'].includes(s)) return 'pass';
+  if (['highpass', 'high_pass', 'high', '14-17', '14–17', 'ระดับสูง'].includes(s)) return 'highPass';
+  if (['exceptional', 'crit', '18+', 'ยอดเยี่ยม', 'สมบูรณ์'].includes(s)) return 'exceptional';
+  return null;
+}
+
+const VALID_RARITY_COLORS = {
+  common: '#CBD5E1',
+  uncommon: '#4ADE80',
+  rare: '#38BDF8',
+  epic: '#C084FC',
+  legendary: '#FACC15',
+  quest: '#FB7185',
+};
+
+function parseItemToken(rawChunk, roomItemTemplates = []) {
+  let chunk = String(rawChunk || '').trim();
+  if (!chunk) return null;
+
+  let rarity = 'common';
+  const rarityMatch = chunk.match(/\((common|uncommon|rare|epic|legendary|quest)\)\s*$/i);
+  if (rarityMatch) {
+    rarity = rarityMatch[1].toLowerCase();
+    chunk = chunk.slice(0, rarityMatch.index).trim();
+  }
+
+  let qty = 1;
+  const qtyMatch = chunk.match(/\s*[x×*]\s*(\d+)\s*$/i);
+  if (qtyMatch) {
+    qty = Math.max(1, Math.min(999, Number(qtyMatch[1]) || 1));
+    chunk = chunk.slice(0, qtyMatch.index).trim();
+  }
+
+  if (!chunk) return null;
+  const lower = chunk.toLowerCase();
+  const matchedTpl = (roomItemTemplates || []).find(
+    (t) =>
+      String(t.name || '').trim().toLowerCase() === lower ||
+      String(t.templateId || '').trim().toLowerCase() === lower
+  );
+
+  if (matchedTpl) {
+    return {
+      templateId: matchedTpl.templateId || '',
+      name: matchedTpl.name,
+      qty,
+      description: matchedTpl.description || '',
+      rarity: matchedTpl.rarity || rarity,
+      color: matchedTpl.color || VALID_RARITY_COLORS[rarity] || '#CBD5E1',
+      icon: matchedTpl.icon || 'bag',
+    };
+  }
+
+  return {
+    templateId: '',
+    name: chunk,
+    qty,
+    description: '',
+    rarity,
+    color: VALID_RARITY_COLORS[rarity] || '#CBD5E1',
+    icon: rarity === 'quest' ? 'key' : rarity === 'rare' ? 'gem' : 'bag',
+  };
+}
+
+function parseItemRequirementValue(rawVal, roomItemTemplates = []) {
+  const clean = String(rawVal || '').trim();
+  if (!clean) {
+    return { templateId: '', itemName: '', qty: 1, mode: 'keep' };
+  }
+  const [itemPart, modePart] = clean.split('|').map((s) => s.trim());
+  const parsed = parseItemToken(itemPart, roomItemTemplates);
+  const modeLower = String(modePart || 'keep').toLowerCase();
+  let mode = 'keep';
+  if (['consume_on_use', 'consume', 'use', 'ใช้หมด'].includes(modeLower)) mode = 'consume_on_use';
+  else if (['consume_on_fail', 'break_on_fail', 'fail', 'พังเมื่อพลาด'].includes(modeLower)) mode = 'consume_on_fail';
+
+  return {
+    templateId: parsed?.templateId || '',
+    itemName: parsed?.name || itemPart || '',
+    qty: parsed?.qty || 1,
+    mode,
+  };
+}
+
+function appendMultilineField(targetObj, key, extraLine) {
+  if (!targetObj || !key) return;
+  const prev = String(targetObj[key] || '');
+  targetObj[key] = prev ? `${prev}\n${extraLine}` : extraLine;
+}
+
+export function parseCrewpointScript(scriptText = '', roomItemTemplates = []) {
+  const warnings = [];
+  const rawStr = String(scriptText || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').trim();
+  if (!rawStr) {
+    return { ok: false, error: 'กรุณาวางข้อความ Script ก่อนนำเข้า', warnings };
+  }
+
+  // รองรับกรณีวางเป็น JSON ด้วย
+  if (rawStr.startsWith('{') && rawStr.endsWith('}')) {
+    try {
+      const parsedJson = JSON.parse(rawStr);
+      const clean = sanitizeCrewpointInput(parsedJson, parsedJson.id || '');
+      if (!clean.choices || clean.choices.length === 0) {
+        return { ok: false, error: 'JSON ไม่มีรายการ choices อย่างน้อย 1 ข้อ', warnings };
+      }
+      return { ok: true, crewpoint: clean, warnings };
+    } catch (err) {
+      return { ok: false, error: `รูปแบบ JSON ไม่ถูกต้อง: ${err.message}`, warnings };
+    }
+  }
+
+  // ลอกรั้ว code block (``` ... ```) ออกอัตโนมัติกรณีผู้ใช้ก๊อปมาจากแชท AI ทั้งก้อน
+  const unwrapped = rawStr
+    .replace(/^\s*```[a-zA-Z0-9_-]*\s*\n?/, '')
+    .replace(/\n?\s*```\s*$/, '');
+
+  const lines = unwrapped.split('\n');
+
+  const meta = {
+    title: 'จุดประกายแสงใหม่',
+    category: 'สำรวจ',
+    sceneText: '',
+    sparkleTheme: 'gold',
+    sparkleScale: 'md',
+    visible: true,
+    interactionRangeFt: 0,
+    autoHideWhenExhausted: false,
+  };
+
+  const choices = [];
+  let currentChoice = null;
+  let currentOutcome = null;
+  let multilineTarget = null; // { obj, key }
+
+  const MULTILINE_META_KEYS = new Set(['SCENE', 'SCENE_TEXT']);
+  const MULTILINE_OUTCOME_KEYS = new Set(['GM_SCRIPT', 'VN', 'NARRATIVE', 'PLAYER_TEXT', 'NEXT_SCENE']);
+
+  const ensureOutcome = () => {
+    if (!currentChoice) return null;
+    if (!currentOutcome) {
+      currentOutcome = currentChoice.actionType === 'dice'
+        ? currentChoice.diceOutcomes.pass
+        : currentChoice.plainOutcome;
+    }
+    return currentOutcome;
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    const rawLine = lines[i];
+    const trimmed = rawLine.trim();
+
+    if (!trimmed) {
+      if (multilineTarget && multilineTarget.obj[multilineTarget.key]) {
+        multilineTarget.obj[multilineTarget.key] += '\n';
+      }
+      continue;
+    }
+    if (trimmed.startsWith('#') || trimmed.startsWith('//') || /^-{3,}$/.test(trimmed) || /^={3,}$/.test(trimmed)) {
+      continue;
+    }
+
+    // 1. ตรวจหัวข้อบล็อก [CHOICE: id] / [OUTCOME] / [DC: pass]
+    const sectionMatch = trimmed.match(/^\[\s*([A-Za-z_]+)(?:\s*:\s*([^\]]+))?\s*\]$/);
+    if (sectionMatch) {
+      const secType = sectionMatch[1].toUpperCase();
+      const secArg = (sectionMatch[2] || '').trim();
+      multilineTarget = null;
+
+      if (secType === 'CREWPOINT' || secType === 'POINT' || secType === 'META') {
+        currentChoice = null;
+        currentOutcome = null;
+        continue;
+      }
+
+      if (secType === 'CHOICE') {
+        const ch = createEmptyCrewpointChoice(choices.length + 1);
+        if (secArg) {
+          ch.id = secArg.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60) || ch.id;
+        }
+        choices.push(ch);
+        currentChoice = ch;
+        currentOutcome = null;
+        continue;
+      }
+
+      if (secType === 'OUTCOME' || secType === 'PLAIN') {
+        if (!currentChoice) {
+          warnings.push(`บรรทัด ${i + 1}: พบ [OUTCOME] ก่อน [CHOICE] จึงข้ามไป`);
+          continue;
+        }
+        currentOutcome = currentChoice.plainOutcome;
+        continue;
+      }
+
+      if (secType === 'DC' || ['FAIL', 'PASS', 'HIGH', 'HIGHPASS', 'EXCEPTIONAL'].includes(secType)) {
+        if (!currentChoice) {
+          warnings.push(`บรรทัด ${i + 1}: พบ [${secType}] ก่อน [CHOICE] จึงข้ามไป`);
+          continue;
+        }
+        const tierKey = resolveTierAlias(secType === 'DC' ? secArg : secType);
+        if (!tierKey) {
+          warnings.push(`บรรทัด ${i + 1}: ไม่รู้จักระดับ DC "${secArg}" (ใช้ fail / pass / highPass / exceptional)`);
+          continue;
+        }
+        currentChoice.actionType = 'dice';
+        currentOutcome = currentChoice.diceOutcomes[tierKey];
+        continue;
+      }
+    }
+
+    // 2. ตรวจคู่ KEY: VALUE
+    const kvMatch = trimmed.match(/^([A-Za-z_]{2,24})\s*:\s*(.*)$/);
+    if (kvMatch) {
+      const key = kvMatch[1].toUpperCase();
+      const val = kvMatch[2].trim();
+      multilineTarget = null;
+
+      // ระดับหัว Crewpoint
+      if (!currentChoice) {
+        if (key === 'TITLE' || key === 'NAME') meta.title = val || meta.title;
+        else if (key === 'CATEGORY') meta.category = val || meta.category;
+        else if (key === 'SCENE' || key === 'SCENE_TEXT') {
+          meta.sceneText = val;
+          multilineTarget = { obj: meta, key: 'sceneText' };
+        } else if (key === 'THEME' || key === 'COLOR') {
+          const th = val.toLowerCase();
+          if (CREWPOINT_SPARKLE_THEMES[th]) meta.sparkleTheme = th;
+          else warnings.push(`บรรทัด ${i + 1}: ธีม "${val}" ไม่ตรงรายการ ใช้ gold แทน`);
+        } else if (key === 'SCALE' || key === 'SIZE') {
+          const sc = val.toLowerCase();
+          if (['sm', 'small', 'เล็ก'].includes(sc)) meta.sparkleScale = 'sm';
+          else if (['lg', 'large', 'ใหญ่'].includes(sc)) meta.sparkleScale = 'lg';
+          else meta.sparkleScale = 'md';
+        } else if (key === 'RANGE' || key === 'INTERACTION_RANGE') {
+          meta.interactionRangeFt = Math.max(0, Math.min(20, Math.round(Number(val) || 0)));
+        } else if (key === 'VISIBLE') {
+          meta.visible = parseScriptBool(val, true);
+        } else if (key === 'AUTO_HIDE' || key === 'AUTOHIDE') {
+          meta.autoHideWhenExhausted = parseScriptBool(val, false);
+        }
+        continue;
+      }
+
+      // ระดับ Choice metadata
+      if (key === 'ID') {
+        if (val) currentChoice.id = val.replace(/[^a-zA-Z0-9_-]/g, '_').slice(0, 60);
+        continue;
+      }
+      if (key === 'LABEL' || key === 'CHOICE_LABEL') {
+        if (val) currentChoice.label = val;
+        continue;
+      }
+      if (key === 'DESC' || key === 'DESCRIPTION') {
+        currentChoice.description = val;
+        continue;
+      }
+      if (key === 'TYPE' || key === 'ACTION_TYPE') {
+        currentChoice.actionType = ['dice', 'roll', 'ทอย'].includes(val.toLowerCase()) ? 'dice' : 'plain';
+        continue;
+      }
+      if (key === 'SKILL' || key === 'STAT') {
+        currentChoice.skillId = resolveScriptSkillId(val);
+        continue;
+      }
+      if (key === 'SCOPE') {
+        const sc = val.toLowerCase();
+        if (['shared_once', 'shared_until_success', 'personal_once', 'repeatable'].includes(sc)) {
+          currentChoice.scope = sc;
+        } else if (sc.includes('personal') || sc.includes('ส่วนตัว')) {
+          currentChoice.scope = 'personal_once';
+        } else if (sc.includes('until') || sc.includes('จนกว่า')) {
+          currentChoice.scope = 'shared_until_success';
+        } else if (sc.includes('repeat') || sc.includes('ซ้ำ')) {
+          currentChoice.scope = 'repeatable';
+        } else {
+          currentChoice.scope = 'shared_once';
+        }
+        continue;
+      }
+      if (key === 'HIDDEN' || key === 'HIDDEN_BY_DEFAULT') {
+        currentChoice.hiddenByDefault = parseScriptBool(val, false);
+        continue;
+      }
+      if (key === 'REQUIRE_ITEM' || key === 'NEED_ITEM') {
+        currentChoice.itemRequirement = parseItemRequirementValue(val, roomItemTemplates);
+        continue;
+      }
+
+      // ระดับ Outcome
+      const out = ensureOutcome();
+      if (!out) continue;
+
+      if (key === 'GM_SPEAKER' || key === 'NPC' || key === 'SPEAKER') {
+        out.gmSpeakerName = val;
+      } else if (key === 'GM_SCRIPT' || key === 'GM_SPEECH' || key === 'GM_NOTE') {
+        out.gmScript = val;
+        multilineTarget = { obj: out, key: 'gmScript' };
+      } else if (key === 'VN' || key === 'NARRATIVE' || key === 'PLAYER_TEXT') {
+        out.narrativeText = val;
+        multilineTarget = { obj: out, key: 'narrativeText' };
+      } else if (key === 'NEXT_SCENE' || key === 'UPDATE_SCENE') {
+        out.nextSceneText = val;
+        multilineTarget = { obj: out, key: 'nextSceneText' };
+      } else if (key === 'ITEMS' || key === 'ITEM' || key === 'GRANT_ITEMS') {
+        const items = val
+          .split(',')
+          .map((chunk) => parseItemToken(chunk, roomItemTemplates))
+          .filter(Boolean);
+        out.grantItems = [...(out.grantItems || []), ...items];
+      } else if (key === 'GOLD' || key === 'CINCOIN' || key === 'GRANT_GOLD') {
+        const num = Number(val.replace(/[^0-9+-]/g, ''));
+        out.grantGold = Number.isFinite(num) ? Math.round(num) : 0;
+      } else if (key === 'HP' || key === 'HP_DICE') {
+        out.hpDice = val.replace(/\s+/g, '');
+      } else if (key === 'UNLOCK' || key === 'UNLOCKS') {
+        const refs = val
+          .split(',')
+          .map((x) => x.trim())
+          .filter(Boolean);
+        out.unlockChoiceIds = [...new Set([...(out.unlockChoiceIds || []), ...refs])];
+      } else if (key === 'UNLOCK_SCOPE') {
+        out.unlockScope = ['personal', 'ส่วนตัว'].includes(val.toLowerCase()) ? 'personal' : 'shared';
+      } else if (key === 'OPEN_DOOR' || key === 'DOOR') {
+        out.openDoorId = val;
+      } else if (key === 'REVEAL_POINT' || key === 'REVEAL') {
+        out.revealCrewpointId = val;
+      } else if (multilineTarget) {
+        appendMultilineField(multilineTarget.obj, multilineTarget.key, rawLine.trimEnd());
+      }
+      continue;
+    }
+
+    // 3. บรรทัดต่อเนื่องของฟิลด์หลายบรรทัด (เช่น GM_SCRIPT, VN, SCENE)
+    if (multilineTarget) {
+      appendMultilineField(multilineTarget.obj, multilineTarget.key, rawLine.trimEnd());
+    }
+  }
+
+  if (choices.length === 0) {
+    return {
+      ok: false,
+      error: 'ไม่พบบล็อก [CHOICE] ในข้อความ กรุณาใช้รูปแบบ [CHOICE: id] ตามแม่แบบตัวอย่าง',
+      warnings,
+    };
+  }
+
+  // แปลง UNLOCK ที่อาจอ้างด้วยชื่อปุ่ม (LABEL) ให้เป็น choice.id จริง และเตือนหากอ้างชื่อที่ไม่มีอยู่
+  const idSet = new Set(choices.map((c) => c.id));
+  const labelToId = new Map(choices.map((c) => [c.label.trim().toLowerCase(), c.id]));
+
+  const resolveUnlockRefs = (outcomeObj, ownerLabel) => {
+    if (!outcomeObj || !Array.isArray(outcomeObj.unlockChoiceIds)) return;
+    const resolved = [];
+    for (const ref of outcomeObj.unlockChoiceIds) {
+      if (idSet.has(ref)) {
+        resolved.push(ref);
+      } else if (labelToId.has(ref.toLowerCase())) {
+        resolved.push(labelToId.get(ref.toLowerCase()));
+      } else {
+        warnings.push(`ตัวเลือก "${ownerLabel}" อ้าง UNLOCK "${ref}" แต่ไม่พบ ID หรือชื่อตัวเลือกนี้`);
+      }
+    }
+    outcomeObj.unlockChoiceIds = [...new Set(resolved)];
+  };
+
+  for (const ch of choices) {
+    resolveUnlockRefs(ch.plainOutcome, ch.label);
+    for (const tk of CREWPOINT_TIER_KEYS) {
+      resolveUnlockRefs(ch.diceOutcomes?.[tk], ch.label);
+    }
+  }
+
+  const sanitized = sanitizeCrewpointInput({ ...meta, choices }, '');
+  return { ok: true, crewpoint: sanitized, warnings };
+}
+
+export function serializeCrewpointToScript(cp = {}) {
+  const lines = [];
+  lines.push(`TITLE: ${cp.title || 'จุดประกายแสงใหม่'}`);
+  lines.push(`CATEGORY: ${cp.category || 'สำรวจ'}`);
+  lines.push(`THEME: ${cp.sparkleTheme || 'gold'}`);
+  lines.push(`SCALE: ${cp.sparkleScale || 'md'}`);
+  lines.push(`RANGE: ${Number(cp.interactionRangeFt || 0)}`);
+  lines.push(`VISIBLE: ${cp.visible !== false ? 'true' : 'false'}`);
+  if (cp.autoHideWhenExhausted) lines.push('AUTO_HIDE: true');
+  if (cp.sceneText) lines.push(`SCENE: ${cp.sceneText}`);
+
+  const pushOutcomeLines = (out = {}) => {
+    if (out.gmSpeakerName) lines.push(`GM_SPEAKER: ${out.gmSpeakerName}`);
+    if (out.gmScript) lines.push(`GM_SCRIPT: ${out.gmScript}`);
+    if (out.narrativeText) lines.push(`VN: ${out.narrativeText}`);
+    if (Array.isArray(out.grantItems) && out.grantItems.length > 0) {
+      const itemsStr = out.grantItems
+        .map((it) => `${it.name} x${it.qty || 1}${it.rarity && it.rarity !== 'common' ? ` (${it.rarity})` : ''}`)
+        .join(', ');
+      lines.push(`ITEMS: ${itemsStr}`);
+    }
+    if (Number(out.grantGold || 0) !== 0) {
+      lines.push(`GOLD: ${out.grantGold > 0 ? `+${out.grantGold}` : out.grantGold}`);
+    }
+    if (out.hpDice) lines.push(`HP: ${out.hpDice}`);
+    if (Array.isArray(out.unlockChoiceIds) && out.unlockChoiceIds.length > 0) {
+      lines.push(`UNLOCK: ${out.unlockChoiceIds.join(', ')}`);
+      if (out.unlockScope === 'personal') lines.push('UNLOCK_SCOPE: personal');
+    }
+    if (out.nextSceneText) lines.push(`NEXT_SCENE: ${out.nextSceneText}`);
+    if (out.openDoorId) lines.push(`OPEN_DOOR: ${out.openDoorId}`);
+    if (out.revealCrewpointId) lines.push(`REVEAL_POINT: ${out.revealCrewpointId}`);
+  };
+
+  for (const ch of cp.choices || []) {
+    lines.push('');
+    lines.push(`[CHOICE: ${ch.id}]`);
+    lines.push(`LABEL: ${ch.label}`);
+    if (ch.description) lines.push(`DESC: ${ch.description}`);
+    lines.push(`TYPE: ${ch.actionType === 'dice' ? 'dice' : 'plain'}`);
+    if (ch.actionType === 'dice') lines.push(`SKILL: ${ch.skillId || 'investigation'}`);
+    lines.push(`SCOPE: ${ch.scope || 'shared_once'}`);
+    if (ch.hiddenByDefault) lines.push('HIDDEN: true');
+    if (ch.itemRequirement?.itemName || ch.itemRequirement?.templateId) {
+      const reqName = ch.itemRequirement.itemName || ch.itemRequirement.templateId;
+      const reqQty = ch.itemRequirement.qty || 1;
+      const reqMode = ch.itemRequirement.mode || 'keep';
+      lines.push(`REQUIRE_ITEM: ${reqName} x${reqQty} | ${reqMode}`);
+    }
+
+    if (ch.actionType === 'plain') {
+      lines.push('[OUTCOME]');
+      pushOutcomeLines(ch.plainOutcome);
+    } else {
+      for (const tk of CREWPOINT_TIER_KEYS) {
+        const out = ch.diceOutcomes?.[tk];
+        if (isOutcomeConfigured(out)) {
+          lines.push(`[DC: ${tk}]`);
+          pushOutcomeLines(out);
+        }
+      }
+    }
+  }
+
+  return lines.join('\n');
+}
+
+export const CREWPOINT_AI_SCRIPT_TEMPLATE = `TITLE: ลุงช่างตีเหล็กกับก้อนหินผนึกดารา
+CATEGORY: สำรวจ / NPC
+THEME: gold
+SCALE: md
+RANGE: 2
+VISIBLE: true
+AUTO_HIDE: false
+SCENE: ลุงช่างตีเหล็กยืนเคาะค้อนอยู่ข้างก้อนหินสีหม่นที่มีรอยร้าวส่องประกายประหลาดอยู่ด้านใน
+
+[CHOICE: ch_talk_smith]
+LABEL: สอบถามลุงช่างตีเหล็กเรื่องก้อนหิน
+DESC: พูดคุยสอบถามที่มาของก้อนหินประหลาดก้อนนี้
+TYPE: plain
+SCOPE: personal_once
+HIDDEN: false
+[OUTCOME]
+GM_SPEAKER: ลุงช่างตีเหล็ก
+GM_SCRIPT: "อ้อ เจ้าก้อนนี้น่ะเรอะ? ข้าขุดเจอมาจากเหมืองเก่าเมื่อเช้านี้เอง
+ลองเคาะดูแล้วมันแข็งชะมัด ถ้าพวกเจ้ามีค้อนดีๆ อยากลองทุบดูก็เชิญเลย แต่ระวังค้อนพังเอานะ!"
+UNLOCK: ch_smash_rock
+UNLOCK_SCOPE: shared
+
+[CHOICE: ch_smash_rock]
+LABEL: ใช้ค้อนทุบหินให้แตก
+DESC: ออกแรงทุบก้อนหินตรงรอยร้าว (ต้องมีค้อนเหล็ก หากทอยพลาดค้อนจะหัก)
+TYPE: dice
+SKILL: STR
+SCOPE: shared_once
+HIDDEN: true
+REQUIRE_ITEM: ค้อนเหล็ก x1 | consume_on_fail
+[DC: fail]
+VN: เสียงเหล็กกระทบหินดังเป๊ง! ค้อนเหล็กของคุณหักสะบั้น ส่วนก้อนหินยังคงแน่นหนาเหมือนเดิม
+GM_SPEAKER: ลุงช่างตีเหล็ก
+GM_SCRIPT: "โอ้โห... ข้าเตือนแล้วนะเจ้าหนูว่าหินมันแข็งผิดปกติ ค้อนพังเลยเห็นไหม!"
+[DC: pass]
+VN: ก้อนหินแตกออกเป็นสองซีก! เผยให้เห็นอัญมณีสีฟ้าเรืองแสงฝังอยู่ตรงกลาง
+NEXT_SCENE: เศษหินแตกกระจายเต็มพื้น เผยให้เห็นอัญมณีผลึกดาราส่องประกายอยู่ข้างใน
+UNLOCK: ch_inspect_gem, ch_pickup_gem
+UNLOCK_SCOPE: shared
+[DC: exceptional]
+VN: คุณฟาดลงตรงจุดอ่อนอย่างสมบูรณ์แบบ! หินแตกออกอย่างหมดจด พร้อมเหรียญเก่าที่ซ่อนอยู่ใต้ฐานหิน
+GOLD: +25
+NEXT_SCENE: เศษหินแตกกระจายเต็มพื้น เผยให้เห็นอัญมณีผลึกดาราส่องประกายอยู่ข้างใน
+UNLOCK: ch_inspect_gem, ch_pickup_gem
+UNLOCK_SCOPE: shared
+
+[CHOICE: ch_inspect_gem]
+LABEL: ตรวจสอบอัญมณีอย่างละเอียด
+DESC: เพ่งพินิจพลังเวทและอักขระภายในอัญมณี
+TYPE: dice
+SKILL: investigation
+SCOPE: personal_once
+HIDDEN: true
+[DC: fail]
+VN: มันดูเหมือนหินสีสวยธรรมดาๆ คุณยังไม่แน่ใจว่ามีค่ามากแค่ไหน
+[DC: pass]
+VN: นี่คือผลึกดาราแท้ที่มีราคาสูงในตลาดนักผจญภัย
+[DC: highPass]
+VN: ผลึกนี้ยังมีกระแสเวทบริสุทธิ์ไหลเวียน ช่างตีอาวุธระดับสูงต้องยอมจ่ายงาม
+[DC: exceptional]
+GM_SPEAKER: เสียงกระซิบจากผลึก
+GM_SCRIPT: (กระซิบบอกผู้เล่นคนนี้ว่า นี่คือกุญแจผลึกของวิหารดาราที่สาบสูญ ไม่ใช่แค่อัญมณีธรรมดา!)
+VN: คุณมองเห็นอักขระโบราณสลักไว้กลางแกนผลึก — นี่คือกุญแจของวิหารดาราที่สาบสูญ!
+
+[CHOICE: ch_pickup_gem]
+LABEL: หยิบอัญมณีผลึกดารา
+DESC: เก็บอัญมณีล้ำค่าชิ้นนี้ใส่กระเป๋า
+TYPE: plain
+SCOPE: shared_once
+HIDDEN: true
+[OUTCOME]
+VN: คุณหยิบอัญมณีผลึกดาราขึ้นมาเก็บลงกระเป๋าอย่างเรียบร้อย
+ITEMS: อัญมณีผลึกดารา x1 (rare)
+NEXT_SCENE: เหลือเพียงเศษหินแตกร้าวว่างเปล่าอยู่ข้างลุงช่างตีเหล็ก`;
+
+export const CREWPOINT_AI_PROMPT_GUIDE = `คุณคือนักออกแบบอีเวนต์และเควสต์สำหรับเกม TRPG ชื่อ Cinzel Horizon
+กรุณาสร้าง Crewpoint (จุดโต้ตอบบนแผนที่) ตามโจทย์ที่ฉันจะให้ โดยตอบกลับมาเป็น "Crewpoint Script Text" ในบล็อกโค้ดเดียวตามกฎด้านล่างเป๊ะๆ เพื่อให้ระบบ Import เข้าเกมได้ทันที:
+
+=== กฎโครงสร้าง Crewpoint Script ===
+1. ส่วนหัวของจุด (อยู่บนสุดก่อน [CHOICE]):
+   - TITLE: ชื่อจุด Crewpoint
+   - CATEGORY: หมวดหมู่ (เช่น สำรวจ / NPC / ดันเจี้ยน / ปริศนา)
+   - THEME: เลือก 1 ค่า -> gold | cyan | emerald | violet | rose
+   - SCALE: ขนาดประกายแสง -> sm | md | lg
+   - RANGE: ระยะเข้าถึงเป็นช่อง (0 = กดได้จากทั้งแมพ, 2 = ต้องเดินมาใกล้ 2 ช่อง)
+   - VISIBLE: true หรือ false (เปิดให้ผู้เล่นเห็นทันทีไหม)
+   - AUTO_HIDE: true หรือ false (ซ่อนอัตโนมัติเมื่อทำข้อส่วนรวมครบ)
+   - SCENE: คำบรรยายฉากเริ่มต้น (เขียนหลายบรรทัดได้)
+
+2. แต่ละตัวเลือกขึ้นต้นด้วย [CHOICE: id_ภาษาอังกฤษไม่เว้นวรรค]
+   - LABEL: ชื่อปุ่มตัวเลือก
+   - DESC: คำอธิบายสั้นใต้ปุ่ม (ไม่บังคับ)
+   - TYPE: plain (ทำทันที) หรือ dice (ทอยลูกเต๋า 1D20+ทักษะ)
+   - SKILL: (ใส่เฉพาะ TYPE: dice) เลือกจาก STR, DEX, CON, INT, WIS, CHA หรือทักษะ 18 อย่าง (acrobatics, animal_handling, arcana, athletics, deception, history, insight, intimidation, investigation, medicine, nature, perception, performance, persuasion, religion, sleight_of_hand, stealth, survival)
+   - SCOPE: เลือก 1 ค่า:
+     * shared_once = ทั้งห้องกดได้คนเดียวแล้วขีดฆ่าทุกคน
+     * shared_until_success = พลาดแล้วคนอื่นลองต่อได้ จนกว่าจะมีคนทำสำเร็จจึงขีดฆ่าทั้งห้อง
+     * personal_once = ส่วนตัวกดได้คนละ 1 ครั้งแล้วขีดฆ่าเฉพาะเจ้าตัว
+     * repeatable = กดซ้ำได้ไม่จำกัด
+   - HIDDEN: true (ซ่อนไว้รอปลดล็อกจากข้ออื่น) หรือ false (แสดงตั้งแต่แรก)
+   - REQUIRE_ITEM: (ไม่บังคับ) รูปแบบ -> ชื่อไอเทม xจำนวน | keep หรือ consume_on_use หรือ consume_on_fail
+
+3. ส่วนผลลัพธ์ของตัวเลือก:
+   - ถ้า TYPE: plain ใช้หัวข้อ [OUTCOME]
+   - ถ้า TYPE: dice ใช้หัวข้อตามระดับ DC ที่ต้องการ (ไม่จำเป็นต้องกรอกครบทุกขั้น ขั้นที่เว้นระบบจะอิงขั้นใกล้สุดอัตโนมัติ):
+     * [DC: fail] (ทอยได้ <10)
+     * [DC: pass] (ทอยได้ 10-13)
+     * [DC: highPass] (ทอยได้ 14-17)
+     * [DC: exceptional] (ทอยได้ 18+)
+   - คีย์ที่ใช้ได้ในแต่ละผลลัพธ์:
+     * GM_SPEAKER: ชื่อ NPC หรือผู้พูด (สำหรับหน้าจอ GM)
+     * GM_SCRIPT: บทพูด/โน้ตสำหรับให้ GM อ่านออกเสียงสดให้ผู้เล่นฟัง (ผู้เล่นไม่เห็น — หากกรอกเฉพาะ GM_SCRIPT และไม่ใส่ VN หน้าจอผู้เล่นจะไม่เด้งกล่องข้อความกวน)
+     * VN: ข้อความคำบรรยายที่จะเด้งในกล่อง Visual Novel ฝั่งผู้เล่น (ใช้ / คั่นแบ่งหน้าได้)
+     * ITEMS: ไอเทมที่แจกเข้ากระเป๋าจริง คั่นด้วย , รูปแบบ -> ชื่อไอเทม xจำนวน (common|uncommon|rare|epic|legendary|quest)
+     * GOLD: เงินซินคอยน์ เช่น +50 หรือ -20
+     * HP: เอฟเฟกต์พลังชีวิต เช่น -1d6 (กับดัก) หรือ +1d8 (ฮีล)
+     * UNLOCK: รหัส choice_id ที่ต้องการปลดล็อกต่อ คั่นด้วย ,
+     * UNLOCK_SCOPE: shared (เปิดให้เห็นทั้งห้อง) หรือ personal (เปิดเฉพาะคนที่ทำ)
+     * NEXT_SCENE: เปลี่ยนคำบรรยายฉากหลักของจุดนี้หลังเกิดผล
+
+=== ตัวอย่างที่ถูกต้อง 100% ===
+${CREWPOINT_AI_SCRIPT_TEMPLATE}
+
+=== โจทย์ของฉัน ===
+(พิมพ์รายละเอียดฉาก ตัวละคร NPC หรือปริศนาที่ต้องการให้สร้างที่นี่)
+`;
