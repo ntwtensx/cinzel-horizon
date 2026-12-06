@@ -84,6 +84,8 @@ import DiceChoiceOverlay from './components/events/DiceChoiceOverlay.jsx';
 import HandoutOverlay from './components/handout/HandoutOverlay.jsx';
 import HandoutManagerModal from './components/handout/HandoutManagerModal.jsx';
 import { useHandoutStore } from './store/useHandoutStore.js';
+import { useEventChoiceStore } from './store/useEventChoiceStore.js';
+import EventLibraryModal from './components/events/EventLibraryModal.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
 import CharacterAvatar from './components/character/CharacterAvatar.jsx';
@@ -262,6 +264,14 @@ export default function App() {
 
   const isConnected = useRoomStore((s) => s.isConnected);
   const room = useRoomStore((s) => s.room);
+  const [eventLibraryOpen, setEventLibraryOpen] = useState(false);
+  const eventTemplates = useEventChoiceStore((s) => s.templates);
+  const activeEventChoice = useEventChoiceStore((s) => s.activeSession);
+  useEffect(() => {
+    if (room?.code) {
+      socketActions.syncEventChoices(room.code);
+    }
+  }, [room?.code]);
   const roomError = useRoomStore((s) => s.error);
   const players = useRoomStore((s) => s.players);
   const gmBypass = useRoomStore((s) => s.gmBypass);
@@ -774,6 +784,13 @@ export default function App() {
       <SceneTransitionOverlay />
 
       <DialogueOverlay isGM={isGM} roomCode={room.code} />
+      {isGM && (
+        <EventLibraryModal
+          isOpen={eventLibraryOpen}
+          onClose={() => setEventLibraryOpen(false)}
+          roomCode={room.code}
+        />
+      )}
       <ActionChoiceBar isGM={isGM} roomCode={room.code} />
       <DiceChoiceOverlay isGM={isGM} roomCode={room.code} />
       <HandoutOverlay isGM={isGM} roomCode={room.code} />
@@ -973,6 +990,9 @@ export default function App() {
                   }
                   onOpenHandoutManager={() => setHandoutManagerOpen(true)}
                   hasActiveHandout={Boolean(activeHandout)}
+                  onOpenEventLibrary={() => setEventLibraryOpen(true)}
+                  eventTemplateCount={eventTemplates.length}
+                  hasActiveEventChoice={Boolean(activeEventChoice)}
                   onOpenMasterBag={() => {
                     openBag(null);
                     setGmMasterBagOpen(true);
