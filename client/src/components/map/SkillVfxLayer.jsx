@@ -241,7 +241,7 @@ function createStormZoneAstrolabe(cx, cy, radius, primaryHex = '#FFD758') {
   outer.add(
     new Konva.Circle({
       radius: radius * 1.12,
-      stroke: '#4338CA',
+      stroke: '#1D4ED8',
       strokeWidth: 3.4,
       dash: [14, 8],
       opacity: 0.72,
@@ -258,7 +258,7 @@ function createStormZoneAstrolabe(cx, cy, radius, primaryHex = '#FFD758') {
     }),
     new Konva.Circle({
       radius: radius * 0.87,
-      stroke: '#818CF8',
+      stroke: '#7DD3FC',
       strokeWidth: 1.5,
       dash: [6, 6],
       opacity: 0.78,
@@ -274,7 +274,7 @@ function createStormZoneAstrolabe(cx, cy, radius, primaryHex = '#FFD758') {
         outerRadius: radius * 1.085,
         angle: 34,
         rotation: i * 60,
-        fill: i % 2 === 0 ? primaryHex : '#FFF7AE',
+        fill: i % 2 === 0 ? primaryHex : '#BAE6FD',
         opacity: 0.85,
         globalCompositeOperation: 'lighter',
         perfectDrawEnabled: false,
@@ -874,7 +874,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
       : isTree
         ? '#C4B5FD'
         : isStormZone
-          ? '#6366F1'
+          ? '#38BDF8'
           : zone.color || '#FFD758';
 
     const bgRect = isAegisDome
@@ -898,8 +898,8 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           width: boxW,
           height: boxH,
           cornerRadius: isTree ? 18 : isStormZone ? 20 : 14,
-          fill: isTree ? 'rgba(26, 16, 46, 0.34)' : isStormZone ? 'rgba(13, 18, 52, 0.44)' : rgba(color, 0.14),
-          stroke: isStormZone ? '#4F46E5' : color,
+          fill: isTree ? 'rgba(26, 16, 46, 0.34)' : isStormZone ? 'rgba(8, 25, 56, 0.46)' : rgba(color, 0.14),
+          stroke: isStormZone ? '#2563EB' : color,
           strokeWidth: isTree ? 2.0 : isStormZone ? 2.6 : 2.2,
           dash: isTree ? undefined : isStormZone ? [14, 7] : [10, 6],
           perfectDrawEnabled: false,
@@ -927,7 +927,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           width: boxW - 8,
           height: boxH - 8,
           cornerRadius: isTree ? 14 : isStormZone ? 16 : 11,
-          stroke: isTree ? '#F9A8D4' : isStormZone ? '#818CF8' : '#FFF7AE',
+          stroke: isTree ? '#F9A8D4' : isStormZone ? '#7DD3FC' : '#FFF7AE',
           strokeWidth: isStormZone ? 1.25 : 1,
           opacity: isTree ? 0.48 : isStormZone ? 0.52 : 0.34,
           perfectDrawEnabled: false,
@@ -959,10 +959,10 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           fillRadialGradientEndPoint: { x: 0, y: 0 },
           fillRadialGradientEndRadius: maxR,
           fillRadialGradientColorStops: [
-            0, 'rgba(30, 27, 75, 0.06)',
-            0.45, 'rgba(30, 27, 75, 0.24)',
-            0.82, 'rgba(49, 46, 129, 0.36)',
-            1, 'rgba(15, 23, 66, 0.08)',
+            0, 'rgba(10, 31, 68, 0.08)',
+            0.45, 'rgba(15, 45, 89, 0.28)',
+            0.82, 'rgba(29, 78, 216, 0.34)',
+            1, 'rgba(7, 26, 54, 0.10)',
           ],
           perfectDrawEnabled: false,
         })
@@ -982,7 +982,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           new Konva.Line({
             points: pts,
             tension: 0.5,
-            stroke: arm % 2 === 0 ? '#312E81' : '#4338CA',
+            stroke: arm % 2 === 0 ? '#0F2D59' : '#1E40AF',
             strokeWidth: Math.max(8, maxR * 0.055),
             opacity: 0.22,
             lineCap: 'round',
@@ -991,7 +991,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           new Konva.Line({
             points: pts,
             tension: 0.5,
-            stroke: arm % 2 === 0 ? '#818CF8' : '#38BDF8',
+            stroke: arm % 2 === 0 ? '#38BDF8' : '#7DD3FC',
             strokeWidth: 1.6,
             opacity: 0.24,
             lineCap: 'round',
@@ -1010,7 +1010,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
             outerRadius: maxR * (0.36 + (i % 2) * 0.18),
             angle: 48,
             rotation: (a * 180) / Math.PI,
-            fill: i % 2 === 0 ? '#1E1B4B' : '#3730A3',
+            fill: i % 2 === 0 ? '#0B2247' : '#1D4ED8',
             opacity: 0.24,
             perfectDrawEnabled: false,
           })
@@ -1021,7 +1021,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
         x: center.x,
         y: center.y,
         radius: maxR * 0.65,
-        fill: '#6366F1',
+        fill: '#38BDF8',
         opacity: 0,
         globalCompositeOperation: 'lighter',
         perfectDrawEnabled: false,
@@ -1282,7 +1282,7 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
         });
       }
     } else {
-      const boltColors = isStormZone ? ['#FFD758', '#818CF8', '#38BDF8', '#FFFBEB', '#6366F1'] : ['#FFD758', '#FFFBEB', '#C4B5FD'];
+      const boltColors = isStormZone ? ['#38BDF8', '#7DD3FC', '#2563EB', '#E0F2FE', '#FFFFFF'] : ['#FFD758', '#FFFBEB', '#C4B5FD'];
       const boltCount = isStormZone ? 5 : 3;
       for (let i = 0; i < boltCount; i++) {
         const bolt = new Konva.Line({
