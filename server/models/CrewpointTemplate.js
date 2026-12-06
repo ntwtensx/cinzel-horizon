@@ -1,4 +1,4 @@
-﻿import mongoose from 'mongoose';
+import mongoose from 'mongoose';
 
 const crewpointTemplateSchema = new mongoose.Schema(
   {
@@ -8,6 +8,7 @@ const crewpointTemplateSchema = new mongoose.Schema(
     category: { type: String, default: 'สำรวจ', trim: true, maxlength: 32 },
     sceneText: { type: String, default: '', trim: true, maxlength: 700 },
     sparkleTheme: { type: String, default: 'gold' },
+    sparkleScale: { type: String, default: 'md' },
     visible: { type: Boolean, default: true },
     interactionRangeFt: { type: Number, default: 0 },
     autoHideWhenExhausted: { type: Boolean, default: false },

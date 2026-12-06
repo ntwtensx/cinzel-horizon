@@ -1,4 +1,4 @@
-﻿import crypto from 'node:crypto';
+import crypto from 'node:crypto';
 import { getGridDistanceFt } from '../../shared/gameRules.js';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
 import { getSceneSocketRoom } from '../../shared/mapPresets.js';
@@ -262,6 +262,7 @@ export function serializeCrewpointForSocket(cp, socket, charStatsMap = new Map()
     category: raw.category || 'สำรวจ',
     sceneText: runtime.overrideSceneText || raw.sceneText || '',
     sparkleTheme: raw.sparkleTheme || 'gold',
+    sparkleScale: raw.sparkleScale || 'md',
     col: raw.col,
     row: raw.row,
     visible: Boolean(raw.visible),
@@ -618,6 +619,7 @@ export function registerCrewpointSocket(io, socket) {
             category: clean.category,
             sceneText: clean.sceneText,
             sparkleTheme: clean.sparkleTheme,
+            sparkleScale: clean.sparkleScale,
             visible: clean.visible,
             interactionRangeFt: clean.interactionRangeFt,
             autoHideWhenExhausted: clean.autoHideWhenExhausted,
@@ -716,6 +718,7 @@ export function registerCrewpointSocket(io, socket) {
           category: clean.category,
           sceneText: clean.sceneText,
           sparkleTheme: clean.sparkleTheme,
+          sparkleScale: clean.sparkleScale,
           col: safeCol,
           row: safeRow,
           visible: clean.visible,
@@ -759,6 +762,7 @@ export function registerCrewpointSocket(io, socket) {
         target.category = clean.category;
         target.sceneText = clean.sceneText;
         target.sparkleTheme = clean.sparkleTheme;
+        target.sparkleScale = clean.sparkleScale;
         target.visible = clean.visible;
         target.interactionRangeFt = clean.interactionRangeFt;
         target.autoHideWhenExhausted = clean.autoHideWhenExhausted;

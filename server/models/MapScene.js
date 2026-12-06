@@ -156,6 +156,7 @@ const crewpointSchema = new mongoose.Schema(
     category: { type: String, default: 'สำรวจ' },
     sceneText: { type: String, default: '' },
     sparkleTheme: { type: String, default: 'gold' },
+    sparkleScale: { type: String, default: 'md' },
     col: { type: Number, required: true },
     row: { type: Number, required: true },
     visible: { type: Boolean, default: true },

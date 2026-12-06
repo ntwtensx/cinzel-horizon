@@ -1,11 +1,16 @@
 ﻿import { memo, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  AlertTriangle,
   ArrowDown,
   ArrowRight,
   ArrowUp,
   Backpack,
   Check,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
   Coins,
   Copy,
   Dices,
@@ -14,12 +19,14 @@ import {
   EyeOff,
   GitBranch,
   Heart,
+  Layers,
   Lock,
   MapPin,
   Play,
   Plus,
   RotateCcw,
   Save,
+  Sliders,
   Sparkles,
   Trash2,
   Unlock,
@@ -30,7 +37,7 @@ import {
   ABILITY_META,
   CREWPOINT_CHOICE_SCOPES,
   CREWPOINT_SPARKLE_LIST,
-  DC_TIER_BANDS,
+  CREWPOINT_SPARKLE_SCALES,
   ITEM_REQUIREMENT_MODES,
   SKILLS_18,
   STAT_KEYS,
@@ -48,10 +55,10 @@ import { useMapStore } from '../../store/useMapStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 
 const TIER_TABS = [
-  { key: 'fail', label: '<10 ล้มเหลว', color: '#FB7185' },
-  { key: 'pass', label: '10–13 ขั้นต้น', color: '#4ADE80' },
-  { key: 'highPass', label: '14–17 ระดับสูง', color: '#38BDF8' },
-  { key: 'exceptional', label: '18+ ยอดเยี่ยม', color: '#FACC15' },
+  { key: 'fail', label: '<10 ล้มเหลว', short: '<10', color: '#FDA4AF' },
+  { key: 'pass', label: '10–13 ขั้นต้น', short: '10–13', color: '#6EE7B7' },
+  { key: 'highPass', label: '14–17 ระดับสูง', short: '14–17', color: '#7DD3FC' },
+  { key: 'exceptional', label: '18+ ยอดเยี่ยม', short: '18+', color: '#FDE68A' },
 ];
 
 function createBlankDraft() {
@@ -62,6 +69,7 @@ function createBlankDraft() {
     category: 'สำรวจ',
     sceneText: 'คุณสังเกตเห็นบางสิ่งส่องประกายอยู่เบื้องหน้า',
     sparkleTheme: 'gold',
+    sparkleScale: 'md',
     visible: true,
     interactionRangeFt: 0,
     autoHideWhenExhausted: false,
@@ -78,6 +86,7 @@ function normalizeDraftFromSource(src, mode = 'new') {
     ...cloned,
     id: mode === 'scene' ? cloned.id || '' : '',
     templateId: cloned.templateId || '',
+    sparkleScale: ['sm', 'md', 'lg'].includes(cloned.sparkleScale) ? cloned.sparkleScale : 'md',
     sceneText: cloned.originalSceneText ?? cloned.sceneText ?? '',
     choices:
       Array.isArray(cloned.choices) && cloned.choices.length > 0
@@ -103,7 +112,123 @@ function normalizeDraftFromSource(src, mode = 'new') {
   };
 }
 
-function OutcomeEditor({
+// คำนวณชั้นของ Visual Flow Tree (ขั้น 1 -> ขั้น 2 -> ขั้น 3) + ตรวจจับตัวเลือกซ่อนที่ยังไม่มีข้อไหนปลดล็อก (Orphan)
+function buildFlowTreeData(choices = []) {
+  const byId = new Map(choices.map((c) => [c.id, c]));
+  const outgoingById = new Map();
+  const incomingById = new Map();
+
+  for (const c of choices) {
+    outgoingById.set(c.id, []);
+    incomingById.set(c.id, []);
+  }
+
+  for (const c of choices) {
+    const pushEdge = (targetId, label, color, scope) => {
+      if (!byId.has(targetId) || targetId === c.id) return;
+      const edge = { fromId: c.id, fromLabel: c.label, toId: targetId, toLabel: byId.get(targetId).label, label, color, scope };
+      outgoingById.get(c.id).push(edge);
+      incomingById.get(targetId).push(edge);
+    };
+
+    if (c.actionType === 'plain') {
+      for (const tid of c.plainOutcome?.unlockChoiceIds || []) {
+        pushEdge(tid, 'ทำทันที', '#6EE7B7', c.plainOutcome?.unlockScope || 'shared');
+      }
+    } else {
+      for (const t of TIER_TABS) {
+        const out = c.diceOutcomes?.[t.key];
+        for (const tid of out?.unlockChoiceIds || []) {
+          pushEdge(tid, t.label, t.color, out?.unlockScope || 'shared');
+        }
+      }
+    }
+  }
+
+  const depthById = new Map();
+  const queue = [];
+  for (const c of choices) {
+    if (!c.hiddenByDefault) {
+      depthById.set(c.id, 0);
+      queue.push(c.id);
+    }
+  }
+
+  while (queue.length > 0) {
+    const curId = queue.shift();
+    const curDepth = depthById.get(curId);
+    for (const edge of outgoingById.get(curId) || []) {
+      if (!depthById.has(edge.toId)) {
+        depthById.set(edge.toId, curDepth + 1);
+        queue.push(edge.toId);
+      }
+    }
+  }
+
+  const layerMap = new Map();
+  const orphans = [];
+
+  for (const c of choices) {
+    if (depthById.has(c.id)) {
+      const d = depthById.get(c.id);
+      if (!layerMap.has(d)) layerMap.set(d, []);
+      layerMap.get(d).push(c);
+    } else {
+      orphans.push(c);
+    }
+  }
+
+  const layers = [...layerMap.entries()]
+    .sort((a, b) => a[0] - b[0])
+    .map(([depth, items]) => ({ depth, items }));
+
+  return { layers, orphans, outgoingById, incomingById };
+}
+
+function NarrativeSubPanel({ outcome, onChange, accentColor = '#BAE6FD' }) {
+  const patch = (partial) => onChange({ ...createEmptyOutcome(''), ...(outcome || {}), ...partial });
+  return (
+    <div
+      style={{
+        display: 'grid',
+        gap: 11,
+        padding: 13,
+        borderRadius: 12,
+        background: 'rgba(10, 14, 26, 0.72)',
+        border: `1px solid ${accentColor}44`,
+      }}
+    >
+      <div style={{ display: 'grid', gap: 5 }}>
+        <label style={{ fontSize: '0.74rem', fontWeight: 700, color: accentColor }}>
+          ข้อความคำบรรยายในกล่อง VN (ใช้ / คั่นแบ่งหน้าได้)
+        </label>
+        <textarea
+          className="input-cozy"
+          rows={5}
+          placeholder="เช่น หินแตกออกเป็นสองซีก เผยให้เห็นอัญมณีสีฟ้าเรืองแสงอยู่ด้านใน..."
+          value={outcome?.narrativeText || ''}
+          onChange={(e) => patch({ narrativeText: e.target.value })}
+          style={{ padding: '9px 11px', fontSize: '0.82rem', lineHeight: 1.52, borderColor: `${accentColor}44` }}
+        />
+      </div>
+
+      <div style={{ display: 'grid', gap: 5 }}>
+        <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+          อัปเดตคำบรรยายหลักของจุดนี้หลังเกิดผล (เว้นว่าง = คงข้อความเดิม)
+        </label>
+        <input
+          className="input-cozy"
+          placeholder="เช่น เศษหินแตกกระจาย เผยให้เห็นอัญมณีส่องประกายอยู่ด้านใน..."
+          value={outcome?.nextSceneText || ''}
+          onChange={(e) => patch({ nextSceneText: e.target.value })}
+          style={{ padding: '7px 10px', fontSize: '0.78rem' }}
+        />
+      </div>
+    </div>
+  );
+}
+
+function RewardsAndHooksSubPanel({
   outcome,
   onChange,
   allChoices,
@@ -112,7 +237,7 @@ function OutcomeEditor({
   sceneDoors,
   sceneCrewpoints,
   editingSceneCpId,
-  accentColor = '#FACC15',
+  accentColor = '#A7F3D0',
 }) {
   const [selectedTplId, setSelectedTplId] = useState('');
   const [rewardQty, setRewardQty] = useState(1);
@@ -181,42 +306,27 @@ function OutcomeEditor({
     <div
       style={{
         display: 'grid',
-        gap: 12,
-        padding: 12,
+        gap: 11,
+        padding: 13,
         borderRadius: 12,
         background: 'rgba(10, 14, 26, 0.72)',
         border: `1px solid ${accentColor}44`,
       }}
     >
-      {/* 1. ข้อความบรรยาย VN */}
-      <div style={{ display: 'grid', gap: 4 }}>
-        <label style={{ fontSize: '0.73rem', fontWeight: 700, color: accentColor }}>
-          ข้อความคำบรรยายที่จะเด้งขึ้นในกล่อง VN (ใช้ / คั่นแบ่งหน้าได้)
-        </label>
-        <textarea
-          className="input-cozy"
-          rows={3}
-          placeholder="เช่น หินแตกออกเป็นสองซีก เผยให้เห็นอัญมณีสีฟ้าเรืองแสงอยู่ด้านใน..."
-          value={outcome?.narrativeText || ''}
-          onChange={(e) => patch({ narrativeText: e.target.value })}
-          style={{ padding: '8px 10px', fontSize: '0.8rem', borderColor: `${accentColor}44` }}
-        />
-      </div>
-
-      {/* 2. แตกแขนงโฟลว์ — ปลดล็อกตัวเลือกข้อไหนต่อ */}
+      {/* 1. แตกแขนงโฟลว์ — ปลดล็อกตัวเลือกข้อไหนต่อ */}
       <div
         style={{
           display: 'grid',
           gap: 7,
           padding: 10,
           borderRadius: 10,
-          background: 'rgba(192, 132, 252, 0.08)',
-          border: '1px solid rgba(192, 132, 252, 0.28)',
+          background: 'rgba(221, 214, 254, 0.08)',
+          border: '1px solid rgba(221, 214, 254, 0.28)',
         }}
       >
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-          <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#E9D5FF', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-            <GitBranch size={13} color="#C084FC" /> ปลดล็อกตัวเลือกขั้นถัดไปเมื่อเกิดผลนี้
+          <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#EDE9FE', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+            <GitBranch size={13} color="#DDD6FE" /> ปลดล็อกตัวเลือกขั้นถัดไปเมื่อเกิดผลนี้
           </span>
           <select
             className="input-cozy"
@@ -251,16 +361,14 @@ function OutcomeEditor({
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 5,
-                    color: checked ? '#FFFBEB' : '#CBD5E1',
-                    borderColor: checked ? '#C084FC' : 'rgba(255,255,255,0.14)',
-                    background: checked ? 'rgba(192, 132, 252, 0.26)' : 'rgba(12, 16, 28, 0.6)',
+                    color: checked ? '#FFFFFF' : '#CBD5E1',
+                    borderColor: checked ? '#DDD6FE' : 'rgba(255,255,255,0.14)',
+                    background: checked ? 'rgba(221, 214, 254, 0.22)' : 'rgba(12, 16, 28, 0.6)',
                   }}
                 >
-                  {checked ? <Check size={12} color="#E9D5FF" /> : <Unlock size={11} color="#94A3B8" />}
+                  {checked ? <Check size={12} color="#EDE9FE" /> : <Unlock size={11} color="#94A3B8" />}
                   <span>{c.label}</span>
-                  {c.hiddenByDefault && (
-                    <span style={{ fontSize: '0.62rem', color: '#FDE68A' }}>(ซ่อนอยู่)</span>
-                  )}
+                  {c.hiddenByDefault && <span style={{ fontSize: '0.62rem', color: '#FDE68A' }}>(ซ่อนอยู่)</span>}
                 </button>
               );
             })}
@@ -268,19 +376,19 @@ function OutcomeEditor({
         )}
       </div>
 
-      {/* 3. รางวัลไอเทมจริงเข้าระบบกระเป๋า */}
+      {/* 2. มอบไอเทมเข้ากระเป๋าจริง */}
       <div
         style={{
           display: 'grid',
           gap: 7,
           padding: 10,
           borderRadius: 10,
-          background: 'rgba(52, 211, 153, 0.07)',
-          border: '1px solid rgba(52, 211, 153, 0.28)',
+          background: 'rgba(167, 243, 208, 0.07)',
+          border: '1px solid rgba(167, 243, 208, 0.28)',
         }}
       >
-        <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#A7F3D0', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-          <Backpack size={13} color="#34D399" /> มอบไอเทมเข้ากระเป๋าจริง
+        <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#D1FAE5', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <Backpack size={13} color="#A7F3D0" /> มอบไอเทมเข้ากระเป๋าจริง
         </span>
 
         {grantItems.length > 0 && (
@@ -293,8 +401,8 @@ function OutcomeEditor({
                   padding: '3px 9px',
                   fontSize: '0.72rem',
                   fontWeight: 700,
-                  color: it.color || '#A7F3D0',
-                  borderColor: `${it.color || '#34D399'}66`,
+                  color: it.color || '#D1FAE5',
+                  borderColor: `${it.color || '#A7F3D0'}66`,
                   background: 'rgba(10, 15, 24, 0.75)',
                   display: 'inline-flex',
                   alignItems: 'center',
@@ -305,7 +413,7 @@ function OutcomeEditor({
                 <button
                   type="button"
                   onClick={() => patch({ grantItems: grantItems.filter((_, idx) => idx !== i) })}
-                  style={{ background: 'none', border: 'none', color: '#FDA4AF', cursor: 'pointer', padding: 0, display: 'grid' }}
+                  style={{ background: 'none', border: 'none', color: '#FECDD3', cursor: 'pointer', padding: 0, display: 'grid' }}
                 >
                   <X size={12} />
                 </button>
@@ -314,7 +422,6 @@ function OutcomeEditor({
           </div>
         )}
 
-        {/* เลือกจากคลังไอเทมจริงของห้อง */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 64px auto', gap: 6 }}>
           <select
             className="input-cozy"
@@ -343,13 +450,12 @@ function OutcomeEditor({
             className="btn-ghost"
             disabled={!selectedTplId}
             onClick={handleAddTemplateReward}
-            style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.73rem', color: '#6EE7B7', borderColor: 'rgba(52, 211, 153, 0.5)' }}
+            style={{ minHeight: 32, padding: '4px 10px', fontSize: '0.73rem', color: '#A7F3D0', borderColor: 'rgba(167, 243, 208, 0.45)' }}
           >
             + เพิ่มจากคลัง
           </button>
         </div>
 
-        {/* หรือพิมพ์ไอเทมด่วน */}
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 110px auto', gap: 6 }}>
           <input
             className="input-cozy"
@@ -380,7 +486,7 @@ function OutcomeEditor({
         </div>
       </div>
 
-      {/* 4. เงิน Cincoin + เอฟเฟกต์ HP */}
+      {/* 3. เงิน Cincoin + เอฟเฟกต์ HP */}
       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <div style={{ display: 'grid', gap: 4 }}>
           <label style={{ fontSize: '0.71rem', color: '#FDE68A', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
@@ -396,8 +502,8 @@ function OutcomeEditor({
           />
         </div>
         <div style={{ display: 'grid', gap: 4 }}>
-          <label style={{ fontSize: '0.71rem', color: '#FDA4AF', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-            <Heart size={12} /> เอฟเฟกต์ HP (เช่น -1d6 กับดัก หรือ +1d8 ฮีล)
+          <label style={{ fontSize: '0.71rem', color: '#FECDD3', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <Heart size={12} /> เอฟเฟกต์ HP (เช่น -1d6 กับดัก / +1d8 ฮีล)
           </label>
           <input
             className="input-cozy"
@@ -409,59 +515,44 @@ function OutcomeEditor({
         </div>
       </div>
 
-      {/* 5. World Hooks: เปลี่ยนคำบรรยายจุด + เปิดประตู + ปลดซ่อน Crewpoint ลับ */}
-      <div style={{ display: 'grid', gap: 8 }}>
+      {/* 4. World Hooks: เปิดประตู + เปิดเผย Crewpoint ลับ */}
+      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
         <div style={{ display: 'grid', gap: 4 }}>
-          <label style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
-            เปลี่ยนคำบรรยายหลักของจุดนี้หลังเกิดผล (เว้นว่าง = คงข้อความเดิม)
+          <label style={{ fontSize: '0.71rem', color: '#BAE6FD', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <DoorOpen size={12} /> ปลดล็อก/เปิดประตูบนฉาก
           </label>
-          <input
+          <select
             className="input-cozy"
-            placeholder="เช่น เศษหินแตกกระจาย เผยให้เห็นอัญมณีอยู่ด้านใน..."
-            value={outcome?.nextSceneText || ''}
-            onChange={(e) => patch({ nextSceneText: e.target.value })}
-            style={{ padding: '6px 9px', fontSize: '0.76rem' }}
-          />
+            value={outcome?.openDoorId || ''}
+            onChange={(e) => patch({ openDoorId: e.target.value })}
+            style={{ padding: '6px 8px', fontSize: '0.74rem' }}
+          >
+            <option value="">-- ไม่เปิดประตู --</option>
+            {(sceneDoors || []).map((d, i) => (
+              <option key={d.id} value={d.id}>
+                {d.label || `ประตู #${i + 1}`} ({d.col},{d.row})
+              </option>
+            ))}
+          </select>
         </div>
 
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-          <div style={{ display: 'grid', gap: 4 }}>
-            <label style={{ fontSize: '0.71rem', color: '#BAE6FD', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <DoorOpen size={12} /> ปลดล็อก/เปิดประตูบนฉาก
-            </label>
-            <select
-              className="input-cozy"
-              value={outcome?.openDoorId || ''}
-              onChange={(e) => patch({ openDoorId: e.target.value })}
-              style={{ padding: '6px 8px', fontSize: '0.74rem' }}
-            >
-              <option value="">-- ไม่เปิดประตู --</option>
-              {(sceneDoors || []).map((d, i) => (
-                <option key={d.id} value={d.id}>
-                  {d.label || `ประตู #${i + 1}`} ({d.col},{d.row})
-                </option>
-              ))}
-            </select>
-          </div>
-
-          <div style={{ display: 'grid', gap: 4 }}>
-            <label style={{ fontSize: '0.71rem', color: '#FDE68A', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-              <Sparkles size={12} /> เปิดเผย Crewpoint ลับบนฉาก
-            </label>
-            <select
-              className="input-cozy"
-              value={outcome?.revealCrewpointId || ''}
-              onChange={(e) => patch({ revealCrewpointId: e.target.value })}
-              style={{ padding: '6px 8px', fontSize: '0.74rem' }}
-            >
-              <option value="">-- ไม่เปิดจุดลับ --</option>
-              {otherCrewpoints.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.title} ({c.visible ? 'เปิดอยู่' : 'ซ่อนอยู่'})
-                </option>
-              ))}
-            </select>
-          </div>
+        <div style={{ display: 'grid', gap: 4 }}>
+          <label style={{ fontSize: '0.71rem', color: '#FDE68A', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            <Sparkles size={12} /> เปิดเผย Crewpoint ลับบนฉาก
+          </label>
+          <select
+            className="input-cozy"
+            value={outcome?.revealCrewpointId || ''}
+            onChange={(e) => patch({ revealCrewpointId: e.target.value })}
+            style={{ padding: '6px 8px', fontSize: '0.74rem' }}
+          >
+            <option value="">-- ไม่เปิดจุดลับ --</option>
+            {otherCrewpoints.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.title} ({c.visible ? 'เปิดอยู่' : 'ซ่อนอยู่'})
+              </option>
+            ))}
+          </select>
         </div>
       </div>
     </div>
@@ -481,14 +572,22 @@ function CrewpointStudioModal({ roomCode = '' }) {
   const map = useMapStore((s) => s.map);
   const sceneDoors = map?.doors || [];
 
-  const [editMode, setEditMode] = useState('new'); // 'new' | 'template' | 'scene'
+  const [editMode, setEditMode] = useState('new');
   const [draft, setDraft] = useState(() => createBlankDraft());
   const [selectedChoiceId, setSelectedChoiceId] = useState('');
+  const [choiceSubTab, setChoiceSubTab] = useState('general'); // 'general' | 'narrative' | 'rewards'
   const [activeTierKey, setActiveTierKey] = useState('pass');
   const [rightTab, setRightTab] = useState('flow'); // 'flow' | 'sim'
+  const [pointMetaExpanded, setPointMetaExpanded] = useState(true);
+  const [leftCollapsed, setLeftCollapsed] = useState(false);
+  const [rightCollapsed, setRightCollapsed] = useState(false);
+  const [compactPane, setCompactPane] = useState('editor'); // 'list' | 'editor' | 'flow' (เมื่อจอแคบกว่า 1100px)
+  const [isCompact, setIsCompact] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth < 1100 : false
+  );
   const [saveToast, setSaveToast] = useState('');
 
-  // สถานะสำหรับ Live Simulator ฝั่งขวา
+  // สถานะ Live Simulator
   const [simCompletedIds, setSimCompletedIds] = useState([]);
   const [simUnlockedIds, setSimUnlockedIds] = useState([]);
   const [simSceneText, setSimSceneText] = useState('');
@@ -501,7 +600,13 @@ function CrewpointStudioModal({ roomCode = '' }) {
     setSimLastVn(null);
   };
 
-  // โหลดข้อมูลเข้า Draft เมื่อเปิด Studio
+  useEffect(() => {
+    if (typeof window === 'undefined') return undefined;
+    const onResize = () => setIsCompact(window.innerWidth < 1100);
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+
   useEffect(() => {
     if (!studioOpen) return;
     if (editingCrewpointId) {
@@ -533,6 +638,9 @@ function CrewpointStudioModal({ roomCode = '' }) {
     resetSim();
   }, [studioOpen, editingCrewpointId, editingTemplateId]);
 
+  const choices = draft.choices || [];
+  const flowTree = useMemo(() => buildFlowTreeData(choices), [choices]);
+
   const showToast = (msg) => {
     setSaveToast(msg);
     setTimeout(() => setSaveToast(''), 2400);
@@ -540,7 +648,6 @@ function CrewpointStudioModal({ roomCode = '' }) {
 
   if (typeof document === 'undefined' || !studioOpen) return null;
 
-  const choices = draft.choices || [];
   const activeChoice = choices.find((c) => c.id === selectedChoiceId) || choices[0] || null;
   const activeChoiceIdx = activeChoice ? choices.findIndex((c) => c.id === activeChoice.id) : -1;
   const theme = getCrewpointSparkleTheme(draft.sparkleTheme);
@@ -557,6 +664,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
     ch.hiddenByDefault = hidden;
     setDraft((prev) => ({ ...prev, choices: [...prev.choices, ch] }));
     setSelectedChoiceId(ch.id);
+    if (isCompact) setCompactPane('editor');
   };
 
   const duplicateChoice = (ch) => {
@@ -607,26 +715,22 @@ function CrewpointStudioModal({ roomCode = '' }) {
 
   const runSimChoice = (ch, simTierKey = 'pass') => {
     let outcome = ch.plainOutcome;
-    let badge = ch.label;
-    let badgeColor = theme.primary;
     let passed = true;
 
     if (ch.actionType === 'dice') {
       const tierMap = {
-        fail: { tier: 'fail', label: 'ล้มเหลว (<10)', passed: false, color: '#FB7185' },
-        pass: { tier: 'pass', label: 'สำเร็จขั้นต้น (10–13)', passed: true, color: '#4ADE80' },
-        highPass: { tier: 'highPass', label: 'สำเร็จระดับสูง (14–17)', passed: true, color: '#38BDF8' },
-        exceptional: { tier: 'exceptional', label: 'สำเร็จยอดเยี่ยม (18+)', passed: true, color: '#FACC15' },
+        fail: { tier: 'fail', label: 'ล้มเหลว (<10)', passed: false, color: '#FDA4AF' },
+        pass: { tier: 'pass', label: 'สำเร็จขั้นต้น (10–13)', passed: true, color: '#6EE7B7' },
+        highPass: { tier: 'highPass', label: 'สำเร็จระดับสูง (14–17)', passed: true, color: '#7DD3FC' },
+        exceptional: { tier: 'exceptional', label: 'สำเร็จยอดเยี่ยม (18+)', passed: true, color: '#FDE68A' },
       };
       const tInfo = tierMap[simTierKey] || tierMap.pass;
       const res = resolveCrewpointTierOutcome(ch.diceOutcomes || {}, tInfo);
       outcome = res.outcome;
-      badge = tInfo.label;
-      badgeColor = tInfo.color;
       passed = tInfo.passed;
       setSimLastVn({
-        title: `${ch.label} · ${badge}`,
-        color: badgeColor,
+        title: `${ch.label} · ${tInfo.label}`,
+        color: tInfo.color,
         text: res.narrativeText,
         rewards: outcome.grantItems || [],
         gold: outcome.grantGold || 0,
@@ -654,6 +758,61 @@ function CrewpointStudioModal({ roomCode = '' }) {
     }
   };
 
+  const renderTierSelectorBar = (ch) => {
+    if (!ch || ch.actionType !== 'dice') return null;
+    return (
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
+        <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
+          {TIER_TABS.map((t) => {
+            const active = activeTierKey === t.key;
+            const filled = isOutcomeConfigured(ch.diceOutcomes?.[t.key]);
+            return (
+              <button
+                key={t.key}
+                type="button"
+                className="btn-ghost"
+                onClick={() => setActiveTierKey(t.key)}
+                style={{
+                  minHeight: 30,
+                  padding: '3px 10px',
+                  fontSize: '0.72rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 5,
+                  color: active ? '#FFFFFF' : t.color,
+                  borderColor: active ? t.color : `${t.color}44`,
+                  background: active ? `${t.color}28` : 'rgba(10, 14, 24, 0.5)',
+                }}
+              >
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    background: filled ? t.color : 'rgba(148, 163, 184, 0.3)',
+                  }}
+                />
+                <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+        <span style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
+          ช่องที่เว้นว่างจะอิงระดับ DC ที่มีอยู่ใกล้ที่สุดอัตโนมัติ
+        </span>
+      </div>
+    );
+  };
+
+  const gridCols = isCompact
+    ? '1fr'
+    : `${leftCollapsed ? '42px' : 'minmax(245px, 285px)'} minmax(0, 1fr) ${rightCollapsed ? '42px' : 'minmax(305px, 375px)'}`;
+
+  const showLeftPane = !isCompact || compactPane === 'list';
+  const showMiddlePane = !isCompact || compactPane === 'editor';
+  const showRightPane = !isCompact || compactPane === 'flow';
+
   return createPortal(
     <div
       data-modal-layer="true"
@@ -666,7 +825,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
         zIndex: 82,
         display: 'flex',
         flexDirection: 'column',
-        background: 'linear-gradient(155deg, #0b0f1e 0%, #070a14 100%)',
+        background: 'linear-gradient(155deg, #0b1020 0%, #070a14 100%)',
         color: '#F8FAFC',
         overflow: 'hidden',
       }}
@@ -675,13 +834,13 @@ function CrewpointStudioModal({ roomCode = '' }) {
       <div
         style={{
           flexShrink: 0,
-          padding: '10px 18px',
+          padding: '10px 16px',
           borderBottom: '1px solid rgba(255, 255, 255, 0.1)',
           background: 'rgba(10, 14, 26, 0.96)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: 12,
+          gap: 10,
           flexWrap: 'wrap',
         }}
       >
@@ -693,24 +852,24 @@ function CrewpointStudioModal({ roomCode = '' }) {
               borderRadius: 10,
               display: 'grid',
               placeItems: 'center',
-              background: `${theme.primary}22`,
-              border: `1.5px solid ${theme.primary}`,
+              background: theme.ambientTop,
+              border: `1.5px solid ${theme.pastelBorder}`,
               boxShadow: `0 0 16px ${theme.glow}`,
             }}
           >
-            <Sparkles size={18} color={theme.secondary} />
+            <Sparkles size={17} color="#FFFFFF" />
           </div>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-              <strong style={{ fontSize: '1rem', color: '#FFFBEB' }}>Crewpoint Flow Studio</strong>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+              <strong style={{ fontSize: '0.98rem', color: '#FFFFFF' }}>Crewpoint Flow Studio</strong>
               <span
                 className="badge-pill"
                 style={{
                   padding: '2px 8px',
-                  fontSize: '0.66rem',
+                  fontSize: '0.65rem',
                   fontWeight: 700,
-                  color: editMode === 'scene' ? '#6EE7B7' : '#FDE68A',
-                  borderColor: editMode === 'scene' ? 'rgba(52, 211, 153, 0.5)' : 'rgba(250, 204, 21, 0.5)',
+                  color: editMode === 'scene' ? '#A7F3D0' : '#FDE68A',
+                  borderColor: editMode === 'scene' ? 'rgba(167, 243, 208, 0.5)' : 'rgba(253, 230, 138, 0.5)',
                 }}
               >
                 {editMode === 'scene'
@@ -719,26 +878,67 @@ function CrewpointStudioModal({ roomCode = '' }) {
                     ? 'กำลังแก้ไขแม่แบบ'
                     : 'สร้างจุดประกายแสงใหม่'}
               </span>
+              {flowTree.orphans.length > 0 && (
+                <span
+                  className="badge-pill"
+                  style={{
+                    padding: '2px 8px',
+                    fontSize: '0.65rem',
+                    fontWeight: 700,
+                    color: '#FECDD3',
+                    borderColor: 'rgba(254, 205, 211, 0.55)',
+                    background: 'rgba(254, 205, 211, 0.14)',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 4,
+                  }}
+                >
+                  <AlertTriangle size={11} /> มี {flowTree.orphans.length} ข้อซ่อนที่ยังไม่มีทางปลดล็อก
+                </span>
+              )}
               {saveToast && (
-                <span style={{ fontSize: '0.74rem', color: '#4ADE80', fontWeight: 700 }}>
+                <span style={{ fontSize: '0.74rem', color: '#A7F3D0', fontWeight: 700 }}>
                   ✓ {saveToast}
                 </span>
               )}
             </div>
-            <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>
-              วางแผนโฟลว์ตัวเลือก ทอยลูกเต๋า 4 ระดับ DC แจกไอเทมจริง และปักประกายแสงลงแผนที่
+            <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+              วางแผนโฟลว์ตัวเลือก ทอยลูกเต๋า 4 ระดับ DC แจกไอเทมจริง และปักประกายแสงสีขาวลงแผนที่
             </div>
           </div>
         </div>
 
-        <div style={{ display: 'flex', alignItems: 'center', gap: 7, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+          {!isCompact && (
+            <>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setLeftCollapsed((v) => !v)}
+                title={leftCollapsed ? 'กางแถบซ้าย' : 'ย่อแถบซ้าย'}
+                style={{ minHeight: 32, padding: '4px 9px', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              >
+                {leftCollapsed ? <ChevronRight size={13} /> : <ChevronLeft size={13} />} แถบซ้าย
+              </button>
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setRightCollapsed((v) => !v)}
+                title={rightCollapsed ? 'กางแถบขวา' : 'ย่อแถบขวา'}
+                style={{ minHeight: 32, padding: '4px 9px', fontSize: '0.72rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+              >
+                แถบขวา {rightCollapsed ? <ChevronLeft size={13} /> : <ChevronRight size={13} />}
+              </button>
+            </>
+          )}
+
           <button
             type="button"
             className="btn-ghost"
             onClick={handleSaveTemplate}
-            style={{ minHeight: 34, padding: '5px 12px', fontSize: '0.76rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5, color: '#E9D5FF', borderColor: 'rgba(192, 132, 252, 0.5)' }}
+            style={{ minHeight: 32, padding: '5px 11px', fontSize: '0.75rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 5, color: '#DDD6FE', borderColor: 'rgba(221, 214, 254, 0.45)' }}
           >
-            <Save size={14} /> บันทึกลงคลังแม่แบบ
+            <Save size={14} /> บันทึกแม่แบบ
           </button>
 
           {editMode === 'scene' && draft.id && (
@@ -746,7 +946,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
               type="button"
               className="btn-gold"
               onClick={handleSaveOnScene}
-              style={{ minHeight: 34, padding: '5px 13px', fontSize: '0.76rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5 }}
+              style={{ minHeight: 32, padding: '5px 12px', fontSize: '0.75rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5 }}
             >
               <Check size={14} /> บันทึกจุดนี้บนแมพ
             </button>
@@ -756,15 +956,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
             type="button"
             className="btn-gold"
             onClick={handleStartPlaceOnMap}
-            style={{
-              minHeight: 34,
-              padding: '5px 14px',
-              fontSize: '0.77rem',
-              fontWeight: 800,
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: 6,
-            }}
+            style={{ minHeight: 32, padding: '5px 13px', fontSize: '0.76rem', fontWeight: 800, display: 'inline-flex', alignItems: 'center', gap: 5 }}
           >
             <MapPin size={14} /> ปักลงแผนที่
           </button>
@@ -773,1083 +965,1290 @@ function CrewpointStudioModal({ roomCode = '' }) {
             type="button"
             className="btn-ghost"
             onClick={closeStudio}
-            style={{ width: 34, height: 34, padding: 0, display: 'grid', placeItems: 'center', color: '#FDA4AF' }}
+            style={{ width: 32, height: 32, padding: 0, display: 'grid', placeItems: 'center', color: '#FECDD3' }}
           >
-            <X size={18} />
+            <X size={17} />
           </button>
         </div>
       </div>
 
-      {/* ==================== พื้นที่ทำงาน 3 คอลัมน์เต็มหน้าจอ ==================== */}
+      {/* แถบสลับหน้าสำหรับหน้าจอขนาดกลาง/แท็บเล็ต (<1100px) */}
+      {isCompact && (
+        <div
+          style={{
+            flexShrink: 0,
+            padding: '7px 12px',
+            borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+            background: 'rgba(12, 16, 30, 0.92)',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(3, 1fr)',
+            gap: 6,
+          }}
+        >
+          {[
+            { id: 'list', label: `รายการ & คลัง (${choices.length})`, icon: <Layers size={13} /> },
+            { id: 'editor', label: 'ตั้งค่าตัวเลือก', icon: <Sliders size={13} /> },
+            { id: 'flow', label: `โฟลว์ & จำลอง${flowTree.orphans.length ? ` (!${flowTree.orphans.length})` : ''}`, icon: <GitBranch size={13} /> },
+          ].map((t) => {
+            const active = compactPane === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                className="btn-ghost"
+                onClick={() => setCompactPane(t.id)}
+                style={{
+                  minHeight: 32,
+                  fontSize: '0.73rem',
+                  fontWeight: 700,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 5,
+                  color: active ? '#FFFFFF' : '#94A3B8',
+                  borderColor: active ? theme.pastelBorder : 'rgba(255,255,255,0.1)',
+                  background: active ? theme.ambientTop : 'transparent',
+                }}
+              >
+                {t.icon} <span>{t.label}</span>
+              </button>
+            );
+          })}
+        </div>
+      )}
+
+      {/* ==================== พื้นที่ทำงานหลัก (3 คอลัมน์พับได้ / Responsive 1 คอลัมน์) ==================== */}
       <div
         style={{
           flex: 1,
           minHeight: 0,
           display: 'grid',
-          gridTemplateColumns: 'minmax(250px, 290px) minmax(0, 1fr) minmax(300px, 370px)',
+          gridTemplateColumns: gridCols,
           overflow: 'hidden',
+          transition: 'grid-template-columns 0.18s ease',
         }}
       >
-        {/* ---------- คอลัมน์ซ้าย: จุดบนฉาก + คลังแม่แบบ + ลิสต์ตัวเลือก ---------- */}
-        <div
-          style={{
-            borderRight: '1px solid rgba(255, 255, 255, 0.08)',
-            background: 'rgba(11, 15, 28, 0.72)',
-            overflowY: 'auto',
-            padding: 12,
-            display: 'grid',
-            gap: 14,
-            alignContent: 'start',
-          }}
-        >
-          {/* ส่วนที่ 1: ตัวเลือกภายในจุดนี้ (Flow Nodes) */}
-          <div style={{ display: 'grid', gap: 7 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 800, color: theme.secondary }}>
-                ตัวเลือกในจุดนี้ ({choices.length})
+        {/* ---------- คอลัมน์ซ้าย: ตัวเลือก + จุดบนฉาก + คลังแม่แบบ ---------- */}
+        {showLeftPane && (
+          !isCompact && leftCollapsed ? (
+            <div
+              style={{
+                borderRight: '1px solid rgba(255, 255, 255, 0.08)',
+                background: 'rgba(11, 15, 28, 0.85)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                paddingTop: 12,
+                gap: 10,
+              }}
+            >
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setLeftCollapsed(false)}
+                title="กางแถบซ้าย (ตัวเลือก & คลัง)"
+                style={{ width: 30, height: 30, padding: 0, display: 'grid', placeItems: 'center', color: theme.primary }}
+              >
+                <ChevronRight size={15} />
+              </button>
+              <span
+                style={{
+                  writingMode: 'vertical-rl',
+                  fontSize: '0.68rem',
+                  color: 'var(--text-muted)',
+                  letterSpacing: '0.08em',
+                }}
+              >
+                ตัวเลือก &amp; คลัง ({choices.length})
               </span>
-              <div style={{ display: 'inline-flex', gap: 4 }}>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={() => addChoice(false)}
-                  title="เพิ่มตัวเลือกเริ่มต้น"
-                  style={{ minHeight: 26, padding: '2px 8px', fontSize: '0.68rem', color: '#6EE7B7', borderColor: 'rgba(52, 211, 153, 0.45)', display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                >
-                  <Plus size={12} /> เพิ่ม
-                </button>
-                <button
-                  type="button"
-                  className="btn-ghost"
-                  onClick={() => addChoice(true)}
-                  title="เพิ่มตัวเลือกขั้นถัดไป (ซ่อนไว้รอปลดล็อก)"
-                  style={{ minHeight: 26, padding: '2px 7px', fontSize: '0.68rem', color: '#E9D5FF', borderColor: 'rgba(192, 132, 252, 0.45)', display: 'inline-flex', alignItems: 'center', gap: 3 }}
-                >
-                  <Lock size={11} /> ขั้นต่อ
-                </button>
-              </div>
             </div>
+          ) : (
+            <div
+              style={{
+                borderRight: isCompact ? 'none' : '1px solid rgba(255, 255, 255, 0.08)',
+                background: 'rgba(11, 15, 28, 0.72)',
+                overflowY: 'auto',
+                padding: 12,
+                display: 'grid',
+                gap: 14,
+                alignContent: 'start',
+              }}
+            >
+              {/* ลิสต์ตัวเลือกในจุดนี้ */}
+              <div style={{ display: 'grid', gap: 7 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 800, color: theme.secondary }}>
+                    ตัวเลือกในจุดนี้ ({choices.length})
+                  </span>
+                  <div style={{ display: 'inline-flex', gap: 4 }}>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() => addChoice(false)}
+                      style={{ minHeight: 26, padding: '2px 8px', fontSize: '0.68rem', color: '#A7F3D0', borderColor: 'rgba(167, 243, 208, 0.45)', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                    >
+                      <Plus size={12} /> เพิ่ม
+                    </button>
+                    <button
+                      type="button"
+                      className="btn-ghost"
+                      onClick={() => addChoice(true)}
+                      style={{ minHeight: 26, padding: '2px 7px', fontSize: '0.68rem', color: '#DDD6FE', borderColor: 'rgba(221, 214, 254, 0.45)', display: 'inline-flex', alignItems: 'center', gap: 3 }}
+                    >
+                      <Lock size={11} /> ขั้นต่อ
+                    </button>
+                  </div>
+                </div>
 
-            <div style={{ display: 'grid', gap: 6 }}>
-              {choices.map((ch, idx) => {
-                const isSelected = activeChoice?.id === ch.id;
-                const isDice = ch.actionType === 'dice';
-                const sm = isDice ? getChoiceSkillMeta(ch.skillId) : null;
-                const outgoingCount = isDice
-                  ? new Set(
-                      Object.values(ch.diceOutcomes || {}).flatMap((o) => o?.unlockChoiceIds || [])
-                    ).size
-                  : (ch.plainOutcome?.unlockChoiceIds || []).length;
+                <div style={{ display: 'grid', gap: 6 }}>
+                  {choices.map((ch, idx) => {
+                    const isSelected = activeChoice?.id === ch.id;
+                    const isDice = ch.actionType === 'dice';
+                    const sm = isDice ? getChoiceSkillMeta(ch.skillId) : null;
+                    const isOrphan = flowTree.orphans.some((o) => o.id === ch.id);
+                    const outgoingCount = (flowTree.outgoingById.get(ch.id) || []).length;
 
-                return (
-                  <div
-                    key={ch.id}
-                    onClick={() => setSelectedChoiceId(ch.id)}
-                    style={{
-                      padding: '8px 10px',
-                      borderRadius: 10,
-                      cursor: 'pointer',
-                      display: 'grid',
-                      gap: 5,
-                      border: isSelected
-                        ? `1.5px solid ${theme.primary}`
-                        : '1px solid rgba(255, 255, 255, 0.1)',
-                      background: isSelected ? `${theme.primary}1C` : 'rgba(15, 20, 35, 0.72)',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                        <span className="font-display" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                          #{idx + 1}
-                        </span>
-                        {ch.hiddenByDefault && <Lock size={11} color="#C084FC" title="ซ่อนไว้รอปลดล็อก" />}
-                        <strong
-                          style={{
-                            fontSize: '0.78rem',
-                            color: '#FFFBEB',
-                            overflow: 'hidden',
-                            textOverflow: 'ellipsis',
-                            whiteSpace: 'nowrap',
-                          }}
-                        >
-                          {ch.label}
-                        </strong>
-                      </div>
-
+                    return (
                       <div
-                        style={{ display: 'inline-flex', gap: 2, flexShrink: 0 }}
-                        onClick={(e) => e.stopPropagation()}
-                      >
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          disabled={idx === 0}
-                          onClick={() => moveChoice(idx, -1)}
-                          style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}
-                        >
-                          <ArrowUp size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          disabled={idx === choices.length - 1}
-                          onClick={() => moveChoice(idx, 1)}
-                          style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}
-                        >
-                          <ArrowDown size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          onClick={() => duplicateChoice(ch)}
-                          title="ทำสำเนา"
-                          style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}
-                        >
-                          <Copy size={11} />
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-ghost"
-                          disabled={choices.length <= 1}
-                          onClick={() => deleteChoice(ch.id)}
-                          style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center', color: '#FDA4AF' }}
-                        >
-                          <Trash2 size={11} />
-                        </button>
-                      </div>
-                    </div>
-
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.62rem' }}>
-                      <span
+                        key={ch.id}
+                        onClick={() => {
+                          setSelectedChoiceId(ch.id);
+                          if (isCompact) setCompactPane('editor');
+                        }}
                         style={{
-                          padding: '1px 6px',
-                          borderRadius: 6,
-                          color: isDice ? sm.color : '#6EE7B7',
-                          background: isDice ? `${sm.color}20` : 'rgba(52, 211, 153, 0.16)',
+                          padding: '8px 10px',
+                          borderRadius: 10,
+                          cursor: 'pointer',
+                          display: 'grid',
+                          gap: 5,
+                          border: isSelected
+                            ? `1.5px solid ${theme.primary}`
+                            : isOrphan
+                              ? '1px solid rgba(254, 205, 211, 0.55)'
+                              : '1px solid rgba(255, 255, 255, 0.1)',
+                          background: isSelected ? theme.ambientTop : 'rgba(15, 20, 35, 0.72)',
                         }}
                       >
-                        {isDice ? `🎲 ${sm.name}` : '⚡ ทำทันที'}
-                      </span>
-                      <span style={{ padding: '1px 6px', borderRadius: 6, color: '#CBD5E1', background: 'rgba(255,255,255,0.06)' }}>
-                        {ch.scope === 'personal_once' ? 'ส่วนตัว' : ch.scope === 'repeatable' ? 'ซ้ำได้' : 'ทั้งห้อง'}
-                      </span>
-                      {outgoingCount > 0 && (
-                        <span style={{ padding: '1px 6px', borderRadius: 6, color: '#E9D5FF', background: 'rgba(192, 132, 252, 0.2)' }}>
-                          → ปลดล็อก {outgoingCount}
-                        </span>
-                      )}
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </div>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
+                            <span className="font-display" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
+                              #{idx + 1}
+                            </span>
+                            {isOrphan ? (
+                              <AlertTriangle size={12} color="#FECDD3" title="ยังไม่มีตัวเลือกไหนปลดล็อกข้อนี้" />
+                            ) : ch.hiddenByDefault ? (
+                              <Lock size={11} color="#DDD6FE" title="ซ่อนไว้รอปลดล็อก" />
+                            ) : null}
+                            <strong
+                              style={{
+                                fontSize: '0.78rem',
+                                color: '#FFFFFF',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {ch.label}
+                            </strong>
+                          </div>
 
-          <div style={{ height: 1, background: 'rgba(255,255,255,0.08)' }} />
+                          <div style={{ display: 'inline-flex', gap: 2, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+                            <button type="button" className="btn-ghost" disabled={idx === 0} onClick={() => moveChoice(idx, -1)} style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}>
+                              <ArrowUp size={11} />
+                            </button>
+                            <button type="button" className="btn-ghost" disabled={idx === choices.length - 1} onClick={() => moveChoice(idx, 1)} style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}>
+                              <ArrowDown size={11} />
+                            </button>
+                            <button type="button" className="btn-ghost" onClick={() => duplicateChoice(ch)} title="ทำสำเนา" style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}>
+                              <Copy size={11} />
+                            </button>
+                            <button type="button" className="btn-ghost" disabled={choices.length <= 1} onClick={() => deleteChoice(ch.id)} style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center', color: '#FECDD3' }}>
+                              <Trash2 size={11} />
+                            </button>
+                          </div>
+                        </div>
 
-          {/* ส่วนที่ 2: จุด Crewpoint ที่วางอยู่บนฉากนี้ */}
-          <div style={{ display: 'grid', gap: 6 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#6EE7B7' }}>
-                จุดบนฉากนี้ ({crewpoints.length})
-              </span>
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => {
-                  const blank = createBlankDraft();
-                  setEditMode('new');
-                  setDraft(blank);
-                  setSelectedChoiceId(blank.choices[0].id);
-                  resetSim();
-                }}
-                style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.66rem' }}
-              >
-                + สร้างใหม่
-              </button>
-            </div>
-
-            {crewpoints.length === 0 ? (
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                ยังไม่มีประกายแสงบนฉากนี้ กด "ปักลงแผนที่" ด้านบนได้เลย
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.62rem' }}>
+                          <span style={{ padding: '1px 6px', borderRadius: 6, color: isDice ? '#BAE6FD' : '#A7F3D0', background: 'rgba(255,255,255,0.07)' }}>
+                            {isDice ? `🎲 ${sm.name}` : '⚡ ทำทันที'}
+                          </span>
+                          <span style={{ padding: '1px 6px', borderRadius: 6, color: '#CBD5E1', background: 'rgba(255,255,255,0.06)' }}>
+                            {ch.scope === 'personal_once' ? 'ส่วนตัว' : ch.scope === 'repeatable' ? 'ซ้ำได้' : 'ทั้งห้อง'}
+                          </span>
+                          {outgoingCount > 0 && (
+                            <span style={{ padding: '1px 6px', borderRadius: 6, color: '#EDE9FE', background: 'rgba(221, 214, 254, 0.18)' }}>
+                              → ปลดล็อก {outgoingCount}
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
               </div>
-            ) : (
-              crewpoints.map((cp) => {
-                const th = getCrewpointSparkleTheme(cp.sparkleTheme);
-                const isEditing = editMode === 'scene' && draft.id === cp.id;
-                return (
-                  <div
-                    key={cp.id}
-                    style={{
-                      padding: '6px 8px',
-                      borderRadius: 9,
-                      background: isEditing ? 'rgba(52, 211, 153, 0.16)' : 'rgba(15, 20, 34, 0.6)',
-                      border: `1px solid ${isEditing ? '#34D399' : 'rgba(255,255,255,0.08)'}`,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 6,
+
+              <div style={{ height: 1, background: 'rgba(255,255,255,0.08)' }} />
+
+              {/* จุด Crewpoint บนฉากนี้ */}
+              <div style={{ display: 'grid', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#A7F3D0' }}>
+                    จุดบนฉากนี้ ({crewpoints.length})
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => {
+                      const blank = createBlankDraft();
+                      setEditMode('new');
+                      setDraft(blank);
+                      setSelectedChoiceId(blank.choices[0].id);
+                      resetSim();
                     }}
+                    style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.66rem' }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = normalizeDraftFromSource(cp, 'scene');
-                        setEditMode('scene');
-                        setDraft(next);
-                        setSelectedChoiceId(next.choices[0]?.id || '');
-                        resetSim();
-                      }}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        padding: 0,
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                        flex: 1,
-                        minWidth: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        color: '#FFFBEB',
-                        fontSize: '0.74rem',
-                        fontWeight: 600,
-                      }}
-                    >
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: th.primary, flexShrink: 0 }} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {cp.title}
-                      </span>
-                    </button>
+                    + สร้างใหม่
+                  </button>
+                </div>
 
-                    <div style={{ display: 'inline-flex', gap: 3, flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        title={cp.visible ? 'ซ่อนจากผู้เล่น' : 'เปิดให้ผู้เล่นเห็น'}
-                        onClick={() => socketActions.toggleCrewpointVisible(roomCode, cp.id, !cp.visible)}
-                        style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: cp.visible ? '#6EE7B7' : '#94A3B8' }}
-                      >
-                        {cp.visible ? <Eye size={12} /> : <EyeOff size={12} />}
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        title="ลบจุดนี้"
-                        onClick={() => socketActions.deleteCrewpoint(roomCode, cp.id)}
-                        style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: '#FDA4AF' }}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
+                {crewpoints.length === 0 ? (
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                    ยังไม่มีประกายแสงบนฉากนี้
                   </div>
-                );
-              })
-            )}
-          </div>
+                ) : (
+                  crewpoints.map((cp) => {
+                    const th = getCrewpointSparkleTheme(cp.sparkleTheme);
+                    const isEditing = editMode === 'scene' && draft.id === cp.id;
+                    return (
+                      <div
+                        key={cp.id}
+                        style={{
+                          padding: '6px 8px',
+                          borderRadius: 9,
+                          background: isEditing ? 'rgba(167, 243, 208, 0.14)' : 'rgba(15, 20, 34, 0.6)',
+                          border: `1px solid ${isEditing ? '#A7F3D0' : 'rgba(255,255,255,0.08)'}`,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 6,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = normalizeDraftFromSource(cp, 'scene');
+                            setEditMode('scene');
+                            setDraft(next);
+                            setSelectedChoiceId(next.choices[0]?.id || '');
+                            resetSim();
+                            if (isCompact) setCompactPane('editor');
+                          }}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            flex: 1,
+                            minWidth: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            color: '#FFFFFF',
+                            fontSize: '0.74rem',
+                            fontWeight: 600,
+                          }}
+                        >
+                          <span style={{ width: 8, height: 8, borderRadius: '50%', background: th.primary, flexShrink: 0 }} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cp.title}</span>
+                        </button>
 
-          <div style={{ height: 1, background: 'rgba(255,255,255,0.08)' }} />
-
-          {/* ส่วนที่ 3: คลังแม่แบบ Crewpoint */}
-          <div style={{ display: 'grid', gap: 6 }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#FDE68A' }}>
-                คลังแม่แบบ ({templates.length})
-              </span>
-              <button
-                type="button"
-                className="btn-ghost"
-                onClick={() => socketActions.seedCrewpointTemplates(roomCode)}
-                style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.66rem', color: '#FDE68A', borderColor: 'rgba(250, 204, 21, 0.45)' }}
-              >
-                + โหลดตัวอย่าง
-              </button>
-            </div>
-
-            {templates.length === 0 ? (
-              <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                กด "+ โหลดตัวอย่าง" เพื่อโหลดโฟลว์ก้อนหินซ่อนอัญมณีและหีบกับดักมาดูเป็นต้นแบบได้
+                        <div style={{ display: 'inline-flex', gap: 3, flexShrink: 0 }}>
+                          <button type="button" className="btn-ghost" title={cp.visible ? 'ซ่อนจากผู้เล่น' : 'เปิดให้ผู้เล่นเห็น'} onClick={() => socketActions.toggleCrewpointVisible(roomCode, cp.id, !cp.visible)} style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: cp.visible ? '#A7F3D0' : '#94A3B8' }}>
+                            {cp.visible ? <Eye size={12} /> : <EyeOff size={12} />}
+                          </button>
+                          <button type="button" className="btn-ghost" title="ลบจุดนี้" onClick={() => socketActions.deleteCrewpoint(roomCode, cp.id)} style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: '#FECDD3' }}>
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
               </div>
-            ) : (
-              templates.map((tpl) => {
-                const th = getCrewpointSparkleTheme(tpl.sparkleTheme);
-                const isEditing = editMode === 'template' && draft.templateId === tpl.templateId;
-                return (
-                  <div
-                    key={tpl.templateId}
-                    style={{
-                      padding: '6px 8px',
-                      borderRadius: 9,
-                      background: isEditing ? 'rgba(250, 204, 21, 0.14)' : 'rgba(15, 20, 34, 0.6)',
-                      border: `1px solid ${isEditing ? '#FACC15' : 'rgba(255,255,255,0.08)'}`,
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 5,
-                    }}
+
+              <div style={{ height: 1, background: 'rgba(255,255,255,0.08)' }} />
+
+              {/* คลังแม่แบบ */}
+              <div style={{ display: 'grid', gap: 6 }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#FDE68A' }}>
+                    คลังแม่แบบ ({templates.length})
+                  </span>
+                  <button
+                    type="button"
+                    className="btn-ghost"
+                    onClick={() => socketActions.seedCrewpointTemplates(roomCode)}
+                    style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.66rem', color: '#FDE68A', borderColor: 'rgba(253, 230, 138, 0.45)' }}
                   >
-                    <button
-                      type="button"
-                      onClick={() => {
-                        const next = normalizeDraftFromSource(tpl, 'template');
-                        setEditMode('template');
-                        setDraft(next);
-                        setSelectedChoiceId(next.choices[0]?.id || '');
-                        resetSim();
-                      }}
-                      style={{
-                        background: 'none',
-                        border: 'none',
-                        padding: 0,
-                        cursor: 'pointer',
-                        textAlign: 'left',
-                        flex: 1,
-                        minWidth: 0,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
-                        color: '#E2E8F0',
-                        fontSize: '0.73rem',
-                      }}
-                    >
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: th.primary, flexShrink: 0 }} />
-                      <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
-                        {tpl.title}
-                      </span>
-                    </button>
+                    + โหลดตัวอย่าง
+                  </button>
+                </div>
 
-                    <div style={{ display: 'inline-flex', gap: 3, flexShrink: 0 }}>
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        title="ปักแม่แบบนี้ลงแมพ"
-                        onClick={() => startPlacing({ templateId: tpl.templateId, title: tpl.title })}
-                        style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: '#FACC15' }}
-                      >
-                        <MapPin size={12} />
-                      </button>
-                      <button
-                        type="button"
-                        className="btn-ghost"
-                        title="ลบแม่แบบ"
-                        onClick={() => socketActions.deleteCrewpointTemplate(roomCode, tpl.templateId)}
-                        style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: '#FDA4AF' }}
-                      >
-                        <Trash2 size={12} />
-                      </button>
-                    </div>
+                {templates.length === 0 ? (
+                  <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                    กด "+ โหลดตัวอย่าง" เพื่อโหลดโฟลว์ก้อนหินซ่อนอัญมณีและหีบกับดักมาดูเป็นต้นแบบได้
                   </div>
-                );
-              })
-            )}
-          </div>
-        </div>
+                ) : (
+                  templates.map((tpl) => {
+                    const th = getCrewpointSparkleTheme(tpl.sparkleTheme);
+                    const isEditing = editMode === 'template' && draft.templateId === tpl.templateId;
+                    return (
+                      <div
+                        key={tpl.templateId}
+                        style={{
+                          padding: '6px 8px',
+                          borderRadius: 9,
+                          background: isEditing ? 'rgba(253, 230, 138, 0.14)' : 'rgba(15, 20, 34, 0.6)',
+                          border: `1px solid ${isEditing ? '#FDE68A' : 'rgba(255,255,255,0.08)'}`,
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 5,
+                        }}
+                      >
+                        <button
+                          type="button"
+                          onClick={() => {
+                            const next = normalizeDraftFromSource(tpl, 'template');
+                            setEditMode('template');
+                            setDraft(next);
+                            setSelectedChoiceId(next.choices[0]?.id || '');
+                            resetSim();
+                            if (isCompact) setCompactPane('editor');
+                          }}
+                          style={{
+                            background: 'none',
+                            border: 'none',
+                            padding: 0,
+                            cursor: 'pointer',
+                            textAlign: 'left',
+                            flex: 1,
+                            minWidth: 0,
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 6,
+                            color: '#E2E8F0',
+                            fontSize: '0.73rem',
+                          }}
+                        >
+                          <span style={{ width: 8, height: 8, borderRadius: '50%', background: th.primary, flexShrink: 0 }} />
+                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tpl.title}</span>
+                        </button>
 
-        {/* ---------- คอลัมน์กลาง: ตั้งค่า Crewpoint & ตัวเลือกที่กำลังเลือก ---------- */}
-        <div
-          style={{
-            overflowY: 'auto',
-            padding: '16px 20px',
-            display: 'grid',
-            gap: 16,
-            alignContent: 'start',
-          }}
-        >
-          {/* บล็อกตั้งค่าหลักของ Crewpoint */}
+                        <div style={{ display: 'inline-flex', gap: 3, flexShrink: 0 }}>
+                          <button type="button" className="btn-ghost" title="ปักแม่แบบนี้ลงแมพ" onClick={() => startPlacing({ templateId: tpl.templateId, title: tpl.title })} style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: '#FDE68A' }}>
+                            <MapPin size={12} />
+                          </button>
+                          <button type="button" className="btn-ghost" title="ลบแม่แบบ" onClick={() => socketActions.deleteCrewpointTemplate(roomCode, tpl.templateId)} style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: '#FECDD3' }}>
+                            <Trash2 size={12} />
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+            </div>
+          )
+        )}
+
+        {/* ---------- คอลัมน์กลาง: Accordion ตั้งค่าจุด + 3 Sub-Tabs ตั้งค่าตัวเลือก ---------- */}
+        {showMiddlePane && (
           <div
             style={{
-              padding: 14,
-              borderRadius: 14,
-              background: 'rgba(16, 21, 36, 0.84)',
-              border: '1px solid rgba(255, 255, 255, 0.1)',
+              overflowY: 'auto',
+              padding: '14px 18px',
               display: 'grid',
-              gap: 10,
+              gap: 13,
+              alignContent: 'start',
             }}
           >
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 140px 140px', gap: 10 }}>
-              <div style={{ display: 'grid', gap: 4 }}>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>ชื่อจุด Crewpoint</label>
-                <input
-                  className="input-cozy"
-                  value={draft.title}
-                  onChange={(e) => setDraft((p) => ({ ...p, title: e.target.value }))}
-                  placeholder="เช่น ก้อนหินแตกร้าวส่องประกาย"
-                  style={{ padding: '7px 10px', fontSize: '0.84rem', fontWeight: 700 }}
-                />
-              </div>
+            {/* Accordion ตั้งค่าพื้นฐานของ Crewpoint (พับเก็บได้เพื่อขยายพื้นที่ตั้งค่าตัวเลือก) */}
+            <div
+              style={{
+                borderRadius: 14,
+                background: 'rgba(16, 21, 36, 0.84)',
+                border: '1px solid rgba(255, 255, 255, 0.1)',
+                overflow: 'hidden',
+              }}
+            >
+              <button
+                type="button"
+                onClick={() => setPointMetaExpanded((v) => !v)}
+                style={{
+                  width: '100%',
+                  padding: '10px 14px',
+                  background: 'rgba(255, 255, 255, 0.03)',
+                  border: 'none',
+                  cursor: 'pointer',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  color: '#FFFFFF',
+                  fontFamily: 'var(--font-body)',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
+                  <Sparkles size={14} color="#FFFFFF" />
+                  <strong style={{ fontSize: '0.84rem' }}>ตั้งค่าจุด: {draft.title || 'จุดประกายแสง'}</strong>
+                  <span style={{ fontSize: '0.68rem', color: theme.primary }}>
+                    · ธีม{theme.label.split(' ')[0]} · ขนาด {CREWPOINT_SPARKLE_SCALES.find((s) => s.id === draft.sparkleScale)?.label || 'กลาง'}
+                  </span>
+                </div>
+                {pointMetaExpanded ? <ChevronUp size={15} color="#94A3B8" /> : <ChevronDown size={15} color="#94A3B8" />}
+              </button>
 
-              <div style={{ display: 'grid', gap: 4 }}>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>ระยะเข้าถึง (0 = ทั้งแมพ)</label>
-                <input
-                  type="number"
-                  min={0}
-                  max={20}
-                  className="input-cozy"
-                  value={draft.interactionRangeFt}
-                  onChange={(e) => setDraft((p) => ({ ...p, interactionRangeFt: Number(e.target.value || 0) }))}
-                  style={{ padding: '7px 10px', fontSize: '0.82rem' }}
-                />
-              </div>
+              {pointMetaExpanded && (
+                <div style={{ padding: '12px 14px', borderTop: '1px solid rgba(255,255,255,0.08)', display: 'grid', gap: 10 }}>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 125px 125px', gap: 8 }}>
+                    <div style={{ display: 'grid', gap: 4 }}>
+                      <label style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>ชื่อจุด Crewpoint</label>
+                      <input
+                        className="input-cozy"
+                        value={draft.title}
+                        onChange={(e) => setDraft((p) => ({ ...p, title: e.target.value }))}
+                        placeholder="เช่น ก้อนหินแตกร้าวส่องประกาย"
+                        style={{ padding: '7px 10px', fontSize: '0.82rem', fontWeight: 700 }}
+                      />
+                    </div>
+                    <div style={{ display: 'grid', gap: 4 }}>
+                      <label style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>ระยะเข้าถึง (0=ทั้งแมพ)</label>
+                      <input
+                        type="number"
+                        min={0}
+                        max={20}
+                        className="input-cozy"
+                        value={draft.interactionRangeFt}
+                        onChange={(e) => setDraft((p) => ({ ...p, interactionRangeFt: Number(e.target.value || 0) }))}
+                        style={{ padding: '7px 10px', fontSize: '0.8rem' }}
+                      />
+                    </div>
+                    <div style={{ display: 'grid', gap: 4 }}>
+                      <label style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>การมองเห็นผู้เล่น</label>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={() => setDraft((p) => ({ ...p, visible: !p.visible }))}
+                        style={{
+                          minHeight: 34,
+                          fontSize: '0.74rem',
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          justifyContent: 'center',
+                          gap: 5,
+                          color: draft.visible ? '#A7F3D0' : '#FECDD3',
+                          borderColor: draft.visible ? 'rgba(167, 243, 208, 0.45)' : 'rgba(254, 205, 211, 0.45)',
+                        }}
+                      >
+                        {draft.visible ? <Eye size={13} /> : <EyeOff size={13} />}
+                        <span>{draft.visible ? 'เปิดแสดง' : 'ซ่อนไว้'}</span>
+                      </button>
+                    </div>
+                  </div>
 
-              <div style={{ display: 'grid', gap: 4 }}>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>การมองเห็นผู้เล่น</label>
+                  <div style={{ display: 'grid', gap: 4 }}>
+                    <label style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>คำบรรยายฉากเริ่มต้น (แสดงด้านบนเมื่อผู้เล่นคลิกประกายแสง)</label>
+                    <textarea
+                      className="input-cozy"
+                      rows={2}
+                      value={draft.sceneText}
+                      onChange={(e) => setDraft((p) => ({ ...p, sceneText: e.target.value }))}
+                      style={{ padding: '7px 10px', fontSize: '0.79rem' }}
+                    />
+                  </div>
+
+                  {/* แถบเลือกขนาดประกายแสง (เล็ก/กลาง/ใหญ่) + ธีมสีการ์ดพาสเทล */}
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>ขนาดประกายแสงขาว:</span>
+                      {CREWPOINT_SPARKLE_SCALES.map((sc) => {
+                        const active = (draft.sparkleScale || 'md') === sc.id;
+                        return (
+                          <button
+                            key={sc.id}
+                            type="button"
+                            className="btn-ghost"
+                            onClick={() => setDraft((p) => ({ ...p, sparkleScale: sc.id }))}
+                            title={sc.desc}
+                            style={{
+                              minHeight: 26,
+                              padding: '2px 9px',
+                              fontSize: '0.68rem',
+                              fontWeight: 700,
+                              color: active ? '#FFFFFF' : '#CBD5E1',
+                              borderColor: active ? '#FFFFFF' : 'rgba(255,255,255,0.18)',
+                              background: active ? 'rgba(255,255,255,0.16)' : 'transparent',
+                            }}
+                          >
+                            {sc.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
+                      <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>ธีมสีหน้าต่าง:</span>
+                      {CREWPOINT_SPARKLE_LIST.map((sp) => {
+                        const active = draft.sparkleTheme === sp.id;
+                        return (
+                          <button
+                            key={sp.id}
+                            type="button"
+                            className="btn-ghost"
+                            onClick={() => setDraft((p) => ({ ...p, sparkleTheme: sp.id }))}
+                            style={{
+                              minHeight: 26,
+                              padding: '2px 8px',
+                              fontSize: '0.67rem',
+                              fontWeight: 700,
+                              display: 'inline-flex',
+                              alignItems: 'center',
+                              gap: 4,
+                              color: active ? '#FFFFFF' : sp.primary,
+                              borderColor: active ? sp.primary : `${sp.primary}44`,
+                              background: active ? sp.ambientTop : 'transparent',
+                            }}
+                          >
+                            <span style={{ width: 8, height: 8, borderRadius: '50%', background: sp.primary }} />
+                            <span>{sp.label.split(' ')[0]}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.71rem', color: '#CBD5E1', cursor: 'pointer' }}>
+                    <input
+                      type="checkbox"
+                      checked={Boolean(draft.autoHideWhenExhausted)}
+                      onChange={(e) => setDraft((p) => ({ ...p, autoHideWhenExhausted: e.target.checked }))}
+                    />
+                    <span>ซ่อนประกายแสงอัตโนมัติเมื่อทำตัวเลือกส่วนรวมครบหมดแล้ว</span>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {/* การ์ดตั้งค่าตัวเลือกที่เลือกอยู่ (แยกเป็น 3 Sub-Tabs ลดการเลื่อนยาว) */}
+            {activeChoice && (
+              <div
+                style={{
+                  borderRadius: 14,
+                  background: 'rgba(16, 21, 36, 0.88)',
+                  border: `1.5px solid ${theme.pastelBorder}`,
+                  overflow: 'hidden',
+                  display: 'grid',
+                }}
+              >
+                {/* หัวการ์ด + แถบ 3 Sub-Tabs */}
+                <div
+                  style={{
+                    padding: '11px 14px 10px',
+                    background: `linear-gradient(180deg, ${theme.ambientTop}, rgba(12, 16, 30, 0.5))`,
+                    borderBottom: '1px solid rgba(255, 255, 255, 0.09)',
+                    display: 'grid',
+                    gap: 9,
+                  }}
+                >
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                    <strong style={{ fontSize: '0.9rem', color: '#FFFFFF' }}>
+                      ตัวเลือก #{activeChoiceIdx + 1}: {activeChoice.label}
+                    </strong>
+                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: '#EDE9FE', cursor: 'pointer' }}>
+                      <input
+                        type="checkbox"
+                        checked={Boolean(activeChoice.hiddenByDefault)}
+                        onChange={(e) => updateChoice(activeChoice.id, { hiddenByDefault: e.target.checked })}
+                      />
+                      <span>ซ่อนไว้ก่อน (รอปลดล็อกจากข้ออื่น)</span>
+                    </label>
+                  </div>
+
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
+                    {[
+                      { id: 'general', label: '1. ข้อมูลทั่วไป & เงื่อนไขไอเทม', color: '#FDE68A' },
+                      { id: 'narrative', label: activeChoice.actionType === 'dice' ? '2. คำบรรยาย & 4 ระดับ DC' : '2. คำบรรยายผลลัพธ์', color: '#BAE6FD' },
+                      { id: 'rewards', label: '3. ของรางวัล & World Hooks', color: '#A7F3D0' },
+                    ].map((st) => {
+                      const active = choiceSubTab === st.id;
+                      return (
+                        <button
+                          key={st.id}
+                          type="button"
+                          className="btn-ghost"
+                          onClick={() => setChoiceSubTab(st.id)}
+                          style={{
+                            minHeight: 33,
+                            padding: '4px 8px',
+                            fontSize: '0.73rem',
+                            fontWeight: 800,
+                            color: active ? '#FFFFFF' : '#CBD5E1',
+                            borderColor: active ? st.color : 'rgba(255,255,255,0.12)',
+                            background: active ? `${st.color}26` : 'rgba(10, 14, 24, 0.5)',
+                          }}
+                        >
+                          {st.label}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* เนื้อหาของแต่ละ Sub-Tab */}
+                <div style={{ padding: 14, display: 'grid', gap: 12 }}>
+                  {choiceSubTab === 'general' && (
+                    <>
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                        <div style={{ display: 'grid', gap: 4 }}>
+                          <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>ชื่อปุ่มตัวเลือก</label>
+                          <input
+                            className="input-cozy"
+                            value={activeChoice.label}
+                            onChange={(e) => updateChoice(activeChoice.id, { label: e.target.value })}
+                            placeholder="เช่น ใช้ค้อนทุบหิน / ตรวจสอบ / หยิบ"
+                            style={{ padding: '7px 10px', fontSize: '0.83rem', fontWeight: 700 }}
+                          />
+                        </div>
+                        <div style={{ display: 'grid', gap: 4 }}>
+                          <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>สิทธิ์การกดและการขีดฆ่า</label>
+                          <select
+                            className="input-cozy"
+                            value={activeChoice.scope}
+                            onChange={(e) => updateChoice(activeChoice.id, { scope: e.target.value })}
+                            style={{ padding: '7px 10px', fontSize: '0.78rem' }}
+                          >
+                            {CREWPOINT_CHOICE_SCOPES.map((sc) => (
+                              <option key={sc.id} value={sc.id}>{sc.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+
+                      <div style={{ display: 'grid', gap: 4 }}>
+                        <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>คำอธิบายสั้นๆ ใต้ชื่อตัวเลือก (ไม่บังคับ)</label>
+                        <input
+                          className="input-cozy"
+                          value={activeChoice.description || ''}
+                          onChange={(e) => updateChoice(activeChoice.id, { description: e.target.value })}
+                          placeholder="เช่น ออกแรงทุบก้อนหินเพื่อดูสิ่งที่อยู่ด้านใน..."
+                          style={{ padding: '7px 10px', fontSize: '0.79rem' }}
+                        />
+                      </div>
+
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
+                        <div style={{ display: 'grid', gap: 4 }}>
+                          <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>รูปแบบการทำงาน</label>
+                          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() => updateChoice(activeChoice.id, { actionType: 'plain' })}
+                              style={{
+                                minHeight: 35,
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 5,
+                                color: activeChoice.actionType === 'plain' ? '#FFFFFF' : '#94A3B8',
+                                borderColor: activeChoice.actionType === 'plain' ? '#A7F3D0' : 'rgba(255,255,255,0.12)',
+                                background: activeChoice.actionType === 'plain' ? 'rgba(167, 243, 208, 0.2)' : 'transparent',
+                              }}
+                            >
+                              <Zap size={13} /> ทำทันที (เปล่าๆ)
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() => updateChoice(activeChoice.id, { actionType: 'dice' })}
+                              style={{
+                                minHeight: 35,
+                                fontSize: '0.75rem',
+                                fontWeight: 700,
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 5,
+                                color: activeChoice.actionType === 'dice' ? '#FFFFFF' : '#94A3B8',
+                                borderColor: activeChoice.actionType === 'dice' ? '#DDD6FE' : 'rgba(255,255,255,0.12)',
+                                background: activeChoice.actionType === 'dice' ? 'rgba(221, 214, 254, 0.2)' : 'transparent',
+                              }}
+                            >
+                              <Dices size={13} /> พ่วงทอยลูกเต๋า
+                            </button>
+                          </div>
+                        </div>
+
+                        {activeChoice.actionType === 'dice' && (
+                          <div style={{ display: 'grid', gap: 4 }}>
+                            <label style={{ fontSize: '0.72rem', color: '#EDE9FE' }}>ทักษะ / ค่าพลังที่ต้องทอย</label>
+                            <select
+                              className="input-cozy"
+                              value={activeChoice.skillId || 'investigation'}
+                              onChange={(e) => updateChoice(activeChoice.id, { skillId: e.target.value })}
+                              style={{ padding: '7px 10px', fontSize: '0.78rem' }}
+                            >
+                              <optgroup label="ค่าพลังหลัก 6 ด้าน">
+                                {STAT_KEYS.map((k) => (
+                                  <option key={k} value={k}>
+                                    {k} — {ABILITY_META[k].th}
+                                  </option>
+                                ))}
+                              </optgroup>
+                              <optgroup label="ทักษะพิเศษ 18 รายการ">
+                                {SKILLS_18.map((sk) => (
+                                  <option key={sk.id} value={sk.id}>
+                                    {sk.name} — {sk.th} ({sk.stat})
+                                  </option>
+                                ))}
+                              </optgroup>
+                            </select>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* เงื่อนไขไอเทมบังคับในกระเป๋า */}
+                      <div
+                        style={{
+                          padding: 11,
+                          borderRadius: 11,
+                          background: 'rgba(253, 230, 138, 0.07)',
+                          border: '1px solid rgba(253, 230, 138, 0.28)',
+                          display: 'grid',
+                          gap: 8,
+                        }}
+                      >
+                        <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#FDE68A', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                          <Backpack size={13} /> เงื่อนไขไอเทมบังคับในกระเป๋า (ไม่บังคับ — เว้นว่างได้)
+                        </span>
+                        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 64px 1fr', gap: 6 }}>
+                          <select
+                            className="input-cozy"
+                            value={activeChoice.itemRequirement?.templateId || ''}
+                            onChange={(e) => {
+                              const tpl = itemTemplates.find((t) => t.templateId === e.target.value);
+                              updateChoice(activeChoice.id, {
+                                itemRequirement: {
+                                  ...activeChoice.itemRequirement,
+                                  templateId: tpl ? tpl.templateId : '',
+                                  itemName: tpl ? tpl.name : activeChoice.itemRequirement?.itemName || '',
+                                },
+                              });
+                            }}
+                            style={{ padding: '6px 8px', fontSize: '0.73rem' }}
+                          >
+                            <option value="">-- จากคลังไอเทม --</option>
+                            {itemTemplates.map((tpl) => (
+                              <option key={tpl.templateId} value={tpl.templateId}>{tpl.name}</option>
+                            ))}
+                          </select>
+                          <input
+                            className="input-cozy"
+                            placeholder="หรือชื่อไอเทม (เช่น ค้อนเหล็ก)"
+                            value={activeChoice.itemRequirement?.itemName || ''}
+                            onChange={(e) =>
+                              updateChoice(activeChoice.id, {
+                                itemRequirement: { ...activeChoice.itemRequirement, itemName: e.target.value },
+                              })
+                            }
+                            style={{ padding: '6px 8px', fontSize: '0.74rem' }}
+                          />
+                          <input
+                            type="number"
+                            min={1}
+                            max={99}
+                            className="input-cozy"
+                            value={activeChoice.itemRequirement?.qty || 1}
+                            onChange={(e) =>
+                              updateChoice(activeChoice.id, {
+                                itemRequirement: { ...activeChoice.itemRequirement, qty: Number(e.target.value || 1) },
+                              })
+                            }
+                            style={{ padding: '6px 8px', fontSize: '0.74rem', textAlign: 'center' }}
+                          />
+                          <select
+                            className="input-cozy"
+                            value={activeChoice.itemRequirement?.mode || 'keep'}
+                            onChange={(e) =>
+                              updateChoice(activeChoice.id, {
+                                itemRequirement: { ...activeChoice.itemRequirement, mode: e.target.value },
+                              })
+                            }
+                            style={{ padding: '6px 8px', fontSize: '0.72rem' }}
+                          >
+                            {ITEM_REQUIREMENT_MODES.map((m) => (
+                              <option key={m.id} value={m.id}>{m.label}</option>
+                            ))}
+                          </select>
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                  {choiceSubTab === 'narrative' && (
+                    <div style={{ display: 'grid', gap: 10 }}>
+                      {renderTierSelectorBar(activeChoice)}
+                      {activeChoice.actionType === 'plain' ? (
+                        <NarrativeSubPanel
+                          outcome={activeChoice.plainOutcome}
+                          onChange={(nextOut) => updateChoice(activeChoice.id, { plainOutcome: nextOut })}
+                          accentColor="#A7F3D0"
+                        />
+                      ) : (
+                        <NarrativeSubPanel
+                          outcome={activeChoice.diceOutcomes?.[activeTierKey]}
+                          onChange={(nextOut) =>
+                            updateChoice(activeChoice.id, {
+                              diceOutcomes: { ...(activeChoice.diceOutcomes || {}), [activeTierKey]: nextOut },
+                            })
+                          }
+                          accentColor={TIER_TABS.find((t) => t.key === activeTierKey)?.color || '#BAE6FD'}
+                        />
+                      )}
+                    </div>
+                  )}
+
+                  {choiceSubTab === 'rewards' && (
+                    <div style={{ display: 'grid', gap: 10 }}>
+                      {renderTierSelectorBar(activeChoice)}
+                      {activeChoice.actionType === 'plain' ? (
+                        <RewardsAndHooksSubPanel
+                          outcome={activeChoice.plainOutcome}
+                          onChange={(nextOut) => updateChoice(activeChoice.id, { plainOutcome: nextOut })}
+                          allChoices={choices}
+                          currentChoiceId={activeChoice.id}
+                          itemTemplates={itemTemplates}
+                          sceneDoors={sceneDoors}
+                          sceneCrewpoints={crewpoints}
+                          editingSceneCpId={draft.id}
+                          accentColor="#A7F3D0"
+                        />
+                      ) : (
+                        <RewardsAndHooksSubPanel
+                          outcome={activeChoice.diceOutcomes?.[activeTierKey]}
+                          onChange={(nextOut) =>
+                            updateChoice(activeChoice.id, {
+                              diceOutcomes: { ...(activeChoice.diceOutcomes || {}), [activeTierKey]: nextOut },
+                            })
+                          }
+                          allChoices={choices}
+                          currentChoiceId={activeChoice.id}
+                          itemTemplates={itemTemplates}
+                          sceneDoors={sceneDoors}
+                          sceneCrewpoints={crewpoints}
+                          editingSceneCpId={draft.id}
+                          accentColor={TIER_TABS.find((t) => t.key === activeTierKey)?.color || '#A7F3D0'}
+                        />
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* ---------- คอลัมน์ขวา: Visual Flow Tree แบบแบ่งชั้น + Orphan Warning + Live Simulator ---------- */}
+        {showRightPane && (
+          !isCompact && rightCollapsed ? (
+            <div
+              style={{
+                borderLeft: '1px solid rgba(255, 255, 255, 0.08)',
+                background: 'rgba(11, 15, 28, 0.85)',
+                display: 'flex',
+                flexDirection: 'column',
+                alignItems: 'center',
+                paddingTop: 12,
+                gap: 10,
+              }}
+            >
+              <button
+                type="button"
+                className="btn-ghost"
+                onClick={() => setRightCollapsed(false)}
+                title="กางแถบขวา (Flow Tree & Simulator)"
+                style={{ width: 30, height: 30, padding: 0, display: 'grid', placeItems: 'center', color: theme.primary }}
+              >
+                <ChevronLeft size={15} />
+              </button>
+              <span
+                style={{
+                  writingMode: 'vertical-rl',
+                  fontSize: '0.68rem',
+                  color: 'var(--text-muted)',
+                  letterSpacing: '0.08em',
+                }}
+              >
+                โฟลว์ &amp; จำลอง
+              </span>
+            </div>
+          ) : (
+            <div
+              style={{
+                borderLeft: isCompact ? 'none' : '1px solid rgba(255, 255, 255, 0.08)',
+                background: 'rgba(11, 15, 28, 0.72)',
+                display: 'flex',
+                flexDirection: 'column',
+                overflow: 'hidden',
+              }}
+            >
+              <div
+                style={{
+                  flexShrink: 0,
+                  padding: '10px 12px',
+                  borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
+                  display: 'grid',
+                  gridTemplateColumns: '1fr 1fr',
+                  gap: 6,
+                }}
+              >
                 <button
                   type="button"
                   className="btn-ghost"
-                  onClick={() => setDraft((p) => ({ ...p, visible: !p.visible }))}
+                  onClick={() => setRightTab('flow')}
                   style={{
-                    minHeight: 35,
-                    fontSize: '0.75rem',
+                    minHeight: 32,
+                    fontSize: '0.74rem',
                     fontWeight: 700,
                     display: 'inline-flex',
                     alignItems: 'center',
                     justifyContent: 'center',
                     gap: 5,
-                    color: draft.visible ? '#6EE7B7' : '#FDA4AF',
-                    borderColor: draft.visible ? 'rgba(52, 211, 153, 0.5)' : 'rgba(251, 113, 133, 0.5)',
+                    color: rightTab === 'flow' ? '#FFFFFF' : '#94A3B8',
+                    borderColor: rightTab === 'flow' ? theme.pastelBorder : 'rgba(255,255,255,0.12)',
+                    background: rightTab === 'flow' ? theme.ambientTop : 'transparent',
                   }}
                 >
-                  {draft.visible ? <Eye size={14} /> : <EyeOff size={14} />}
-                  <span>{draft.visible ? 'เปิดแสดง' : 'ซ่อนไว้'}</span>
+                  <GitBranch size={13} /> แผนผังโฟลว์
+                </button>
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => setRightTab('sim')}
+                  style={{
+                    minHeight: 32,
+                    fontSize: '0.74rem',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: 5,
+                    color: rightTab === 'sim' ? '#FFFFFF' : '#94A3B8',
+                    borderColor: rightTab === 'sim' ? 'rgba(167, 243, 208, 0.55)' : 'rgba(255,255,255,0.12)',
+                    background: rightTab === 'sim' ? 'rgba(167, 243, 208, 0.18)' : 'transparent',
+                  }}
+                >
+                  <Play size={13} /> ทดลองกดจำลอง
                 </button>
               </div>
-            </div>
 
-            <div style={{ display: 'grid', gap: 4 }}>
-              <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-                คำบรรยายฉากเริ่มต้น (แสดงบนสุดเมื่อผู้เล่นคลิกประกายแสง)
-              </label>
-              <textarea
-                className="input-cozy"
-                rows={2}
-                value={draft.sceneText}
-                onChange={(e) => setDraft((p) => ({ ...p, sceneText: e.target.value }))}
-                placeholder="อธิบายสิ่งที่ผู้เล่นมองเห็นเมื่อเข้ามาดูจุดนี้..."
-                style={{ padding: '7px 10px', fontSize: '0.8rem' }}
-              />
-            </div>
-
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, flexWrap: 'wrap' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
-                <span style={{ fontSize: '0.71rem', color: 'var(--text-muted)' }}>สีประกายแสง:</span>
-                {CREWPOINT_SPARKLE_LIST.map((sp) => {
-                  const active = draft.sparkleTheme === sp.id;
-                  return (
-                    <button
-                      key={sp.id}
-                      type="button"
-                      className="btn-ghost"
-                      onClick={() => setDraft((p) => ({ ...p, sparkleTheme: sp.id }))}
-                      style={{
-                        minHeight: 26,
-                        padding: '2px 9px',
-                        fontSize: '0.68rem',
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        gap: 5,
-                        color: active ? '#FFFBEB' : sp.secondary,
-                        borderColor: active ? sp.primary : `${sp.primary}44`,
-                        background: active ? `${sp.primary}2B` : 'transparent',
-                      }}
-                    >
-                      <span style={{ width: 8, height: 8, borderRadius: '50%', background: sp.primary }} />
-                      <span>{sp.label.split(' ')[0]}</span>
-                    </button>
-                  );
-                })}
-              </div>
-
-              <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: '#CBD5E1', cursor: 'pointer' }}>
-                <input
-                  type="checkbox"
-                  checked={Boolean(draft.autoHideWhenExhausted)}
-                  onChange={(e) => setDraft((p) => ({ ...p, autoHideWhenExhausted: e.target.checked }))}
-                />
-                <span>ซ่อนประกายแสงอัตโนมัติเมื่อทำข้อส่วนรวมครบหมด</span>
-              </label>
-            </div>
-          </div>
-
-          {/* บล็อกตั้งค่าตัวเลือกที่เลือกอยู่ */}
-          {activeChoice && (
-            <div
-              style={{
-                padding: 15,
-                borderRadius: 14,
-                background: 'rgba(16, 21, 36, 0.88)',
-                border: `1.5px solid ${theme.primary}55`,
-                display: 'grid',
-                gap: 13,
-              }}
-            >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-                <strong style={{ fontSize: '0.92rem', color: '#FFFBEB' }}>
-                  ตั้งค่าตัวเลือก #{activeChoiceIdx + 1}: {activeChoice.label}
-                </strong>
-                <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.73rem', color: '#E9D5FF', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={Boolean(activeChoice.hiddenByDefault)}
-                    onChange={(e) => updateChoice(activeChoice.id, { hiddenByDefault: e.target.checked })}
-                  />
-                  <span>ซ่อนไว้ก่อน (รอปลดล็อกจากข้ออื่น)</span>
-                </label>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div style={{ display: 'grid', gap: 4 }}>
-                  <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>ชื่อปุ่มตัวเลือก</label>
-                  <input
-                    className="input-cozy"
-                    value={activeChoice.label}
-                    onChange={(e) => updateChoice(activeChoice.id, { label: e.target.value })}
-                    placeholder="เช่น ใช้ค้อนทุบหิน / ตรวจสอบ / หยิบ"
-                    style={{ padding: '7px 10px', fontSize: '0.83rem', fontWeight: 700 }}
-                  />
-                </div>
-                <div style={{ display: 'grid', gap: 4 }}>
-                  <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>สิทธิ์การกดและการขีดฆ่า</label>
-                  <select
-                    className="input-cozy"
-                    value={activeChoice.scope}
-                    onChange={(e) => updateChoice(activeChoice.id, { scope: e.target.value })}
-                    style={{ padding: '7px 10px', fontSize: '0.78rem' }}
-                  >
-                    {CREWPOINT_CHOICE_SCOPES.map((sc) => (
-                      <option key={sc.id} value={sc.id}>{sc.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gap: 4 }}>
-                <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>คำอธิบายสั้นๆ ใต้ชื่อตัวเลือก (ไม่บังคับ)</label>
-                <input
-                  className="input-cozy"
-                  value={activeChoice.description || ''}
-                  onChange={(e) => updateChoice(activeChoice.id, { description: e.target.value })}
-                  placeholder="เช่น ออกแรงทุบก้อนหินเพื่อดูสิ่งที่อยู่ด้านใน..."
-                  style={{ padding: '7px 10px', fontSize: '0.79rem' }}
-                />
-              </div>
-
-              {/* ประเภทการกระทำ + เงื่อนไขทักษะ */}
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 10 }}>
-                <div style={{ display: 'grid', gap: 4 }}>
-                  <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>รูปแบบการทำงาน</label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 6 }}>
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      onClick={() => updateChoice(activeChoice.id, { actionType: 'plain' })}
-                      style={{
-                        minHeight: 35,
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 5,
-                        color: activeChoice.actionType === 'plain' ? '#FFFBEB' : '#94A3B8',
-                        borderColor: activeChoice.actionType === 'plain' ? '#34D399' : 'rgba(255,255,255,0.12)',
-                        background: activeChoice.actionType === 'plain' ? 'rgba(52, 211, 153, 0.22)' : 'transparent',
-                      }}
-                    >
-                      <Zap size={13} /> ทำทันที (เปล่าๆ)
-                    </button>
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      onClick={() => updateChoice(activeChoice.id, { actionType: 'dice' })}
-                      style={{
-                        minHeight: 35,
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        display: 'inline-flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        gap: 5,
-                        color: activeChoice.actionType === 'dice' ? '#FFFBEB' : '#94A3B8',
-                        borderColor: activeChoice.actionType === 'dice' ? '#C084FC' : 'rgba(255,255,255,0.12)',
-                        background: activeChoice.actionType === 'dice' ? 'rgba(192, 132, 252, 0.22)' : 'transparent',
-                      }}
-                    >
-                      <Dices size={13} /> พ่วงทอยลูกเต๋า
-                    </button>
-                  </div>
-                </div>
-
-                {activeChoice.actionType === 'dice' && (
-                  <div style={{ display: 'grid', gap: 4 }}>
-                    <label style={{ fontSize: '0.72rem', color: '#E9D5FF' }}>ทักษะ / ค่าพลังที่ต้องทอย</label>
-                    <select
-                      className="input-cozy"
-                      value={activeChoice.skillId || 'investigation'}
-                      onChange={(e) => updateChoice(activeChoice.id, { skillId: e.target.value })}
-                      style={{ padding: '7px 10px', fontSize: '0.78rem' }}
-                    >
-                      <optgroup label="ค่าพลังหลัก 6 ด้าน">
-                        {STAT_KEYS.map((k) => (
-                          <option key={k} value={k}>
-                            {k} — {ABILITY_META[k].th}
-                          </option>
-                        ))}
-                      </optgroup>
-                      <optgroup label="ทักษะพิเศษ 18 รายการ">
-                        {SKILLS_18.map((sk) => (
-                          <option key={sk.id} value={sk.id}>
-                            {sk.name} — {sk.th} ({sk.stat})
-                          </option>
-                        ))}
-                      </optgroup>
-                    </select>
-                  </div>
-                )}
-              </div>
-
-              {/* เงื่อนไขไอเทมในกระเป๋า (Item Requirement) */}
-              <div
-                style={{
-                  padding: 10,
-                  borderRadius: 10,
-                  background: 'rgba(245, 158, 11, 0.08)',
-                  border: '1px solid rgba(245, 158, 11, 0.28)',
-                  display: 'grid',
-                  gap: 7,
-                }}
-              >
-                <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#FDE68A', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                  <Backpack size={13} /> เงื่อนไขไอเทมบังคับในกระเป๋า (ไม่บังคับ — เว้นว่างได้)
-                </span>
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 64px 1fr', gap: 6 }}>
-                  <select
-                    className="input-cozy"
-                    value={activeChoice.itemRequirement?.templateId || ''}
-                    onChange={(e) => {
-                      const tpl = itemTemplates.find((t) => t.templateId === e.target.value);
-                      updateChoice(activeChoice.id, {
-                        itemRequirement: {
-                          ...activeChoice.itemRequirement,
-                          templateId: tpl ? tpl.templateId : '',
-                          itemName: tpl ? tpl.name : activeChoice.itemRequirement?.itemName || '',
-                        },
-                      });
-                    }}
-                    style={{ padding: '6px 8px', fontSize: '0.73rem' }}
-                  >
-                    <option value="">-- จากคลังไอเทม --</option>
-                    {itemTemplates.map((tpl) => (
-                      <option key={tpl.templateId} value={tpl.templateId}>{tpl.name}</option>
-                    ))}
-                  </select>
-                  <input
-                    className="input-cozy"
-                    placeholder="หรือชื่อไอเทม (เช่น ค้อนเหล็ก)"
-                    value={activeChoice.itemRequirement?.itemName || ''}
-                    onChange={(e) =>
-                      updateChoice(activeChoice.id, {
-                        itemRequirement: { ...activeChoice.itemRequirement, itemName: e.target.value },
-                      })
-                    }
-                    style={{ padding: '6px 8px', fontSize: '0.74rem' }}
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    max={99}
-                    className="input-cozy"
-                    value={activeChoice.itemRequirement?.qty || 1}
-                    onChange={(e) =>
-                      updateChoice(activeChoice.id, {
-                        itemRequirement: { ...activeChoice.itemRequirement, qty: Number(e.target.value || 1) },
-                      })
-                    }
-                    style={{ padding: '6px 8px', fontSize: '0.74rem', textAlign: 'center' }}
-                  />
-                  <select
-                    className="input-cozy"
-                    value={activeChoice.itemRequirement?.mode || 'keep'}
-                    onChange={(e) =>
-                      updateChoice(activeChoice.id, {
-                        itemRequirement: { ...activeChoice.itemRequirement, mode: e.target.value },
-                      })
-                    }
-                    style={{ padding: '6px 8px', fontSize: '0.72rem' }}
-                  >
-                    {ITEM_REQUIREMENT_MODES.map((m) => (
-                      <option key={m.id} value={m.id}>{m.label}</option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-
-              {/* ตัวตั้งค่าผลลัพธ์ (Plain หรือ 4 ระดับ DC) */}
-              {activeChoice.actionType === 'plain' ? (
-                <OutcomeEditor
-                  outcome={activeChoice.plainOutcome}
-                  onChange={(nextOut) => updateChoice(activeChoice.id, { plainOutcome: nextOut })}
-                  allChoices={choices}
-                  currentChoiceId={activeChoice.id}
-                  itemTemplates={itemTemplates}
-                  sceneDoors={sceneDoors}
-                  sceneCrewpoints={crewpoints}
-                  editingSceneCpId={draft.id}
-                  accentColor="#34D399"
-                />
-              ) : (
-                <div style={{ display: 'grid', gap: 9 }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 6 }}>
-                    <div style={{ display: 'flex', gap: 5, flexWrap: 'wrap' }}>
-                      {TIER_TABS.map((t) => {
-                        const active = activeTierKey === t.key;
-                        const filled = isOutcomeConfigured(activeChoice.diceOutcomes?.[t.key]);
-                        return (
-                          <button
-                            key={t.key}
-                            type="button"
-                            className="btn-ghost"
-                            onClick={() => setActiveTierKey(t.key)}
-                            style={{
-                              minHeight: 32,
-                              padding: '4px 10px',
-                              fontSize: '0.73rem',
-                              fontWeight: 700,
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              gap: 5,
-                              color: active ? '#FFFBEB' : t.color,
-                              borderColor: active ? t.color : `${t.color}44`,
-                              background: active ? `${t.color}2B` : 'rgba(10, 14, 24, 0.5)',
-                            }}
-                          >
-                            <span
-                              style={{
-                                width: 7,
-                                height: 7,
-                                borderRadius: '50%',
-                                background: filled ? t.color : 'rgba(148, 163, 184, 0.35)',
+              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 12, display: 'grid', gap: 12, alignContent: 'start' }}>
+                {rightTab === 'flow' ? (
+                  <>
+                    {/* แจ้งเตือน Orphan Warning เมื่อมีตัวเลือกซ่อนที่ยังไม่มีข้อไหนปลดล็อก */}
+                    {flowTree.orphans.length > 0 && (
+                      <div
+                        style={{
+                          padding: 10,
+                          borderRadius: 11,
+                          background: 'rgba(254, 205, 211, 0.12)',
+                          border: '1px solid rgba(254, 205, 211, 0.5)',
+                          display: 'grid',
+                          gap: 6,
+                        }}
+                      >
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: '0.75rem', fontWeight: 800, color: '#FFE4E6' }}>
+                          <AlertTriangle size={14} color="#FDA4AF" /> ตัวเลือกที่ยังเข้าไม่ถึง ({flowTree.orphans.length})
+                        </div>
+                        <div style={{ fontSize: '0.69rem', color: '#FECDD3', lineHeight: 1.42 }}>
+                          ตัวเลือกด้านล่างติ๊ก "ซ่อนไว้ก่อน" แต่ยังไม่มีข้อไหนเชื่อมปลดล็อกมาหา:
+                        </div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5 }}>
+                          {flowTree.orphans.map((o) => (
+                            <button
+                              key={o.id}
+                              type="button"
+                              className="btn-ghost"
+                              onClick={() => {
+                                setSelectedChoiceId(o.id);
+                                if (isCompact) setCompactPane('editor');
                               }}
-                            />
-                            <span>{t.label}</span>
-                          </button>
-                        );
-                      })}
+                              style={{ minHeight: 24, padding: '2px 8px', fontSize: '0.68rem', color: '#FFFFFF', borderColor: 'rgba(254, 205, 211, 0.55)' }}
+                            >
+                              {o.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    )}
+
+                    {/* แสดง Visual Flow Tree แยกชั้น ขั้นที่ 1 -> ขั้นที่ 2 -> ขั้นที่ 3 */}
+                    {flowTree.layers.map((layerObj, layerIdx) => (
+                      <div key={layerObj.depth} style={{ display: 'grid', gap: 7 }}>
+                        {layerIdx > 0 && (
+                          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 6, opacity: 0.75 }}>
+                            <div style={{ height: 1, flex: 1, background: 'linear-gradient(90deg, transparent, rgba(255,255,255,0.22))' }} />
+                            <ArrowDown size={13} color={theme.primary} />
+                            <div style={{ height: 1, flex: 1, background: 'linear-gradient(90deg, rgba(255,255,255,0.22), transparent)' }} />
+                          </div>
+                        )}
+
+                        <div style={{ fontSize: '0.69rem', fontWeight: 800, color: layerObj.depth === 0 ? '#A7F3D0' : '#DDD6FE', letterSpacing: '0.03em' }}>
+                          {layerObj.depth === 0
+                            ? 'ขั้นที่ 1 · จุดเริ่มต้น (แสดงทันที)'
+                            : `ขั้นที่ ${layerObj.depth + 1} · ปลดล็อกต่อเนื่อง`}
+                        </div>
+
+                        {layerObj.items.map((ch) => {
+                          const isSelected = activeChoice?.id === ch.id;
+                          const incoming = flowTree.incomingById.get(ch.id) || [];
+                          const outgoing = flowTree.outgoingById.get(ch.id) || [];
+                          const rewardBadges = [];
+                          const checkOut = (out) => {
+                            if (!out) return;
+                            for (const it of out.grantItems || []) rewardBadges.push(`🎒 ${it.name}×${it.qty || 1}`);
+                            if (Number(out.grantGold || 0) !== 0) rewardBadges.push(`🪙 ${out.grantGold > 0 ? `+${out.grantGold}` : out.grantGold}`);
+                            if (out.hpDice) rewardBadges.push(`❤ ${out.hpDice}`);
+                            if (out.openDoorId) rewardBadges.push('🚪 เปิดประตู');
+                            if (out.revealCrewpointId) rewardBadges.push('✨ เปิดจุดลับ');
+                          };
+                          if (ch.actionType === 'plain') checkOut(ch.plainOutcome);
+                          else TIER_TABS.forEach((t) => checkOut(ch.diceOutcomes?.[t.key]));
+
+                          return (
+                            <div
+                              key={ch.id}
+                              onClick={() => {
+                                setSelectedChoiceId(ch.id);
+                                if (isCompact) setCompactPane('editor');
+                              }}
+                              style={{
+                                padding: '9px 11px',
+                                borderRadius: 11,
+                                cursor: 'pointer',
+                                background: isSelected ? theme.ambientTop : 'rgba(15, 20, 34, 0.82)',
+                                border: `1.25px solid ${isSelected ? theme.primary : 'rgba(255,255,255,0.12)'}`,
+                                borderLeft: `3.5px solid ${layerObj.depth === 0 ? '#A7F3D0' : '#DDD6FE'}`,
+                                display: 'grid',
+                                gap: 6,
+                              }}
+                            >
+                              {/* เส้นเชื่อมขาเข้า (ปลดล็อกมาจากข้อไหน & ระดับ DC ไหน) */}
+                              {incoming.length > 0 && (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                  {incoming.map((ed, i) => (
+                                    <span
+                                      key={i}
+                                      style={{
+                                        fontSize: '0.61rem',
+                                        fontWeight: 700,
+                                        padding: '1px 6px',
+                                        borderRadius: 6,
+                                        color: ed.color,
+                                        background: `${ed.color}1C`,
+                                        border: `1px solid ${ed.color}55`,
+                                      }}
+                                    >
+                                      ↳ จาก "{ed.fromLabel}" ({ed.label})
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
+                              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
+                                <strong style={{ fontSize: '0.8rem', color: '#FFFFFF' }}>{ch.label}</strong>
+                                <span style={{ fontSize: '0.62rem', color: ch.actionType === 'dice' ? '#BAE6FD' : '#A7F3D0' }}>
+                                  {ch.actionType === 'dice' ? `🎲 ${getChoiceSkillMeta(ch.skillId).name}` : '⚡ ทำทันที'}
+                                </span>
+                              </div>
+
+                              {/* เส้นเชื่อมขาออกแยกสีตามระดับ DC */}
+                              {outgoing.length > 0 && (
+                                <div style={{ display: 'grid', gap: 3 }}>
+                                  {outgoing.map((ed, i) => (
+                                    <div
+                                      key={i}
+                                      style={{
+                                        padding: '3px 7px',
+                                        borderRadius: 6,
+                                        background: 'rgba(8, 11, 20, 0.72)',
+                                        borderLeft: `2.5px solid ${ed.color}`,
+                                        fontSize: '0.66rem',
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: 4,
+                                        flexWrap: 'wrap',
+                                      }}
+                                    >
+                                      <span style={{ color: ed.color, fontWeight: 700 }}>{ed.label}</span>
+                                      <ArrowRight size={10} color={ed.color} />
+                                      <span style={{ color: '#FFFFFF' }}>{ed.toLabel}</span>
+                                    </div>
+                                  ))}
+                                </div>
+                              )}
+
+                              {rewardBadges.length > 0 && (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, fontSize: '0.64rem', color: '#CBD5E1' }}>
+                                  {[...new Set(rewardBadges)].map((b, i) => (
+                                    <span key={i}>{b}</span>
+                                  ))}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </>
+                ) : (
+                  /* แท็บ Live Simulator */
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#A7F3D0' }}>
+                        มุมมองผู้เล่นจำลอง
+                      </span>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        onClick={resetSim}
+                        style={{ minHeight: 24, padding: '2px 8px', fontSize: '0.67rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
+                      >
+                        <RotateCcw size={11} /> รีเซ็ตจำลอง
+                      </button>
                     </div>
-                    <span style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
-                      ช่องที่เว้นว่างจะอิงระดับ DC ที่มีอยู่ใกล้ที่สุดอัตโนมัติ
-                    </span>
-                  </div>
 
-                  <OutcomeEditor
-                    outcome={activeChoice.diceOutcomes?.[activeTierKey]}
-                    onChange={(nextOut) =>
-                      updateChoice(activeChoice.id, {
-                        diceOutcomes: {
-                          ...(activeChoice.diceOutcomes || {}),
-                          [activeTierKey]: nextOut,
-                        },
-                      })
-                    }
-                    allChoices={choices}
-                    currentChoiceId={activeChoice.id}
-                    itemTemplates={itemTemplates}
-                    sceneDoors={sceneDoors}
-                    sceneCrewpoints={crewpoints}
-                    editingSceneCpId={draft.id}
-                    accentColor={TIER_TABS.find((t) => t.key === activeTierKey)?.color || '#38BDF8'}
-                  />
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-
-        {/* ---------- คอลัมน์ขวา: แผนผังโฟลว์ (Flow Map) & Live Simulator ---------- */}
-        <div
-          style={{
-            borderLeft: '1px solid rgba(255, 255, 255, 0.08)',
-            background: 'rgba(11, 15, 28, 0.72)',
-            display: 'flex',
-            flexDirection: 'column',
-            overflow: 'hidden',
-          }}
-        >
-          <div
-            style={{
-              flexShrink: 0,
-              padding: '10px 12px',
-              borderBottom: '1px solid rgba(255, 255, 255, 0.08)',
-              display: 'grid',
-              gridTemplateColumns: '1fr 1fr',
-              gap: 6,
-            }}
-          >
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => setRightTab('flow')}
-              style={{
-                minHeight: 32,
-                fontSize: '0.74rem',
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 5,
-                color: rightTab === 'flow' ? '#FFFBEB' : '#94A3B8',
-                borderColor: rightTab === 'flow' ? theme.primary : 'rgba(255,255,255,0.12)',
-                background: rightTab === 'flow' ? `${theme.primary}22` : 'transparent',
-              }}
-            >
-              <GitBranch size={13} /> แผนผังโฟลว์
-            </button>
-            <button
-              type="button"
-              className="btn-ghost"
-              onClick={() => setRightTab('sim')}
-              style={{
-                minHeight: 32,
-                fontSize: '0.74rem',
-                fontWeight: 700,
-                display: 'inline-flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                gap: 5,
-                color: rightTab === 'sim' ? '#FFFBEB' : '#94A3B8',
-                borderColor: rightTab === 'sim' ? '#34D399' : 'rgba(255,255,255,0.12)',
-                background: rightTab === 'sim' ? 'rgba(52, 211, 153, 0.22)' : 'transparent',
-              }}
-            >
-              <Play size={13} /> ทดลองกดจำลอง
-            </button>
-          </div>
-
-          <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 12, display: 'grid', gap: 10, alignContent: 'start' }}>
-            {rightTab === 'flow' ? (
-              <>
-                <div style={{ fontSize: '0.71rem', color: 'var(--text-muted)', lineHeight: 1.45 }}>
-                  ภาพรวมการเชื่อมโยงจากจุดเริ่มต้น → การปลดล็อกตัวเลือกขั้นถัดไป และของรางวัลในแต่ละเส้นทาง
-                </div>
-
-                {choices.map((ch) => {
-                  const isSelected = activeChoice?.id === ch.id;
-                  const outcomesList =
-                    ch.actionType === 'plain'
-                      ? [{ tag: 'ทำทันที', color: '#34D399', out: ch.plainOutcome }]
-                      : TIER_TABS.filter((t) => isOutcomeConfigured(ch.diceOutcomes?.[t.key])).map((t) => ({
-                          tag: t.label,
-                          color: t.color,
-                          out: ch.diceOutcomes[t.key],
-                        }));
-
-                  return (
                     <div
-                      key={ch.id}
-                      onClick={() => setSelectedChoiceId(ch.id)}
                       style={{
                         padding: 10,
                         borderRadius: 11,
-                        cursor: 'pointer',
-                        background: isSelected ? `${theme.primary}18` : 'rgba(15, 20, 34, 0.78)',
-                        border: `1px solid ${isSelected ? theme.primary : 'rgba(255,255,255,0.1)'}`,
-                        display: 'grid',
-                        gap: 6,
+                        background: `linear-gradient(145deg, ${theme.ambientTop}, rgba(15, 20, 35, 0.85))`,
+                        border: `1px solid ${theme.pastelBorder}`,
+                        fontSize: '0.76rem',
+                        color: '#F1F5F9',
+                        lineHeight: 1.48,
                       }}
                     >
-                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                        <strong style={{ fontSize: '0.79rem', color: '#FFFBEB' }}>{ch.label}</strong>
-                        <span
-                          style={{
-                            fontSize: '0.62rem',
-                            padding: '1px 6px',
-                            borderRadius: 999,
-                            color: ch.hiddenByDefault ? '#E9D5FF' : '#6EE7B7',
-                            background: ch.hiddenByDefault ? 'rgba(192, 132, 252, 0.2)' : 'rgba(52, 211, 153, 0.16)',
-                          }}
+                      <div style={{ fontWeight: 800, color: '#FFFFFF', marginBottom: 4 }}>{draft.title}</div>
+                      {simSceneText || draft.sceneText}
+                    </div>
+
+                    {simLastVn ? (
+                      <div
+                        style={{
+                          padding: 11,
+                          borderRadius: 11,
+                          background: 'rgba(8, 11, 22, 0.94)',
+                          border: `1.5px solid ${simLastVn.color}`,
+                          display: 'grid',
+                          gap: 7,
+                        }}
+                      >
+                        <strong style={{ fontSize: '0.78rem', color: simLastVn.color }}>{simLastVn.title}</strong>
+                        <div style={{ fontSize: '0.77rem', color: '#F1F5F9', lineHeight: 1.5 }}>{simLastVn.text}</div>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: '0.68rem' }}>
+                          {(simLastVn.rewards || []).map((it, i) => (
+                            <span key={i} style={{ color: '#A7F3D0' }}>🎒 ได้รับ {it.name}×{it.qty || 1}</span>
+                          ))}
+                          {simLastVn.gold !== 0 && <span style={{ color: '#FDE68A' }}>🪙 {simLastVn.gold > 0 ? `+${simLastVn.gold}` : simLastVn.gold}</span>}
+                          {simLastVn.hpDice && <span style={{ color: '#FECDD3' }}>❤ {simLastVn.hpDice}</span>}
+                        </div>
+                        <button
+                          type="button"
+                          className="btn-gold"
+                          onClick={() => setSimLastVn(null)}
+                          style={{ minHeight: 30, fontSize: '0.73rem', fontWeight: 800 }}
                         >
-                          {ch.hiddenByDefault ? 'รอปลดล็อก' : 'จุดเริ่มต้น'}
-                        </span>
+                          ปิดคำบรรยาย (กลับไปดูตัวเลือกต่อ)
+                        </button>
                       </div>
-
-                      {outcomesList.length === 0 ? (
-                        <div style={{ fontSize: '0.68rem', color: '#64748B' }}>ยังไม่ได้กรอกผลลัพธ์</div>
-                      ) : (
-                        outcomesList.map((row, idx) => {
-                          const unlockedNames = (row.out?.unlockChoiceIds || [])
-                            .map((id) => choices.find((x) => x.id === id)?.label)
-                            .filter(Boolean);
-                          const items = row.out?.grantItems || [];
-                          return (
-                            <div
-                              key={idx}
-                              style={{
-                                padding: '5px 8px',
-                                borderRadius: 8,
-                                background: 'rgba(8, 11, 20, 0.65)',
-                                borderLeft: `2.5px solid ${row.color}`,
-                                display: 'grid',
-                                gap: 3,
-                                fontSize: '0.68rem',
-                              }}
-                            >
-                              <div style={{ color: row.color, fontWeight: 700 }}>{row.tag}</div>
-                              {unlockedNames.length > 0 && (
-                                <div style={{ color: '#E9D5FF', display: 'flex', alignItems: 'center', gap: 4, flexWrap: 'wrap' }}>
-                                  <ArrowRight size={10} /> ปลดล็อก: {unlockedNames.join(', ')}
-                                </div>
-                              )}
-                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 5, color: '#CBD5E1' }}>
-                                {items.map((it, k) => (
-                                  <span key={k} style={{ color: '#6EE7B7' }}>🎒 {it.name}×{it.qty || 1}</span>
-                                ))}
-                                {Number(row.out?.grantGold || 0) !== 0 && (
-                                  <span style={{ color: '#FACC15' }}>🪙 {row.out.grantGold > 0 ? `+${row.out.grantGold}` : row.out.grantGold}</span>
-                                )}
-                                {row.out?.hpDice && <span style={{ color: '#FDA4AF' }}>❤ {row.out.hpDice}</span>}
-                                {row.out?.openDoorId && <span style={{ color: '#7DD3FC' }}>🚪 เปิดประตู</span>}
-                                {row.out?.revealCrewpointId && <span style={{ color: '#FDE68A' }}>✨ เปิดจุดลับ</span>}
-                              </div>
-                            </div>
-                          );
-                        })
-                      )}
-                    </div>
-                  );
-                })}
-              </>
-            ) : (
-              /* แท็บ Live Simulator ทดลองกดโฟลว์สด */
-              <>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#6EE7B7' }}>
-                    มุมมองผู้เล่นจำลอง
-                  </span>
-                  <button
-                    type="button"
-                    className="btn-ghost"
-                    onClick={resetSim}
-                    style={{ minHeight: 24, padding: '2px 8px', fontSize: '0.67rem', display: 'inline-flex', alignItems: 'center', gap: 4 }}
-                  >
-                    <RotateCcw size={11} /> รีเซ็ตจำลอง
-                  </button>
-                </div>
-
-                <div
-                  style={{
-                    padding: 10,
-                    borderRadius: 10,
-                    background: 'rgba(15, 20, 35, 0.85)',
-                    borderLeft: `3px solid ${theme.primary}`,
-                    fontSize: '0.76rem',
-                    color: '#E2E8F0',
-                    lineHeight: 1.48,
-                  }}
-                >
-                  <div style={{ fontWeight: 800, color: '#FFFBEB', marginBottom: 4 }}>{draft.title}</div>
-                  {simSceneText || draft.sceneText}
-                </div>
-
-                {simLastVn ? (
-                  <div
-                    style={{
-                      padding: 11,
-                      borderRadius: 11,
-                      background: 'rgba(8, 11, 22, 0.96)',
-                      border: `1.5px solid ${simLastVn.color}`,
-                      display: 'grid',
-                      gap: 7,
-                    }}
-                  >
-                    <strong style={{ fontSize: '0.78rem', color: simLastVn.color }}>{simLastVn.title}</strong>
-                    <div style={{ fontSize: '0.77rem', color: '#F1F5F9', lineHeight: 1.5 }}>{simLastVn.text}</div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: '0.68rem' }}>
-                      {(simLastVn.rewards || []).map((it, i) => (
-                        <span key={i} style={{ color: '#6EE7B7' }}>🎒 ได้รับ {it.name}×{it.qty || 1}</span>
-                      ))}
-                      {simLastVn.gold !== 0 && <span style={{ color: '#FACC15' }}>🪙 {simLastVn.gold > 0 ? `+${simLastVn.gold}` : simLastVn.gold}</span>}
-                      {simLastVn.hpDice && <span style={{ color: '#FDA4AF' }}>❤ {simLastVn.hpDice}</span>}
-                    </div>
-                    <button
-                      type="button"
-                      className="btn-gold"
-                      onClick={() => setSimLastVn(null)}
-                      style={{ minHeight: 30, fontSize: '0.73rem', fontWeight: 800 }}
-                    >
-                      ปิดคำบรรยาย (กลับไปดูตัวเลือกต่อ)
-                    </button>
-                  </div>
-                ) : (
-                  <div style={{ display: 'grid', gap: 7 }}>
-                    {choices
-                      .filter((c) => !c.hiddenByDefault || simUnlockedIds.includes(c.id))
-                      .map((c) => {
-                        const done = simCompletedIds.includes(c.id);
-                        return (
-                          <div
-                            key={c.id}
-                            style={{
-                              padding: '8px 10px',
-                              borderRadius: 10,
-                              background: done ? 'rgba(12, 15, 24, 0.5)' : 'rgba(17, 23, 40, 0.9)',
-                              border: `1px solid ${done ? 'rgba(255,255,255,0.08)' : `${theme.primary}55`}`,
-                              opacity: done ? 0.58 : 1,
-                              display: 'grid',
-                              gap: 6,
-                            }}
-                          >
-                            <div
-                              style={{
-                                fontSize: '0.79rem',
-                                fontWeight: 700,
-                                color: done ? '#94A3B8' : '#FFFBEB',
-                                textDecoration: done ? 'line-through' : 'none',
-                              }}
-                            >
-                              {c.label}
-                            </div>
-                            {!done && (
-                              c.actionType === 'plain' ? (
-                                <button
-                                  type="button"
-                                  className="btn-ghost"
-                                  onClick={() => runSimChoice(c, 'pass')}
-                                  style={{ minHeight: 26, fontSize: '0.7rem', color: '#6EE7B7', borderColor: 'rgba(52, 211, 153, 0.45)' }}
+                    ) : (
+                      <div style={{ display: 'grid', gap: 7 }}>
+                        {choices
+                          .filter((c) => !c.hiddenByDefault || simUnlockedIds.includes(c.id))
+                          .map((c) => {
+                            const done = simCompletedIds.includes(c.id);
+                            return (
+                              <div
+                                key={c.id}
+                                style={{
+                                  padding: '8px 10px',
+                                  borderRadius: 10,
+                                  background: done ? 'rgba(12, 15, 24, 0.5)' : 'rgba(17, 23, 40, 0.88)',
+                                  border: `1px solid ${done ? 'rgba(255,255,255,0.08)' : theme.pastelBorder}`,
+                                  opacity: done ? 0.56 : 1,
+                                  display: 'grid',
+                                  gap: 6,
+                                }}
+                              >
+                                <div
+                                  style={{
+                                    fontSize: '0.79rem',
+                                    fontWeight: 700,
+                                    color: done ? '#94A3B8' : '#FFFFFF',
+                                    textDecoration: done ? 'line-through' : 'none',
+                                  }}
                                 >
-                                  กดทำทันที
-                                </button>
-                              ) : (
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
-                                  {TIER_TABS.map((t) => (
+                                  {c.label}
+                                </div>
+                                {!done && (
+                                  c.actionType === 'plain' ? (
                                     <button
-                                      key={t.key}
                                       type="button"
                                       className="btn-ghost"
-                                      onClick={() => runSimChoice(c, t.key)}
-                                      style={{
-                                        minHeight: 24,
-                                        padding: '2px 4px',
-                                        fontSize: '0.62rem',
-                                        fontWeight: 700,
-                                        color: t.color,
-                                        borderColor: `${t.color}55`,
-                                      }}
+                                      onClick={() => runSimChoice(c, 'pass')}
+                                      style={{ minHeight: 26, fontSize: '0.7rem', color: '#A7F3D0', borderColor: 'rgba(167, 243, 208, 0.45)' }}
                                     >
-                                      {t.label.split(' ')[0]}
+                                      กดทำทันที
                                     </button>
-                                  ))}
-                                </div>
-                              )
-                            )}
-                          </div>
-                        );
-                      })}
-                  </div>
+                                  ) : (
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: 4 }}>
+                                      {TIER_TABS.map((t) => (
+                                        <button
+                                          key={t.key}
+                                          type="button"
+                                          className="btn-ghost"
+                                          onClick={() => runSimChoice(c, t.key)}
+                                          style={{
+                                            minHeight: 24,
+                                            padding: '2px 4px',
+                                            fontSize: '0.62rem',
+                                            fontWeight: 700,
+                                            color: t.color,
+                                            borderColor: `${t.color}55`,
+                                          }}
+                                        >
+                                          {t.short}
+                                        </button>
+                                      ))}
+                                    </div>
+                                  )
+                                )}
+                              </div>
+                            );
+                          })}
+                      </div>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-          </div>
-        </div>
+              </div>
+            </div>
+          )
+        )}
       </div>
     </div>,
     document.body

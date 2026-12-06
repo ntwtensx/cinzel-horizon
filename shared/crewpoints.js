@@ -1,4 +1,4 @@
-﻿import { ABILITY_META, SKILLS_18, SKILL_MAP, STAT_KEYS } from './skillsAndStats.js';
+import { ABILITY_META, SKILLS_18, SKILL_MAP, STAT_KEYS } from './skillsAndStats.js';
 import { DC_TIER_BANDS, getChoiceSkillMeta, resolveOutcomeTier } from './eventChoices.js';
 
 export const CREWPOINT_EVENTS = {
@@ -33,40 +33,66 @@ export const CREWPOINT_LIMITS = {
 export const CREWPOINT_SPARKLE_THEMES = {
   gold: {
     id: 'gold',
-    label: 'ทอง (สมบัติ / ของเก็บ)',
-    primary: '#FACC15',
-    secondary: '#FEF08A',
-    glow: 'rgba(250, 204, 21, 0.45)',
+    label: 'ทองพาสเทล (สมบัติ / ของเก็บ)',
+    primary: '#FDE68A',
+    secondary: '#FEF9C3',
+    ambientTop: 'rgba(253, 230, 138, 0.22)',
+    ambientMid: 'rgba(254, 243, 199, 0.08)',
+    pastelBorder: 'rgba(253, 230, 138, 0.44)',
+    glow: 'rgba(253, 230, 138, 0.28)',
   },
   cyan: {
     id: 'cyan',
-    label: 'ฟ้า (สำรวจ / ปริศนา)',
-    primary: '#38BDF8',
-    secondary: '#BAE6FD',
-    glow: 'rgba(56, 189, 248, 0.45)',
+    label: 'ฟ้าพาสเทล (สำรวจ / ปริศนา)',
+    primary: '#BAE6FD',
+    secondary: '#E0F2FE',
+    ambientTop: 'rgba(186, 230, 253, 0.22)',
+    ambientMid: 'rgba(224, 242, 254, 0.08)',
+    pastelBorder: 'rgba(186, 230, 253, 0.46)',
+    glow: 'rgba(186, 230, 253, 0.28)',
   },
   emerald: {
     id: 'emerald',
-    label: 'มรกต (ธรรมชาติ / พฤกษา)',
-    primary: '#34D399',
-    secondary: '#A7F3D0',
-    glow: 'rgba(52, 211, 153, 0.45)',
+    label: 'มรกตพาสเทล (ธรรมชาติ / พฤกษา)',
+    primary: '#A7F3D0',
+    secondary: '#D1FAE5',
+    ambientTop: 'rgba(167, 243, 208, 0.21)',
+    ambientMid: 'rgba(209, 250, 229, 0.08)',
+    pastelBorder: 'rgba(167, 243, 208, 0.44)',
+    glow: 'rgba(167, 243, 208, 0.26)',
   },
   violet: {
     id: 'violet',
-    label: 'ม่วง (ความลับ / เวทมนตร์)',
-    primary: '#C084FC',
-    secondary: '#E9D5FF',
-    glow: 'rgba(192, 132, 252, 0.45)',
+    label: 'ม่วงพาสเทล (ความลับ / เวทมนตร์)',
+    primary: '#DDD6FE',
+    secondary: '#EDE9FE',
+    ambientTop: 'rgba(221, 214, 254, 0.23)',
+    ambientMid: 'rgba(237, 233, 254, 0.09)',
+    pastelBorder: 'rgba(221, 214, 254, 0.46)',
+    glow: 'rgba(221, 214, 254, 0.28)',
   },
   rose: {
     id: 'rose',
-    label: 'แดงกุหลาบ (อันตราย / กับดัก)',
-    primary: '#FB7185',
-    secondary: '#FECDD3',
-    glow: 'rgba(251, 113, 133, 0.45)',
+    label: 'ชมพูแดงพาสเทล (อันตราย / กับดัก)',
+    primary: '#FECDD3',
+    secondary: '#FFE4E6',
+    ambientTop: 'rgba(254, 205, 211, 0.22)',
+    ambientMid: 'rgba(255, 228, 230, 0.08)',
+    pastelBorder: 'rgba(254, 205, 211, 0.45)',
+    glow: 'rgba(254, 205, 211, 0.26)',
   },
 };
+
+export const CREWPOINT_SPARKLE_SCALES = [
+  { id: 'sm', label: 'เล็ก', desc: 'เบาะแสย่อย', factor: 0.72 },
+  { id: 'md', label: 'กลาง', desc: 'มาตรฐาน', factor: 1.0 },
+  { id: 'lg', label: 'ใหญ่', desc: 'จุดหลักเด่นชัด', factor: 1.38 },
+];
+
+export function getCrewpointSparkleScaleFactor(scaleId = 'md') {
+  const found = CREWPOINT_SPARKLE_SCALES.find((s) => s.id === scaleId);
+  return found ? found.factor : 1.0;
+}
 
 export const CREWPOINT_SPARKLE_LIST = Object.values(CREWPOINT_SPARKLE_THEMES);
 
@@ -394,6 +420,7 @@ export function sanitizeCrewpointChoice(raw = {}, idx = 0) {
 
 export function sanitizeCrewpointInput(raw = {}, fallbackId = '') {
   const sparkleTheme = CREWPOINT_SPARKLE_THEMES[raw?.sparkleTheme] ? raw.sparkleTheme : 'gold';
+  const sparkleScale = ['sm', 'md', 'lg'].includes(raw?.sparkleScale) ? raw.sparkleScale : 'md';
   const rangeNum = Math.round(Number(raw?.interactionRangeFt ?? 0));
   const interactionRangeFt = Number.isFinite(rangeNum) ? Math.max(0, Math.min(20, rangeNum)) : 0;
 
@@ -409,6 +436,7 @@ export function sanitizeCrewpointInput(raw = {}, fallbackId = '') {
     category: clampText(raw?.category, 32) || 'สำรวจ',
     sceneText: clampText(raw?.sceneText, CREWPOINT_LIMITS.MAX_DESC_LEN),
     sparkleTheme,
+    sparkleScale,
     visible: raw?.visible !== undefined ? Boolean(raw.visible) : true,
     interactionRangeFt,
     autoHideWhenExhausted: Boolean(raw?.autoHideWhenExhausted),
