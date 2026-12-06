@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
-import { appendLogs, breakAegisDomeFocus, createLogEntry, BOARD_CONFIG, findShortestPathFt, getTokenOccupiedTiles, getTokenSpan } from '../../shared/gameRules.js';
+import { BOARD_CONFIG, findShortestPathFt, getTokenOccupiedTiles, getTokenSpan } from '../../shared/gameRules.js';
+import { appendLogs, breakAegisDomeFocus, cleanupRemovedTokenEffects, createLogEntry, syncFollowingZonesForTokens } from '../engines/combatEngine.js';
 import { MAP_LIMITS, MAP_PRESET_MAP, MAP_SCENE_EVENTS, SCENE_EVENTS, VISION_EVENTS, VISION_MODES, getSceneSocketRoom, parseTileKey, tileKey } from '../../shared/mapPresets.js';
 import { TOKEN_FORGE_LIMITS } from '../../shared/tokenForge.js';
 import { computeMergedExploredTiles, findNearestFreeFootprint, getMovementBlockReason } from '../../shared/visionEngine.js';
@@ -10,7 +11,6 @@ import { MapScene } from '../models/MapScene.js';
 import { CombatSession } from '../models/CombatSession.js';
 import { CharacterState } from '../models/CharacterState.js';
 import { rollD20 } from '../engines/diceEngine.js';
-import { cleanupRemovedTokenEffects } from '../engines/combatEngine.js';
 import { getActiveSceneDoc, getSceneSummaries, getTargetSceneForSocket } from '../utils/sceneHelper.js';
 import { validateAvatarUrl } from './tokenForgeSocket.js';
 
@@ -280,24 +280,25 @@ export function registerMapSocket(io, socket) {
         const movedAnyTile =
           Math.round(safeCol) !== Math.round(existing.col) ||
           Math.round(safeRow) !== Math.round(existing.row);
-        let domeBrokenOnMove = false;
-        let brokenDomeTokens = null;
+        let zonesUpdatedOnMove = false;
+        let updatedMoveTokens = null;
+        let workingZones = Array.isArray(map.zones) ? map.zones.map((z) => ({ ...z })) : [];
+        let workingMover = {
+          ...existing,
+          col: safeCol,
+          row: safeRow,
+          statuses: (existing.statuses || []).map((s) => ({ ...s })),
+        };
+
         if (movedAnyTile && !isPrepMode && !(bypass && socket.data.isGM)) {
-          const nextZones = Array.isArray(map.zones) ? map.zones.map((z) => ({ ...z })) : [];
-          const moverClone = {
-            ...existing,
-            col: safeCol,
-            row: safeRow,
-            statuses: (existing.statuses || []).map((s) => ({ ...s })),
-          };
-          const focusRes = breakAegisDomeFocus(moverClone, nextZones, 'เคลื่อนที่ออกจากตำแหน่งโฟกัส');
+          const focusRes = breakAegisDomeFocus(workingMover, workingZones, 'เคลื่อนที่ออกจากตำแหน่งโฟกัส');
           if (focusRes.broken) {
-            domeBrokenOnMove = true;
-            updateSet['tokens.$.statuses'] = moverClone.statuses;
-            updateSet.zones = nextZones;
-            map.zones = nextZones;
-            brokenDomeTokens = (map.tokens || []).map((t) =>
-              t.id === tokenId ? moverClone : t
+            zonesUpdatedOnMove = true;
+            updateSet['tokens.$.statuses'] = workingMover.statuses;
+            updateSet.zones = workingZones;
+            map.zones = workingZones;
+            updatedMoveTokens = (map.tokens || []).map((t) =>
+              t.id === tokenId ? workingMover : t
             );
             if (combat) {
               appendLogs(
@@ -317,9 +318,23 @@ export function registerMapSocket(io, socket) {
           }
         }
 
+        // เอลรันโด (และสกิล followCaster): ขยับศูนย์กลางอาณาเขตพายุตามตำแหน่งผู้ร่ายทันทีเมื่อเดิน
+        if (movedAnyTile && workingZones.length > 0) {
+          const tokensSnapshot = (updatedMoveTokens || map.tokens || []).map((t) =>
+            t.id === tokenId ? workingMover : t
+          );
+          const followRes = syncFollowingZonesForTokens(workingZones, tokensSnapshot);
+          if (followRes.moved) {
+            zonesUpdatedOnMove = true;
+            updateSet.zones = workingZones;
+            map.zones = workingZones;
+            updatedMoveTokens = tokensSnapshot;
+          }
+        }
+
         let nextExplored = null;
         if (map.visionMode === 'dynamic' && (existing.role === 'hero' || Number(existing.lightRadiusFt || 0) > 0)) {
-          const movedTokens = (brokenDomeTokens || map.tokens || []).map((t) =>
+          const movedTokens = (updatedMoveTokens || map.tokens || []).map((t) =>
             t.id === tokenId ? { ...t, col: safeCol, row: safeRow } : t
           );
           const merged = computeMergedExploredTiles(map, movedTokens);
@@ -340,9 +355,9 @@ export function registerMapSocket(io, socket) {
           row: safeRow,
         });
 
-        if (domeBrokenOnMove && brokenDomeTokens) {
+        if (zonesUpdatedOnMove && updatedMoveTokens) {
           io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_UPDATE, {
-            tokens: brokenDomeTokens,
+            tokens: updatedMoveTokens,
             zones: map.zones || [],
           });
         }

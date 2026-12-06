@@ -1248,6 +1248,89 @@ export const PIXI_ELRANDO_HANDLERS = {
     addStormBackdrop(fx, fxCenter.x, fxCenter.y, areaR * 2.8, { delay: 0, dur: 2980, peak: 0.9, variant: 'tempest', rotSpeed: 0.24 });
     addThunderCrater(fx, fxCenter.x, fxCenter.y, areaR * 2.02, { delay: climaxAt, dur: 1700, accentHex: GOLD });
 
+    // เมฆพายุหมุนสีครามเข้ม (Deep Indigo Swirling Storm Clouds) หนาแน่นรอบตัวผู้ร่าย
+    const indigoStormCloudG = new Graphics();
+    const indigoSwirlWindG = new Graphics();
+    indigoSwirlWindG.blendMode = 'add';
+    fx.addChild(indigoStormCloudG, indigoSwirlWindG);
+
+    const cloudPuffs = Array.from({ length: 24 }).map((_, i) => {
+      const band = i % 3;
+      return {
+        angle0: (i / 24) * Math.PI * 2 + band * 0.42,
+        rFactor: band === 0 ? 0.36 : band === 1 ? 0.68 : 0.96,
+        szFactor: band === 0 ? 0.22 : band === 1 ? 0.27 : 0.32,
+        speed: band === 0 ? 0.00145 : band === 1 ? 0.00105 : 0.00072,
+        color: band === 0 ? 0x1e1b4b : band === 1 ? 0x17194a : 0x0b102e,
+        phase: i * 1.13,
+      };
+    });
+
+    fx.addUpdater((mt) => {
+      indigoStormCloudG.clear();
+      indigoSwirlWindG.clear();
+      if (mt > 3040) return;
+
+      const fadeIn = Math.min(1, mt / 360);
+      const fadeOut = mt > 2300 ? Math.max(0, 1 - (mt - 2300) / 740) : 1;
+      const env = fadeIn * fadeOut;
+      if (env <= 0.01) return;
+
+      // ผืนฟ้าครามเข้มปกคลุมทั้งอาณาเขต 10x10
+      const cloudExpand = 0.52 + 0.48 * easeOutExpo(Math.min(1, mt / 540));
+      const swirlBoost = mt >= climaxAt ? 1.38 : 1 + Math.min(1, mt / climaxAt) * 0.42;
+      indigoStormCloudG
+        .circle(fxCenter.x, fxCenter.y, areaR * 1.16 * cloudExpand)
+        .fill({ color: 0x0b102e, alpha: 0.38 * env });
+      indigoStormCloudG
+        .circle(fxCenter.x, fxCenter.y, areaR * 0.88 * cloudExpand)
+        .fill({ color: 0x1e1b4b, alpha: 0.28 * env });
+
+      // ก้อนเมฆพายุสีครามเข้มหมุนวน 3 วงรอบศูนย์กลาง
+      for (const cf of cloudPuffs) {
+        const a = cf.angle0 + mt * cf.speed * swirlBoost;
+        const wobble = 1 + Math.sin(mt * 0.0032 + cf.phase) * 0.08;
+        const dist = areaR * cf.rFactor * cloudExpand * wobble;
+        const px = fxCenter.x + Math.cos(a) * dist;
+        const py = fxCenter.y + Math.sin(a) * dist;
+        const rad = areaR * cf.szFactor * (0.88 + Math.sin(mt * 0.004 + cf.phase) * 0.14);
+        indigoStormCloudG.circle(px, py, rad).fill({ color: cf.color, alpha: 0.26 * env });
+      }
+
+      // แขนพายุเกลียวสีคราม-ฟ้าหมุนดูดเข้าศูนย์กลาง + ฟ้าแลบในเมฆ
+      const armCount = 6;
+      const baseSpin = mt * 0.00175 * swirlBoost;
+      for (let arm = 0; arm < armCount; arm++) {
+        const armOffset = (arm / armCount) * Math.PI * 2 + baseSpin;
+        const steps = 16;
+        for (let s = 0; s <= steps; s++) {
+          const frac = s / steps;
+          const r = areaR * (0.14 + frac * 0.98) * cloudExpand;
+          const ang = armOffset + frac * 2.15;
+          const sx = fxCenter.x + Math.cos(ang) * r;
+          const sy = fxCenter.y + Math.sin(ang) * r;
+          if (s === 0) indigoSwirlWindG.moveTo(sx, sy);
+          else indigoSwirlWindG.lineTo(sx, sy);
+        }
+        indigoSwirlWindG.stroke({
+          width: arm % 2 === 0 ? 4.2 : 2.6,
+          color: arm % 2 === 0 ? 0x4f46e5 : 0x38bdf8,
+          alpha: (arm % 2 === 0 ? 0.34 : 0.24) * env,
+          cap: 'round',
+        });
+      }
+
+      // แสงฟ้าแลบวาบภายในก้อนเมฆสีครามเข้มเป็นระยะ
+      const sheetPulse = Math.pow(Math.max(0, Math.sin(mt * 0.019) * Math.cos(mt * 0.011)), 6);
+      if (sheetPulse > 0.05) {
+        const fxAng = Math.floor(mt / 180) * 2.3;
+        const lx = fxCenter.x + Math.cos(fxAng) * areaR * 0.54;
+        const ly = fxCenter.y + Math.sin(fxAng) * areaR * 0.54;
+        indigoSwirlWindG.circle(lx, ly, areaR * 0.34).fill({ color: 0x6366f1, alpha: 0.32 * sheetPulse * env });
+        indigoSwirlWindG.circle(lx, ly, areaR * 0.16).fill({ color: 0xbae6fd, alpha: 0.28 * sheetPulse * env });
+      }
+    });
+
     const horizonRing = new Sprite(getStormHorizonRingTexture());
     horizonRing.anchor.set(0.5);
     horizonRing.position.set(fxCenter.x, fxCenter.y);

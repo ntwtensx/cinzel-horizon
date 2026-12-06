@@ -298,6 +298,28 @@ export function breakAegisDomeFocus(casterToken, zones = [], reason = 'หลุ
   };
 }
 
+// ขยับศูนย์กลางอาณาเขตแบบ followCaster (เช่น อัสนีบาตทลายนภาของเอลรันโด) ให้เลื่อนตามตำแหน่งผู้ร่าย
+export function syncFollowingZonesForTokens(zones = [], allTokens = []) {
+  if (!Array.isArray(zones) || zones.length === 0 || !Array.isArray(allTokens)) {
+    return { moved: false };
+  }
+  let moved = false;
+  for (const z of zones) {
+    const isFollower = Boolean(z.followCaster || z.abilityId === 'cataclysmic_horizon');
+    if (!isFollower || !z.casterTokenId) continue;
+    const owner = allTokens.find((t) => t.id === z.casterTokenId);
+    if (!owner) continue;
+    const nextCol = Math.round(owner.col);
+    const nextRow = Math.round(owner.row);
+    if (Math.round(z.col) !== nextCol || Math.round(z.row) !== nextRow) {
+      z.col = nextCol;
+      z.row = nextRow;
+      moved = true;
+    }
+  }
+  return { moved };
+}
+
 // ซิงค์ลบโดมโฟกัสที่ผู้ร่ายสิ้นชีพ โดน CC หนัก หรือไม่มีสถานะโฟกัสแล้ว
 export function pruneBrokenFocusDomes(zones = [], allTokens = [], logs = null) {
   if (!Array.isArray(zones) || zones.length === 0) return [];
@@ -2303,6 +2325,7 @@ export function resolveAbilityCast({
         casterTeam: getEffectiveTokenTeam(casterToken),
         remainingTurns: ability.duration?.value || 2,
         persistent: false,
+        followCaster: Boolean(ability.flags?.followCaster),
         domeAc: 0,
         ensnareEnemies: Boolean(ability.flags?.zoneEnsnareEnemies),
         healAlliesDice: ability.flags?.zoneHealAllies || '',
@@ -2326,6 +2349,7 @@ export function resolveAbilityCast({
   }
 
   pruneBrokenFocusDomes(zones, allTokens);
+  syncFollowingZonesForTokens(zones, allTokens);
 
   // จัดการ Channeling (เริ่มร่าย vs ยุติการร่ายพร้อมล้างบัฟเพื่อนและดีบัฟศัตรูที่ผูกไว้)
   if (ability.flags?.channeling) {

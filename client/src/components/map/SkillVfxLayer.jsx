@@ -240,6 +240,15 @@ function createStormZoneAstrolabe(cx, cy, radius, primaryHex = '#FFD758') {
 
   outer.add(
     new Konva.Circle({
+      radius: radius * 1.12,
+      stroke: '#4338CA',
+      strokeWidth: 3.4,
+      dash: [14, 8],
+      opacity: 0.72,
+      globalCompositeOperation: 'lighter',
+      perfectDrawEnabled: false,
+    }),
+    new Konva.Circle({
       radius,
       stroke: primaryHex,
       strokeWidth: 2.2,
@@ -249,10 +258,10 @@ function createStormZoneAstrolabe(cx, cy, radius, primaryHex = '#FFD758') {
     }),
     new Konva.Circle({
       radius: radius * 0.87,
-      stroke: '#FDE68A',
-      strokeWidth: 1.25,
-      dash: [5, 6],
-      opacity: 0.68,
+      stroke: '#818CF8',
+      strokeWidth: 1.5,
+      dash: [6, 6],
+      opacity: 0.78,
       globalCompositeOperation: 'lighter',
       perfectDrawEnabled: false,
     })
@@ -856,11 +865,17 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
     const isTree =
       !isAegisDome &&
       (zone.abilityId === 'wrath_of_the_ancient_tree' || zone.icon === '🌳');
+    const isStormZone =
+      !isAegisDome &&
+      !isTree &&
+      (zone.abilityId === 'cataclysmic_horizon' || Boolean(zone.applyConductive));
     const color = isAegisDome
       ? '#3BAD82'
       : isTree
         ? '#C4B5FD'
-        : zone.color || '#FFD758';
+        : isStormZone
+          ? '#6366F1'
+          : zone.color || '#FFD758';
 
     const bgRect = isAegisDome
       ? new Konva.Rect({
@@ -882,11 +897,11 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           y: boxY,
           width: boxW,
           height: boxH,
-          cornerRadius: isTree ? 18 : 14,
-          fill: isTree ? 'rgba(26, 16, 46, 0.34)' : rgba(color, 0.14),
-          stroke: color,
-          strokeWidth: isTree ? 2.0 : 2.2,
-          dash: isTree ? undefined : [10, 6],
+          cornerRadius: isTree ? 18 : isStormZone ? 20 : 14,
+          fill: isTree ? 'rgba(26, 16, 46, 0.34)' : isStormZone ? 'rgba(13, 18, 52, 0.44)' : rgba(color, 0.14),
+          stroke: isStormZone ? '#4F46E5' : color,
+          strokeWidth: isTree ? 2.0 : isStormZone ? 2.6 : 2.2,
+          dash: isTree ? undefined : isStormZone ? [14, 7] : [10, 6],
           perfectDrawEnabled: false,
           shadowForStrokeEnabled: false,
         });
@@ -911,15 +926,110 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           y: boxY + 4,
           width: boxW - 8,
           height: boxH - 8,
-          cornerRadius: isTree ? 14 : 11,
-          stroke: isTree ? '#F9A8D4' : '#FFF7AE',
-          strokeWidth: 1,
-          opacity: isTree ? 0.48 : 0.34,
+          cornerRadius: isTree ? 14 : isStormZone ? 16 : 11,
+          stroke: isTree ? '#F9A8D4' : isStormZone ? '#818CF8' : '#FFF7AE',
+          strokeWidth: isStormZone ? 1.25 : 1,
+          opacity: isTree ? 0.48 : isStormZone ? 0.52 : 0.34,
           perfectDrawEnabled: false,
           shadowForStrokeEnabled: false,
         });
 
     root.add(bgRect, innerBorder);
+
+    // พื้นหลังพายุหมุนบางๆ สีครามเข้มสำหรับอาณาเขตฟ้าผ่า (ตัดขอบให้อยู่ในกรอบโซนพอดี)
+    let stormSwirlOuter = null;
+    let stormSwirlInner = null;
+    let stormCloudFlash = null;
+    if (isStormZone) {
+      const stormClip = new Konva.Group({
+        clipX: boxX + 2,
+        clipY: boxY + 2,
+        clipWidth: Math.max(10, boxW - 4),
+        clipHeight: Math.max(10, boxH - 4),
+        listening: false,
+      });
+      const maxR = Math.hypot(boxW, boxH) * 0.52;
+      stormClip.add(
+        new Konva.Circle({
+          x: center.x,
+          y: center.y,
+          radius: maxR,
+          fillRadialGradientStartPoint: { x: 0, y: 0 },
+          fillRadialGradientStartRadius: maxR * 0.08,
+          fillRadialGradientEndPoint: { x: 0, y: 0 },
+          fillRadialGradientEndRadius: maxR,
+          fillRadialGradientColorStops: [
+            0, 'rgba(30, 27, 75, 0.06)',
+            0.45, 'rgba(30, 27, 75, 0.24)',
+            0.82, 'rgba(49, 46, 129, 0.36)',
+            1, 'rgba(15, 23, 66, 0.08)',
+          ],
+          perfectDrawEnabled: false,
+        })
+      );
+
+      stormSwirlOuter = new Konva.Group({ x: center.x, y: center.y, listening: false });
+      for (let arm = 0; arm < 5; arm++) {
+        const offset = (arm / 5) * Math.PI * 2;
+        const pts = [];
+        for (let s = 0; s <= 18; s++) {
+          const f = s / 18;
+          const rr = maxR * (0.16 + f * 0.82);
+          const ang = offset + f * 2.25;
+          pts.push(Math.cos(ang) * rr, Math.sin(ang) * rr);
+        }
+        stormSwirlOuter.add(
+          new Konva.Line({
+            points: pts,
+            tension: 0.5,
+            stroke: arm % 2 === 0 ? '#312E81' : '#4338CA',
+            strokeWidth: Math.max(8, maxR * 0.055),
+            opacity: 0.22,
+            lineCap: 'round',
+            perfectDrawEnabled: false,
+          }),
+          new Konva.Line({
+            points: pts,
+            tension: 0.5,
+            stroke: arm % 2 === 0 ? '#818CF8' : '#38BDF8',
+            strokeWidth: 1.6,
+            opacity: 0.24,
+            lineCap: 'round',
+            globalCompositeOperation: 'lighter',
+            perfectDrawEnabled: false,
+          })
+        );
+      }
+
+      stormSwirlInner = new Konva.Group({ x: center.x, y: center.y, listening: false });
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        stormSwirlInner.add(
+          new Konva.Arc({
+            innerRadius: maxR * (0.24 + (i % 2) * 0.16),
+            outerRadius: maxR * (0.36 + (i % 2) * 0.18),
+            angle: 48,
+            rotation: (a * 180) / Math.PI,
+            fill: i % 2 === 0 ? '#1E1B4B' : '#3730A3',
+            opacity: 0.24,
+            perfectDrawEnabled: false,
+          })
+        );
+      }
+
+      stormCloudFlash = new Konva.Circle({
+        x: center.x,
+        y: center.y,
+        radius: maxR * 0.65,
+        fill: '#6366F1',
+        opacity: 0,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+
+      stormClip.add(stormSwirlOuter, stormSwirlInner, stormCloudFlash);
+      root.add(stormClip);
+    }
 
     const minDim = Math.min(boxW, boxH);
     const sigilRadius = minDim * (isAegisDome ? 0.36 : 0.4);
@@ -1172,8 +1282,9 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
         });
       }
     } else {
-      const boltColors = ['#FFD758', '#FFFBEB', '#C4B5FD'];
-      for (let i = 0; i < 3; i++) {
+      const boltColors = isStormZone ? ['#FFD758', '#818CF8', '#38BDF8', '#FFFBEB', '#6366F1'] : ['#FFD758', '#FFFBEB', '#C4B5FD'];
+      const boltCount = isStormZone ? 5 : 3;
+      for (let i = 0; i < boltCount; i++) {
         const bolt = new Konva.Line({
           points: [center.x, center.y, center.x, center.y],
           stroke: boltColors[i % boltColors.length],
@@ -1307,20 +1418,37 @@ function SingleAnimatedZone({ zone, cols, rows, tileSize }) {
           mt.node.opacity(Math.max(0.14, edgeFade * 0.72));
         }
       } else {
-        if (t - lastZap > 340) {
+        if (stormSwirlOuter) {
+          stormSwirlOuter.rotation(sec * 16);
+        }
+        if (stormSwirlInner) {
+          stormSwirlInner.rotation(-sec * 24);
+        }
+        if (t - lastZap > (isStormZone ? 290 : 340)) {
           lastZap = t;
           for (const b of ambientBolts) {
             const p1 = {
               x: rand(boxX + 18, boxX + boxW - 18),
               y: rand(boxY + 18, boxY + boxH - 18),
             };
-            const p2 = { x: p1.x + rand(-76, 76), y: p1.y + rand(-76, 76) };
-            b.points(buildJaggedPoints(p1, p2, 5, 13));
-            b.opacity(0.92);
+            const span = isStormZone ? 118 : 76;
+            const p2 = { x: p1.x + rand(-span, span), y: p1.y + rand(-span, span) };
+            b.points(buildJaggedPoints(p1, p2, 5, isStormZone ? 16 : 13));
+            b.opacity(0.94);
+          }
+          if (stormCloudFlash) {
+            stormCloudFlash.position({
+              x: rand(boxX + boxW * 0.25, boxX + boxW * 0.75),
+              y: rand(boxY + boxH * 0.25, boxY + boxH * 0.75),
+            });
+            stormCloudFlash.opacity(0.22);
           }
         } else {
           for (const b of ambientBolts) {
             b.opacity(Math.max(0, b.opacity() - 0.06));
+          }
+          if (stormCloudFlash) {
+            stormCloudFlash.opacity(Math.max(0, stormCloudFlash.opacity() - 0.018));
           }
         }
       }

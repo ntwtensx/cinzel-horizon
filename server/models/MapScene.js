@@ -135,6 +135,8 @@ const groundZoneSchema = new mongoose.Schema(
     casterTeam: { type: String, default: '' },
     remainingTurns: { type: Number, default: 2 },
     persistent: { type: Boolean, default: false },
+    requiresFocus: { type: Boolean, default: false },
+    followCaster: { type: Boolean, default: false },
     domeAc: { type: Number, default: 0 },
     ensnareEnemies: { type: Boolean, default: false },
     healAlliesDice: { type: String, default: '' },
