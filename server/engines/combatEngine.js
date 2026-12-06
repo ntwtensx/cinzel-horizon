@@ -255,6 +255,90 @@ function clearLinkedChannelEffects(casterTokenId, allTokens = []) {
   return removed;
 }
 
+// ตรวจว่าเป้าหมายติดสถานะเถาวัลย์พันธนาการของนาเดียอยู่หรือไม่
+export function isTargetNadiaEnsnared(target, allTokens = []) {
+  if (!target || !Array.isArray(target.statuses)) return false;
+  return target.statuses.some((st) => {
+    if (st.id !== 'ensnared') return false;
+    if (st.nadiaEnsnare || st.sourceCharacterId === 'nadia') return true;
+    if (st.sourceTokenId && Array.isArray(allTokens)) {
+      return allTokens.some((t) => t.id === st.sourceTokenId && t.characterId === 'nadia');
+    }
+    return false;
+  });
+}
+
+// ยกเลิกม่านดารากาลพิทักษ์ (Celestial Aegis Dome) และปลดสถานะโฟกัสของเอลิเซียทันทีเมื่อเดิน โจมตี หรือทำแอคชั่นอื่น
+export function breakAegisDomeFocus(casterToken, zones = [], reason = 'หลุดโฟกัส') {
+  if (!casterToken) return { broken: false, removedDomeNames: [], reason };
+  const removedDomeNames = [];
+
+  if (Array.isArray(zones)) {
+    for (let i = zones.length - 1; i >= 0; i--) {
+      const z = zones[i];
+      if (z.zoneType === 'aegis_dome' && z.casterTokenId === casterToken.id) {
+        removedDomeNames.push(z.name || 'ม่านดารากาลพิทักษ์');
+        zones.splice(i, 1);
+      }
+    }
+  }
+
+  let hadFocusStatus = false;
+  if (Array.isArray(casterToken.statuses) && casterToken.statuses.length > 0) {
+    const beforeLen = casterToken.statuses.length;
+    casterToken.statuses = casterToken.statuses.filter((s) => s.id !== 'aegis_focus');
+    hadFocusStatus = casterToken.statuses.length < beforeLen;
+  }
+
+  return {
+    broken: removedDomeNames.length > 0 || hadFocusStatus,
+    removedDomeNames:
+      removedDomeNames.length > 0 ? removedDomeNames : hadFocusStatus ? ['ม่านดารากาลพิทักษ์'] : [],
+    reason,
+  };
+}
+
+// ซิงค์ลบโดมโฟกัสที่ผู้ร่ายสิ้นชีพ โดน CC หนัก หรือไม่มีสถานะโฟกัสแล้ว
+export function pruneBrokenFocusDomes(zones = [], allTokens = [], logs = null) {
+  if (!Array.isArray(zones) || zones.length === 0) return [];
+  const removed = [];
+  for (let i = zones.length - 1; i >= 0; i--) {
+    const z = zones[i];
+    if (z.zoneType !== 'aegis_dome') continue;
+    const owner = (allTokens || []).find((t) => t.id === z.casterTokenId);
+    const ownerAlive = Boolean(owner && (owner.hp ?? 0) > 0);
+    const ownerIncapacitated = Boolean(
+      owner && (owner.statuses || []).some((s) => CHANNEL_INTERRUPT_STATUS_IDS.has(s.id))
+    );
+    const ownerHasFocus = Boolean(
+      !z.requiresFocus || (owner?.statuses || []).some((s) => s.id === 'aegis_focus')
+    );
+
+    if (!ownerAlive || ownerIncapacitated || !ownerHasFocus) {
+      zones.splice(i, 1);
+      if (owner && Array.isArray(owner.statuses)) {
+        owner.statuses = owner.statuses.filter((s) => s.id !== 'aegis_focus');
+      }
+      const msg = `${z.name || 'ม่านดารากาลพิทักษ์'} (${owner?.name || 'ผู้ร่าย'})`;
+      removed.push(msg);
+      if (Array.isArray(logs)) {
+        logs.push(
+          createLogEntry({
+            type: 'system',
+            actorName: owner?.name || '',
+            actorColor: z.color || '#3BAD82',
+            title: `🛡️ ${z.name || 'ม่านดารากาลพิทักษ์'} สลายลง!`,
+            detail: !ownerAlive
+              ? 'ผู้ร่ายสิ้นชีพ โล่โฟกัสจึงหายไป'
+              : 'ผู้ร่ายหลุดโฟกัส โล่คุ้มกันถูกยกเลิกทันที',
+          })
+        );
+      }
+    }
+  }
+  return removed;
+}
+
 // ปลดสถานะ Channeling บนผู้ร่าย พร้อมล้างบัฟเพื่อนและดีบัฟศัตรูที่ผูกกับผู้ร่ายทั้งหมด
 export function interruptChannelingIfNeeded(token, reason = 'ถูกขัดจังหวะ', allTokens = []) {
   if (!token || !Array.isArray(token.statuses) || token.statuses.length === 0) {
@@ -514,6 +598,17 @@ export function addStatusToToken(token, statusPayload, allTokens = []) {
     dotDice: statusPayload.dotDice || enemyDef?.defaultDotDice || meta.dotDice || '',
     attackDisadvantage: statusPayload.attackDisadvantage ?? Boolean(enemyDef?.attackDisadvantage),
     acPenalty: statusPayload.acPenalty ?? Number(enemyDef?.acPenalty || 0),
+    persistent: Boolean(statusPayload.persistent),
+    sourceCharacterId:
+      statusPayload.sourceCharacterId ||
+      (allTokens || []).find((t) => t.id === statusPayload.sourceTokenId)?.characterId ||
+      '',
+    nadiaEnsnare: Boolean(
+      statusPayload.nadiaEnsnare ||
+        (statusPayload.id === 'ensnared' &&
+          (statusPayload.sourceCharacterId === 'nadia' ||
+            (allTokens || []).some((t) => t.id === statusPayload.sourceTokenId && t.characterId === 'nadia')))
+    ),
   };
 
   token.statuses = [
@@ -565,7 +660,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = [], modifiersMap = 
 
       if (Array.isArray(finishingToken.statuses) && finishingToken.statuses.length > 0) {
         finishingToken.statuses = finishingToken.statuses.filter((st) => {
-          if (st.untilCasterNextTurn) return true;
+          if (st.untilCasterNextTurn || st.persistent) return true;
           if (st.skipFirstEndTick) {
             st.skipFirstEndTick = false;
             return true;
@@ -593,6 +688,65 @@ export function advanceCombatTurn(combatDoc, tokens, zones = [], modifiersMap = 
           if (finishingToken.shieldRemainingTurns <= 0) {
             clearTokenShield(finishingToken);
             expiredNames.push('🛡️ โล่ป้องกัน');
+          }
+        }
+      }
+
+      // ฮอตบัฟนาเดีย: หากจบเทิร์นแล้วยังอยู่ในวงอาณาเขตมหาพฤกษา (เช่น สลัดหลุดแล้วแต่ไม่เดินออก) เถาวัลย์จะขึ้นมารัดใหม่ทันที
+      if (
+        (finishingToken.hp ?? 0) > 0 &&
+        finishingToken.role !== 'npc' &&
+        Array.isArray(zones) &&
+        zones.length > 0
+      ) {
+        const alreadyEnsnared = (finishingToken.statuses || []).some((s) => s.id === 'ensnared');
+        if (!alreadyEnsnared) {
+          const ensnareZone = zones.find(
+            (z) =>
+              z.ensnareEnemies &&
+              !isTokenZoneAlly(finishingToken, z, pvpMode) &&
+              getTokenOccupiedTiles(finishingToken).some((cell) =>
+                isWithinRadiusFt(z.col, z.row, cell.col, cell.row, z.radiusFt)
+              )
+          );
+          if (ensnareZone) {
+            const ownerCharId =
+              tokens.find((t) => t.id === ensnareZone.casterTokenId)?.characterId || 'nadia';
+            addStatusToToken(
+              finishingToken,
+              {
+                id: 'ensnared',
+                durationTurns: 999,
+                persistent: true,
+                sourceTokenId: ensnareZone.casterTokenId,
+                sourceCharacterId: ownerCharId,
+                nadiaEnsnare: ownerCharId === 'nadia',
+                dc: ensnareZone.dc || 14,
+                escapeStat: 'STR',
+              },
+              tokens
+            );
+            logs.push(
+              createLogEntry({
+                type: 'cast',
+                actorName: finishingToken.name,
+                actorColor: ensnareZone.color || '#10B981',
+                title: `🌿 รากไม้อาณาเขต ${ensnareZone.name} พุ่งรัด ${finishingToken.name} ซ้ำ!`,
+                detail: 'จบเทิร์นโดยไม่ออกจากวงอาณาเขต — ติดเถาวัลย์พันธนาการใหม่ทันที (สลัดหลุดด้วย 1D20+STR)',
+              })
+            );
+            vfxEvents.push({
+              id: crypto.randomUUID(),
+              casterId: finishingToken.id,
+              color: '#10B981',
+              style: 'vine_ensnarement',
+              sfx: 'vine_ensnarement',
+              center: { col: finishingToken.col, row: finishingToken.row },
+              path: [{ tokenId: finishingToken.id, col: finishingToken.col, row: finishingToken.row }],
+              radiusFt: 0,
+              casterRoll: null,
+              targets: [{ tokenId: finishingToken.id, text: '🌿 รัดซ้ำ!', color: '#34D399', kind: 'status' }],
+            });
           }
         }
       }
@@ -658,6 +812,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = [], modifiersMap = 
     }
 
     tickCasterZones(zones, candidate.tokenId, logs);
+    pruneBrokenFocusDomes(zones, tokens, logs);
 
     if (!candidateToken || (candidateToken.hp ?? 0) <= 0) continue;
 
@@ -793,13 +948,19 @@ export function advanceCombatTurn(combatDoc, tokens, zones = [], modifiersMap = 
               });
             }
           }
-          if ((candidateToken.hp ?? 0) > 0 && z.ensnareEnemies) {
+          const alreadyStartEnsnared = (candidateToken.statuses || []).some((s) => s.id === 'ensnared');
+          if ((candidateToken.hp ?? 0) > 0 && z.ensnareEnemies && !alreadyStartEnsnared) {
+            const zOwnerCharId =
+              tokens.find((t) => t.id === z.casterTokenId)?.characterId || 'nadia';
             addStatusToToken(
               candidateToken,
               {
                 id: 'ensnared',
-                durationTurns: 1,
+                durationTurns: 999,
+                persistent: true,
                 sourceTokenId: z.casterTokenId,
+                sourceCharacterId: zOwnerCharId,
+                nadiaEnsnare: zOwnerCharId === 'nadia',
                 dc: z.dc || 14,
                 escapeStat: 'STR',
               },
@@ -811,7 +972,7 @@ export function advanceCombatTurn(combatDoc, tokens, zones = [], modifiersMap = 
                 actorName: candidateToken.name,
                 actorColor: z.color,
                 title: `🌿 รากไม้อาณาเขตตรึง ${candidateToken.name}`,
-                detail: 'ห้ามเดิน 1 เทิร์น (สลัดหลุดด้วย 1D20+STR)',
+                detail: 'ติดเถาวัลย์พันธนาการจนกว่าจะสลัดหลุดด้วย 1D20+STR',
               })
             );
             vfxEvents.push({
@@ -1242,6 +1403,7 @@ export function resolveAbilityCast({
 
   // หักค่าพลังงาน / เกจ Burst / โควต้า
   const cost = ability.cost || { type: 'free', amount: 0 };
+  const prevBurstGauge = Number(casterToken.burstGauge ?? 0);
   if (cost.type === 'energy') {
     if ((casterToken.energy ?? 0) < cost.amount) {
       return { error: `พลังงานไม่พอ (ต้องการ ${cost.amount} แต่มี ${casterToken.energy ?? 0})` };
@@ -1274,7 +1436,35 @@ export function resolveAbilityCast({
       currentRound > 0 &&
       Number(primaryTarget.lastHeroHitRound || 0) === Number(currentRound)
   );
+  // เนิฟเอลิเซีย: หากกำลังโฟกัสม่านดารากาลพิทักษ์อยู่แล้วทำการโจมตีหรือใช้สกิล/แอคชั่นอื่น โล่จะยกเลิกทันที
+  if (!isAegisDomeCast) {
+    const domeBreak = breakAegisDomeFocus(casterToken, zones, `ใช้สกิล ${ability.nameTh}`);
+    if (domeBreak.broken) {
+      details.push(`🛡️ หลุดโฟกัส (${ability.nameTh}) → ${domeBreak.removedDomeNames.join(', ')} สลายทันที!`);
+    }
+  }
+
   const isHostileCast = targeting.affects === 'enemies' || rollSpec.effectType === 'damage';
+  const enemyTargetsInCast = targets.filter((t) => areTokensEnemies(casterToken, t, mode));
+  const isNadiaAttackSkill = Boolean(
+    casterToken.characterId === 'nadia' &&
+      isHostileCast &&
+      (rollSpec.effectType === 'damage' || rollSpec.effectType === 'domain')
+  );
+  const nadiaAutoHitAll = Boolean(
+    isNadiaAttackSkill &&
+      enemyTargetsInCast.length > 0 &&
+      enemyTargetsInCast.every((t) => isTargetNadiaEnsnared(t, allTokens))
+  );
+  const targetHasNadiaEnsnareForOthers = Boolean(
+    isHostileCast &&
+      casterToken.characterId !== 'nadia' &&
+      ((primaryTarget &&
+        areTokensEnemies(casterToken, primaryTarget, mode) &&
+        isTargetNadiaEnsnared(primaryTarget, allTokens)) ||
+        enemyTargetsInCast.some((t) => isTargetNadiaEnsnared(t, allTokens)))
+  );
+
   const primaryHasStealth = Boolean(
     isHostileCast &&
       primaryTarget &&
@@ -1287,6 +1477,7 @@ export function resolveAbilityCast({
       (isHostileCast && casterHasValor) ||
       (ability.flags?.synergyAvs && primaryHasConductive) ||
       (isHostileCast && hadStealthBeforeCast) ||
+      targetHasNadiaEnsnareForOthers ||
       allyFollowUpReady
   );
   const casterHasAttackDis = (casterToken.statuses || []).some((st) =>
@@ -1305,17 +1496,24 @@ export function resolveAbilityCast({
   }
 
   let attackRoll = null;
-  if (preRolledAttack) {
+  if (nadiaAutoHitAll) {
+    attackRoll = null;
+  } else if (preRolledAttack) {
     attackRoll = preRolledAttack;
   } else if (rollSpec.casterStat && !ability.flags?.autoHit && !ability.flags?.autoSuccess) {
     const mod = Number(statModifiers[rollSpec.casterStat] ?? 0);
     attackRoll = rollD20({ mod, mode: effectiveMode, statKey: rollSpec.casterStat });
   }
 
-  if (attackRoll) {
+  if (nadiaAutoHitAll) {
+    details.push('🌿 เถาวัลย์พันธนาการ: โจมตีโดนแน่นอน (Auto-Hit!)');
+  } else if (attackRoll) {
     const modeTag =
       effectiveMode === 'avs' ? ' (AVS)' : effectiveMode === 'dis' ? ' (DIS)' : '';
     details.push(`ทอย ${attackRoll.breakdown}${modeTag}`);
+    if (targetHasNadiaEnsnareForOthers && effectiveMode === 'avs') {
+      details.push('🌿 เป้าหมายถูกเถาวัลย์รัด → ได้ AVS');
+    }
   } else if (ability.flags?.autoHit || ability.flags?.autoSuccess) {
     details.push('ทำงานทันที (Auto)');
   }
@@ -1333,6 +1531,10 @@ export function resolveAbilityCast({
       }
     }
     details.push('💀 NAT 1 FUMBLE! วงเวทแตกฟ่อ การกระทำล้มเหลวไม่มีผล');
+    if (cost.type === 'burst') {
+      casterToken.burstGauge = Math.max(0, prevBurstGauge - 15);
+      details.push(`⚡ ร่ายท่าไม้ตายไม่สำเร็จ (Nat 1) → หักเกจ Burst เพียง 15% (เหลือ ${casterToken.burstGauge}%)`);
+    }
 
     const log = createLogEntry({
       type: 'cast',
@@ -1552,6 +1754,10 @@ export function resolveAbilityCast({
 
         if (!shatteredDomeIds.has(protectingDome.id)) {
           shatteredDomeIds.add(protectingDome.id);
+          const domeOwner = allTokens.find((t) => t.id === protectingDome.casterTokenId);
+          if (domeOwner && Array.isArray(domeOwner.statuses)) {
+            domeOwner.statuses = domeOwner.statuses.filter((s) => s.id !== 'aegis_focus');
+          }
           details.push(
             `💥 ทะลุ AC ${domeAc}${!attackRoll ? ` (${breachRoll.breakdown})` : ''}! ${protectingDome.name} แตกสลายแต่ปกป้องทุกคนข้างในไร้รอยขีดข่วน`
           );
@@ -1577,7 +1783,12 @@ export function resolveAbilityCast({
     let hit = true;
     let isHalfDamage = false;
 
-    if (attackRoll && isEnemy) {
+    if (isNadiaAttackSkill && isEnemy && isTargetNadiaEnsnared(target, allTokens)) {
+      hit = true;
+      if (attackRoll) {
+        details.push(`🌿 ${target.name} ถูกเถาวัลย์รัด → โดนแน่นอน!`);
+      }
+    } else if (attackRoll && isEnemy) {
       if (rollSpec.contestedStat) {
         const saveMod = Number(targetMods[rollSpec.contestedStat] ?? 0);
         const isCharmEffect = Boolean(
@@ -1877,9 +2088,10 @@ export function resolveAbilityCast({
               target,
               {
                 id: 'ensnared',
-                durationTurns: 1,
+                durationTurns: 999,
+                persistent: true,
                 sourceTokenId: casterToken.id,
-                skipFirstEndTick: isTargetOwnTurn,
+                nadiaEnsnare: casterToken.characterId === 'nadia',
                 dc: attackRoll?.total || 14,
                 escapeStat: 'STR',
               },
@@ -1976,6 +2188,8 @@ export function resolveAbilityCast({
           ...ability.statusApplied,
           sourceTokenId: casterToken.id,
           untilCasterNextTurn: ability.duration?.type === 'until_caster_next_turn',
+          persistent: ability.duration?.type === 'until_escaped' || Boolean(ability.statusApplied?.persistent),
+          nadiaEnsnare: Boolean(casterToken.characterId === 'nadia' && ability.statusApplied?.id === 'ensnared'),
           linkedToChanneling: Boolean(ability.flags?.channeling),
           skipFirstEndTick: ability.flags?.cancelTurn ? false : isTargetOwnTurn,
           dc: attackRoll?.total || 13,
@@ -2049,6 +2263,7 @@ export function resolveAbilityCast({
         casterTeam: getEffectiveTokenTeam(casterToken),
         remainingTurns: 999,
         persistent: true,
+        requiresFocus: true,
         domeAc,
         ensnareEnemies: false,
         healAlliesDice: '',
@@ -2058,7 +2273,17 @@ export function resolveAbilityCast({
       };
       zones.push(domeZone);
       spawnedZoneId = domeZone.id;
-      details.push(`🛡️ กาง${domeZone.name} 5×5 (AC โล่ ${domeAc} · อยู่ตลอดจนกว่าจะแตก)`);
+      addStatusToToken(
+        casterToken,
+        {
+          id: 'aegis_focus',
+          durationTurns: 999,
+          persistent: true,
+          sourceTokenId: casterToken.id,
+        },
+        allTokens
+      );
+      details.push(`🛡️ กาง${domeZone.name} 5×5 (AC โล่ ${domeAc} · ต้องโฟกัสค้างไว้ ห้ามเดิน/โจมตี/ทำแอคชั่นอื่น)`);
     } else {
       const isAncientTree = ability.id === 'wrath_of_the_ancient_tree' || rollSpec.effectType === 'domain';
       const isHazardZone = Boolean(ability.flags?.spawnHazardZone);
@@ -2099,6 +2324,8 @@ export function resolveAbilityCast({
       details.push(`${nextZone.icon} วางอาณาเขต ${nextZone.name} (${nextZone.remainingTurns} เทิร์น)`);
     }
   }
+
+  pruneBrokenFocusDomes(zones, allTokens);
 
   // จัดการ Channeling (เริ่มร่าย vs ยุติการร่ายพร้อมล้างบัฟเพื่อนและดีบัฟศัตรูที่ผูกไว้)
   if (ability.flags?.channeling) {

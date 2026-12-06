@@ -88,9 +88,9 @@ export const nadia = {
       targeting: { shape: 'circle', rangeFt: 5, radiusFt: 1, affects: 'enemies' },
       roll: { casterStat: 'CHA', contestedStat: null, escapeStat: 'STR', effectDice: null, effectType: 'debuff' },
       statusApplied: { id: 'ensnared', label: 'ถูกเถาวัลย์รัด (ห้ามเดิน)', lockMove: true },
-      duration: { type: 'until_caster_next_turn' },
+      duration: { type: 'until_escaped' },
       vfxColor: '#979ABA',
-      desc: 'เสกรากไม้รัดกลุ่มศัตรูในพื้นที่ 3×3 (รัศมี 1 ft) ล็อกการเดินจนถึงเทิร์นหน้าของผู้ร่าย ศัตรูสลัดหลุดได้ด้วย 1D20+STR',
+      desc: 'เสกรากไม้รัดกลุ่มศัตรูในพื้นที่ 3×3 (รัศมี 1 ft) ติดตลอดจนกว่าจะสลัดหลุดด้วย 1D20+STR เป้าหมายที่ถูกเถาวัลย์รัดจะถูกนาเดียโจมตีโดนแน่นอน (Auto-Hit) และผู้อื่นที่โจมตีใส่จะได้รับ AVS',
     },
     {
       id: 'sylvan_shield',
@@ -131,7 +131,7 @@ export const nadia = {
       duration: { type: 'ground_zone', value: 3 },
       flags: { zoneEnsnareEnemies: true, zoneHealAllies: '1d6' },
       vfxColor: '#C084FC',
-      desc: 'ปลุกอาณาเขตมหาพฤกษาค้างบนกระดาน 3 เทิร์น ศัตรูในวงโดนรากไม้ตรึง ส่วนเพื่อนที่เริ่มเทิร์นในวงฟื้นฟู 1D6 HP',
+      desc: 'ปลุกอาณาเขตมหาพฤกษาค้างบนกระดาน 3 เทิร์น ศัตรูในวงโดนรากไม้ตรึงถาวรจนกว่าจะสลัดหลุด (หากสลัดหลุดแล้วยังจบเทิร์นในวงจะโดนรัดซ้ำทันที · นาเดียตีโดนแน่นอน/ผู้อื่นได้ AVS) ส่วนเพื่อนที่เริ่มเทิร์นในวงฟื้นฟู 1D6 HP',
     },
   ],
 };

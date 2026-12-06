@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { SOCKET_EVENTS } from '../../shared/socketEvents.js';
+import { appendLogs, breakAegisDomeFocus, createLogEntry } from '../engines/combatEngine.js';
 import {
   BOARD_CONFIG,
   findShortestPathFt,
@@ -304,9 +305,49 @@ export function registerMapSocket(io, socket) {
           'tokens.$.row': safeRow,
         };
 
+        const movedAnyTile =
+          Math.round(safeCol) !== Math.round(existing.col) ||
+          Math.round(safeRow) !== Math.round(existing.row);
+        let domeBrokenOnMove = false;
+        let brokenDomeTokens = null;
+        if (movedAnyTile && !isPrepMode && !(bypass && socket.data.isGM)) {
+          const nextZones = Array.isArray(map.zones) ? map.zones.map((z) => ({ ...z })) : [];
+          const moverClone = {
+            ...existing,
+            col: safeCol,
+            row: safeRow,
+            statuses: (existing.statuses || []).map((s) => ({ ...s })),
+          };
+          const focusRes = breakAegisDomeFocus(moverClone, nextZones, 'เคลื่อนที่ออกจากตำแหน่งโฟกัส');
+          if (focusRes.broken) {
+            domeBrokenOnMove = true;
+            updateSet['tokens.$.statuses'] = moverClone.statuses;
+            updateSet.zones = nextZones;
+            map.zones = nextZones;
+            brokenDomeTokens = (map.tokens || []).map((t) =>
+              t.id === tokenId ? moverClone : t
+            );
+            if (combat) {
+              appendLogs(
+                combat,
+                createLogEntry({
+                  type: 'system',
+                  actorName: existing.name,
+                  actorColor: existing.color || '#3BAD82',
+                  title: `🛡️ ${existing.name} เคลื่อนที่ — ${focusRes.removedDomeNames.join(', ')} สลายทันที!`,
+                  detail: 'เสียสมาธิจากการโฟกัสโล่คุ้มกันเมื่อเดินเปลี่ยนช่อง',
+                })
+              );
+              combat.markModified('logs');
+              await combat.save();
+              updatedCombatState = combat.toObject();
+            }
+          }
+        }
+
         let nextExplored = null;
         if (map.visionMode === 'dynamic' && (existing.role === 'hero' || Number(existing.lightRadiusFt || 0) > 0)) {
-          const movedTokens = (map.tokens || []).map((t) =>
+          const movedTokens = (brokenDomeTokens || map.tokens || []).map((t) =>
             t.id === tokenId ? { ...t, col: safeCol, row: safeRow } : t
           );
           const merged = computeMergedExploredTiles(map, movedTokens);
@@ -326,6 +367,13 @@ export function registerMapSocket(io, socket) {
           col: safeCol,
           row: safeRow,
         });
+
+        if (domeBrokenOnMove && brokenDomeTokens) {
+          io.to(sceneChannel).emit(SOCKET_EVENTS.TOKEN_UPDATE, {
+            tokens: brokenDomeTokens,
+            zones: map.zones || [],
+          });
+        }
 
         if (nextExplored) {
           io.to(sceneChannel).emit(VISION_EVENTS.EXPLORED_UPDATE, {

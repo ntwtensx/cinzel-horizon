@@ -349,29 +349,34 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
     if (activeSet.size === 0) return;
 
     const layer = root.getLayer();
-    const hasElectric = activeSet.has('conductive') || activeSet.has('shackled');
+    const isConductive = activeSet.has('conductive');
     const isShackled = activeSet.has('shackled');
     const isEnsnared = activeSet.has('ensnared');
     const isChanneling = activeSet.has('channeling');
+    const isAegisFocus = activeSet.has('aegis_focus');
     const isStealth = activeSet.has('stealth');
     const isShadowEvade = activeSet.has('shadow_evasion') || activeSet.has('evading');
     const isAstralStasis = activeSet.has('astral_stasis');
     const isValor = activeSet.has('valor_avs');
-    const isDazed = activeSet.has('mesmerized') || activeSet.has('stunned');
+    const isStunned = activeSet.has('stunned');
+    const isMesmerized = activeSet.has('mesmerized');
     const isPoisoned = activeSet.has('poisoned');
     const isBurning = activeSet.has('burning');
     const isFrightened = activeSet.has('frightened');
     const isSundered = activeSet.has('sundered');
 
     if (
-      !hasElectric &&
+      !isConductive &&
+      !isShackled &&
       !isEnsnared &&
       !isChanneling &&
+      !isAegisFocus &&
       !isStealth &&
       !isShadowEvade &&
       !isAstralStasis &&
       !isValor &&
-      !isDazed &&
+      !isStunned &&
+      !isMesmerized &&
       !isPoisoned &&
       !isBurning &&
       !isFrightened &&
@@ -382,45 +387,121 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
 
     const updaters = [];
 
+    // 1. ENSNARED (เขียวมรกต #10B981): เถาวัลย์หนาม 3 ชั้นพันรัดตัว + หนามมรกต 6 จุด
     if (isEnsnared) {
       const vineGroup = new Konva.Group();
-      for (let k = 0; k < 2; k++) {
+      const vineColors = ['#059669', '#10B981', '#6EE7B7'];
+      for (let k = 0; k < 3; k++) {
         const pts = [];
-        for (let i = 0; i <= 24; i++) {
-          const a = (i / 24) * Math.PI * 2 + k * Math.PI;
-          const wave = Math.sin(i * 1.45) * 2.8;
-          const r = radius + 2 + wave;
+        const phase = (k / 3) * Math.PI * 2;
+        for (let i = 0; i <= 28; i++) {
+          const a = (i / 28) * Math.PI * 2 + phase;
+          const wave = Math.sin(i * 2.1 + k * 1.4) * (k === 2 ? 2.2 : 3.4);
+          const r = radius + (k - 0.3) * 2.2 + wave;
           pts.push(Math.cos(a) * r, Math.sin(a) * r);
         }
         vineGroup.add(
           new Konva.Line({
             points: pts,
             closed: true,
-            tension: 0.45,
-            stroke: k === 0 ? '#34D399' : '#A4D0C1',
-            strokeWidth: k === 0 ? 3.2 : 1.8,
-            dash: k === 1 ? [5, 5] : undefined,
+            tension: 0.48,
+            stroke: vineColors[k],
+            strokeWidth: k === 1 ? 3.4 : k === 0 ? 2.6 : 1.5,
+            opacity: k === 2 ? 0.85 : 0.95,
             globalCompositeOperation: 'lighter',
             perfectDrawEnabled: false,
           })
         );
       }
+      for (let b = 0; b < 2; b++) {
+        const sign = b === 0 ? 1 : -1;
+        vineGroup.add(
+          new Konva.Line({
+            points: [-radius * 0.86, sign * radius * 0.42, 0, sign * -radius * 0.12, radius * 0.86, sign * -radius * 0.46],
+            tension: 0.5,
+            stroke: b === 0 ? '#34D399' : '#10B981',
+            strokeWidth: 2.3,
+            opacity: 0.82,
+            globalCompositeOperation: 'lighter',
+            perfectDrawEnabled: false,
+          })
+        );
+      }
+      const thorns = [];
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const thorn = new Konva.RegularPolygon({
+          sides: 3,
+          radius: i % 2 === 0 ? 4.4 : 3.5,
+          x: Math.cos(a) * (radius + 5.5),
+          y: Math.sin(a) * (radius + 5.5),
+          rotation: (a * 180) / Math.PI + 90,
+          fill: i % 2 === 0 ? '#A7F3D0' : '#34D399',
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        vineGroup.add(thorn);
+        thorns.push(thorn);
+      }
       root.add(vineGroup);
       updaters.push((t) => {
-        const pulse = 0.98 + Math.sin(t * 0.004) * 0.04;
-        vineGroup.scale({ x: pulse, y: pulse });
-        vineGroup.rotation((t / 1000) * 14);
+        const sec = t / 1000;
+        const grip = 0.96 + Math.sin(sec * 3.8) * 0.045;
+        vineGroup.scale({ x: grip, y: grip });
+        vineGroup.rotation(Math.sin(sec * 1.3) * 8);
+        for (let i = 0; i < thorns.length; i++) {
+          thorns[i].opacity(0.65 + (Math.sin(sec * 5 + i) + 1) * 0.18);
+        }
       });
     }
 
-    if (hasElectric) {
+    // 2. SHACKLED (ทองสายฟ้า #FACC15): กรงโซ่แปดเหลี่ยม + หมุดตรึง 4 มุม + สายฟ้าฟาดขัง
+    if (isShackled) {
+      const cageGroup = new Konva.Group();
+      const outerCage = new Konva.RegularPolygon({
+        sides: 8,
+        radius: radius + 7,
+        stroke: '#FACC15',
+        strokeWidth: 2.6,
+        dash: [8, 4],
+        opacity: 0.92,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      const innerChain = new Konva.Circle({
+        radius: radius + 2.5,
+        stroke: '#FEF08A',
+        strokeWidth: 1.6,
+        dash: [3, 5],
+        opacity: 0.78,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      cageGroup.add(outerCage, innerChain);
+      const anchors = [];
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const pin = new Konva.RegularPolygon({
+          sides: 4,
+          radius: 4.5,
+          x: Math.cos(a) * (radius + 7),
+          y: Math.sin(a) * (radius + 7),
+          fill: '#FFFBEB',
+          stroke: '#FACC15',
+          strokeWidth: 1.5,
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        cageGroup.add(pin);
+        anchors.push(pin);
+      }
+      root.add(cageGroup);
       const bolts = [];
-      const count = isShackled ? 3 : 2;
-      for (let i = 0; i < count; i++) {
+      for (let i = 0; i < 3; i++) {
         const arc = new Konva.Line({
           points: [0, 0, 0, 0],
-          stroke: i === 0 ? '#FFFBEB' : '#FFD758',
-          strokeWidth: i === 0 ? 2 : 2.8,
+          stroke: i === 0 ? '#FFFFFF' : '#FACC15',
+          strokeWidth: i === 0 ? 1.8 : 2.8,
           lineCap: 'round',
           opacity: 0,
           globalCompositeOperation: 'lighter',
@@ -429,42 +510,143 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
         root.add(arc);
         bolts.push(arc);
       }
-
-      let lockRing = null;
-      if (isShackled) {
-        lockRing = new Konva.Circle({
-          radius: radius + 4,
-          stroke: '#FFD758',
-          strokeWidth: 2,
-          dash: [6, 5],
-          opacity: 0.85,
-          globalCompositeOperation: 'lighter',
-          perfectDrawEnabled: false,
-        });
-        root.add(lockRing);
-      }
-
       let lastZap = 0;
       updaters.push((t) => {
-        if (lockRing) lockRing.rotation(-(t / 1000) * 32);
-        if (t - lastZap > (isShackled ? 150 : 240)) {
+        const sec = t / 1000;
+        outerCage.rotation(-sec * 26);
+        innerChain.rotation(sec * 42);
+        for (let i = 0; i < anchors.length; i++) {
+          const sc = 0.85 + Math.sin(sec * 8 + i) * 0.2;
+          anchors[i].scale({ x: sc, y: sc });
+        }
+        if (t - lastZap > 135) {
           lastZap = t;
           for (const b of bolts) {
             const a0 = Math.random() * Math.PI * 2;
-            const span = 0.75 + Math.random() * 0.9;
+            const span = 1.1 + Math.random() * 1.1;
             const pts = [];
-            for (let s = 0; s <= 4; s++) {
-              const a = a0 + (span * s) / 4;
-              const rr = radius + 2 + (Math.random() - 0.5) * 8;
+            for (let s = 0; s <= 5; s++) {
+              const a = a0 + (span * s) / 5;
+              const rr = radius + 3 + (Math.random() - 0.5) * 9;
               pts.push(Math.cos(a) * rr, Math.sin(a) * rr);
             }
             b.points(pts);
             b.opacity(0.95);
           }
         } else {
-          for (const b of bolts) {
-            b.opacity(Math.max(0, b.opacity() - 0.09));
+          for (const b of bolts) b.opacity(Math.max(0, b.opacity() - 0.1));
+        }
+      });
+    }
+
+    // 3. CONDUCTIVE (ฟ้าไซอัน #38BDF8): ประจุไอออนโคจร + ประกายไฟฟ้าระยิบ
+    if (isConductive) {
+      const staticRing = new Konva.Circle({
+        radius: radius + 4,
+        stroke: '#38BDF8',
+        strokeWidth: 1.8,
+        dash: [4, 7],
+        opacity: 0.72,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      root.add(staticRing);
+      const ions = [];
+      for (let i = 0; i < 3; i++) {
+        const ion = new Konva.Circle({
+          radius: 3,
+          fill: i === 0 ? '#E0F2FE' : '#38BDF8',
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        root.add(ion);
+        ions.push({ node: ion, phase: (i / 3) * Math.PI * 2 });
+      }
+      const sparks = [];
+      for (let i = 0; i < 2; i++) {
+        const sp = new Konva.Line({
+          points: [0, 0, 0, 0],
+          stroke: i === 0 ? '#E0F2FE' : '#0EA5E9',
+          strokeWidth: i === 0 ? 1.5 : 2.3,
+          lineCap: 'round',
+          opacity: 0,
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        root.add(sp);
+        sparks.push(sp);
+      }
+      let lastSpark = 0;
+      updaters.push((t) => {
+        const sec = t / 1000;
+        staticRing.rotation(sec * 55);
+        for (const ion of ions) {
+          const a = sec * 3.2 + ion.phase;
+          ion.node.position({ x: Math.cos(a) * (radius + 5), y: Math.sin(a) * (radius + 5) });
+        }
+        if (t - lastSpark > 210) {
+          lastSpark = t;
+          for (const sp of sparks) {
+            const a0 = Math.random() * Math.PI * 2;
+            const pts = [];
+            for (let s = 0; s <= 4; s++) {
+              const a = a0 + s * 0.28;
+              const rr = radius * (0.65 + Math.random() * 0.55);
+              pts.push(Math.cos(a) * rr, Math.sin(a) * rr);
+            }
+            sp.points(pts);
+            sp.opacity(0.92);
           }
+        } else {
+          for (const sp of sparks) sp.opacity(Math.max(0, sp.opacity() - 0.09));
+        }
+      });
+    }
+
+    // 4. AEGIS FOCUS (มรกต-ทอง #3BAD82/#EAB37B): วงแหวนสมาธิโฟกัสม่านดาราเอลิเซีย
+    if (isAegisFocus) {
+      const focusOuter = new Konva.RegularPolygon({
+        sides: 6,
+        radius: radius + 7.5,
+        stroke: '#3BAD82',
+        strokeWidth: 2,
+        dash: [9, 5],
+        opacity: 0.85,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      const focusInner = new Konva.Circle({
+        radius: radius + 3.5,
+        stroke: '#EAB37B',
+        strokeWidth: 1.4,
+        dash: [4, 4],
+        opacity: 0.72,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      const focusMotes = [];
+      for (let i = 0; i < 3; i++) {
+        const m = new Konva.Star({
+          numPoints: 4,
+          innerRadius: 1.4,
+          outerRadius: 4.2,
+          fill: i === 0 ? '#FFFBEB' : '#EAB37B',
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        root.add(m);
+        focusMotes.push({ node: m, phase: (i / 3) * Math.PI * 2 });
+      }
+      root.add(focusOuter, focusInner);
+      updaters.push((t) => {
+        const sec = t / 1000;
+        focusOuter.rotation(sec * 18);
+        focusInner.rotation(-sec * 26);
+        focusOuter.opacity(0.65 + (Math.sin(sec * 3) + 1) * 0.14);
+        for (const m of focusMotes) {
+          const a = sec * 1.4 + m.phase;
+          m.node.position({ x: Math.cos(a) * (radius + 7.5), y: Math.sin(a) * (radius + 7.5) });
+          m.node.rotation(sec * 80);
         }
       });
     }
@@ -497,21 +679,13 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
         fillAfterStrokeEnabled: true,
       });
       root.add(wave, note1, note2);
-
       updaters.push((t) => {
         const p = (t % 1400) / 1400;
         wave.radius(radius + 2 + p * 18);
         wave.opacity((1 - p) * 0.75);
-
         const sec = t / 1000;
-        note1.position({
-          x: Math.cos(sec * 2.2) * (radius + 9) - 5,
-          y: Math.sin(sec * 2.2) * (radius + 6) - 10,
-        });
-        note2.position({
-          x: Math.cos(sec * 2.2 + Math.PI) * (radius + 9) - 5,
-          y: Math.sin(sec * 2.2 + Math.PI) * (radius + 6) - 10,
-        });
+        note1.position({ x: Math.cos(sec * 2.2) * (radius + 9) - 5, y: Math.sin(sec * 2.2) * (radius + 6) - 10 });
+        note2.position({ x: Math.cos(sec * 2.2 + Math.PI) * (radius + 9) - 5, y: Math.sin(sec * 2.2 + Math.PI) * (radius + 6) - 10 });
       });
     }
 
@@ -535,10 +709,7 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
           const sec = t / 1000;
           for (const pf of puffs) {
             const ang = sec * 0.85 + pf.phase;
-            pf.node.position({
-              x: Math.cos(ang) * (radius * 0.78),
-              y: Math.sin(ang) * (radius * 0.78),
-            });
+            pf.node.position({ x: Math.cos(ang) * (radius * 0.78), y: Math.sin(ang) * (radius * 0.78) });
             pf.node.opacity(0.32 + (Math.sin(sec * 2 + pf.phase) + 1) * 0.16);
           }
         });
@@ -565,7 +736,6 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
         perfectDrawEnabled: false,
       });
       root.add(evadeRing, evadeInner);
-
       updaters.push((t) => {
         const sec = t / 1000;
         evadeRing.rotation(sec * 95);
@@ -574,22 +744,24 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       });
     }
 
+    // 5. ASTRAL STASIS (คราม-ทอง #818CF8/#EAB37B): กรอบผลึกแปดเหลี่ยมผนึกกาลเวลา
     if (isAstralStasis) {
-      const outerSeal = new Konva.Circle({
-        radius: radius + 6,
-        stroke: '#EAB37B',
-        strokeWidth: 2.4,
-        dash: [7, 5],
-        opacity: 0.9,
+      const crystalPrism = new Konva.RegularPolygon({
+        sides: 8,
+        radius: radius + 8,
+        stroke: '#818CF8',
+        strokeWidth: 2.5,
+        fill: 'rgba(129, 140, 248, 0.1)',
+        opacity: 0.92,
         globalCompositeOperation: 'lighter',
         perfectDrawEnabled: false,
       });
-      const innerSeal = new Konva.Circle({
-        radius: radius + 2,
-        stroke: '#3BAD82',
+      const chronoRing = new Konva.Circle({
+        radius: radius + 3.5,
+        stroke: '#EAB37B',
         strokeWidth: 1.8,
-        dash: [3, 4],
-        opacity: 0.8,
+        dash: [2, 6],
+        opacity: 0.88,
         globalCompositeOperation: 'lighter',
         perfectDrawEnabled: false,
       });
@@ -598,29 +770,24 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
         const star = new Konva.Star({
           numPoints: 4,
           innerRadius: 1.8,
-          outerRadius: 5.2,
-          fill: i % 2 === 0 ? '#EAB37B' : '#FFFBEB',
+          outerRadius: 5.5,
+          fill: i % 2 === 0 ? '#EAB37B' : '#C7D2FE',
           globalCompositeOperation: 'lighter',
           perfectDrawEnabled: false,
         });
         root.add(star);
         sealStars.push({ node: star, angle: (i / 4) * Math.PI * 2 });
       }
-      root.add(outerSeal, innerSeal);
-
+      root.add(crystalPrism, chronoRing);
       updaters.push((t) => {
         const sec = t / 1000;
-        outerSeal.rotation(sec * 24);
-        innerSeal.rotation(-sec * 36);
-        const pulse = 0.72 + (Math.sin(sec * 4) + 1) * 0.14;
-        outerSeal.opacity(pulse);
+        crystalPrism.rotation(sec * 16);
+        chronoRing.rotation(-sec * 38);
+        crystalPrism.opacity(0.72 + (Math.sin(sec * 3.5) + 1) * 0.14);
         for (const s of sealStars) {
-          const a = s.angle + sec * 0.42;
-          s.node.position({
-            x: Math.cos(a) * (radius + 6),
-            y: Math.sin(a) * (radius + 6),
-          });
-          s.node.rotation(sec * 90);
+          const a = s.angle + sec * 0.35;
+          s.node.position({ x: Math.cos(a) * (radius + 8), y: Math.sin(a) * (radius + 8) });
+          s.node.rotation(sec * 75);
         }
       });
     }
@@ -640,98 +807,199 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       });
     }
 
-    if (isDazed) {
-      const stars = [];
-      for (let i = 0; i < 3; i++) {
+    // 6. STUNNED (เหลืองอำพัน #FBBF24): วงแหวนมึนเอียงเหนือหัว + ดาว 4 แฉกหมุนวน
+    if (isStunned) {
+      const haloPts = [];
+      for (let i = 0; i <= 24; i++) {
+        const a = (i / 24) * Math.PI * 2;
+        haloPts.push(Math.cos(a) * (radius * 0.78), -radius * 0.66 + Math.sin(a) * 6.5);
+      }
+      const stunHalo = new Konva.Line({
+        points: haloPts,
+        closed: true,
+        stroke: '#FBBF24',
+        strokeWidth: 1.8,
+        dash: [5, 4],
+        opacity: 0.78,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      root.add(stunHalo);
+      const stunStars = [];
+      for (let i = 0; i < 4; i++) {
         const st = new Konva.Star({
           numPoints: 4,
-          innerRadius: 1.8,
-          outerRadius: 4.8,
-          fill: i % 2 === 0 ? '#FACC15' : '#C084FC',
+          innerRadius: 1.6,
+          outerRadius: i % 2 === 0 ? 5.6 : 4.2,
+          fill: i % 2 === 0 ? '#FDE047' : '#FFFBEB',
           globalCompositeOperation: 'lighter',
           perfectDrawEnabled: false,
         });
         root.add(st);
-        stars.push({ node: st, phase: (i / 3) * Math.PI * 2 });
+        stunStars.push({ node: st, phase: (i / 4) * Math.PI * 2 });
       }
       updaters.push((t) => {
         const sec = t / 1000;
-        for (const st of stars) {
-          const a = sec * 3.4 + st.phase;
-          st.node.position({
-            x: Math.cos(a) * (radius * 0.68),
-            y: -radius * 0.65 + Math.sin(a) * 5,
-          });
-          st.node.rotation(sec * 160);
+        stunHalo.opacity(0.55 + (Math.sin(sec * 6) + 1) * 0.2);
+        for (const st of stunStars) {
+          const a = sec * 4.2 + st.phase;
+          st.node.position({ x: Math.cos(a) * (radius * 0.8), y: -radius * 0.66 + Math.sin(a) * 6.5 });
+          st.node.rotation(sec * 210);
         }
       });
     }
 
+    // 7. MESMERIZED (ชมพูมาเจนต้า #E879F9): เกลียวสะกดจิตคู่หมุนสวนทาง + เกล็ดมนต์
+    if (isMesmerized) {
+      const spiralGroup = new Konva.Group();
+      for (let arm = 0; arm < 2; arm++) {
+        const pts = [];
+        const offset = arm * Math.PI;
+        for (let i = 0; i <= 26; i++) {
+          const p = i / 26;
+          const a = offset + p * Math.PI * 2.5;
+          const rr = 4 + p * (radius + 5);
+          pts.push(Math.cos(a) * rr, Math.sin(a) * rr);
+        }
+        spiralGroup.add(
+          new Konva.Line({
+            points: pts,
+            tension: 0.45,
+            stroke: arm === 0 ? '#E879F9' : '#F5D0FE',
+            strokeWidth: arm === 0 ? 2.4 : 1.6,
+            opacity: 0.82,
+            globalCompositeOperation: 'lighter',
+            perfectDrawEnabled: false,
+          })
+        );
+      }
+      root.add(spiralGroup);
+      const charmMotes = [];
+      for (let i = 0; i < 3; i++) {
+        const dm = new Konva.RegularPolygon({
+          sides: 4,
+          radius: 3.4,
+          fill: i % 2 === 0 ? '#D946EF' : '#F5D0FE',
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        root.add(dm);
+        charmMotes.push({ node: dm, phase: (i / 3) * Math.PI * 2 });
+      }
+      updaters.push((t) => {
+        const sec = t / 1000;
+        spiralGroup.rotation(sec * 72);
+        const pulse = 0.92 + Math.sin(sec * 3.5) * 0.08;
+        spiralGroup.scale({ x: pulse, y: pulse });
+        for (const m of charmMotes) {
+          const a = -sec * 2.4 + m.phase;
+          m.node.position({ x: Math.cos(a) * (radius + 6), y: Math.sin(a) * (radius + 6) });
+          m.node.opacity(0.45 + (Math.sin(sec * 5 + m.phase) + 1) * 0.26);
+        }
+      });
+    }
+
+    // 8. POISONED (เขียวมะนาว #84CC16): หมอกกรด + ฟองพิษลอยขยาย
     if (isPoisoned) {
       const poisonMist = getAuraMistSprite('#84CC16');
+      const toxicRing = new Konva.Circle({
+        radius: radius + 2.5,
+        stroke: '#84CC16',
+        strokeWidth: 2,
+        dash: [6, 6],
+        opacity: 0.72,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      root.add(toxicRing);
       const bubbles = [];
-      for (let i = 0; i < 4; i++) {
-        if (poisonMist) {
+      for (let i = 0; i < 5; i++) {
+        if (poisonMist && i < 3) {
           const puff = new Konva.Image({
             image: poisonMist,
-            width: 28,
-            height: 28,
-            offsetX: 14,
-            offsetY: 14,
-            opacity: 0.45,
+            width: 30,
+            height: 30,
+            offsetX: 15,
+            offsetY: 15,
+            opacity: 0.48,
           });
           root.add(puff);
-          bubbles.push({ node: puff, phase: (i / 4) * Math.PI * 2, isBubble: false });
+          bubbles.push({ node: puff, phase: (i / 3) * Math.PI * 2, isBubble: false });
         }
         const dot = new Konva.Circle({
-          radius: 2.8,
-          fill: i % 2 === 0 ? '#A3E635' : '#4ADE80',
+          radius: 3.1,
+          fill: i % 2 === 0 ? '#A3E635' : '#4D7C0F',
+          stroke: '#ECFCCB',
+          strokeWidth: 0.9,
           globalCompositeOperation: 'lighter',
           perfectDrawEnabled: false,
         });
         root.add(dot);
-        bubbles.push({ node: dot, phase: (i / 4) * Math.PI * 2 + 0.6, isBubble: true });
+        bubbles.push({ node: dot, phase: i / 5, isBubble: true });
       }
       updaters.push((t) => {
         const sec = t / 1000;
+        toxicRing.rotation(-sec * 22);
         for (const b of bubbles) {
           if (b.isBubble) {
-            const cycle = ((sec * 0.75 + b.phase) % 1);
+            const cycle = (sec * 0.85 + b.phase) % 1;
+            const sc = 0.55 + cycle * 0.85;
             b.node.position({
-              x: Math.cos(b.phase * 2.1 + sec) * (radius * 0.68),
-              y: radius * 0.45 - cycle * (radius * 1.35),
+              x: Math.sin(b.phase * 14 + sec * 2.2) * (radius * 0.72),
+              y: radius * 0.62 - cycle * (radius * 1.48),
             });
-            b.node.opacity(Math.sin(cycle * Math.PI) * 0.9);
+            b.node.scale({ x: sc, y: sc });
+            b.node.opacity(Math.sin(cycle * Math.PI) * 0.92);
           } else {
-            const ang = sec * 0.7 + b.phase;
+            const ang = sec * 0.65 + b.phase;
             b.node.position({
-              x: Math.cos(ang) * (radius * 0.76),
-              y: Math.sin(ang) * (radius * 0.76),
+              x: Math.cos(ang) * (radius * 0.68),
+              y: radius * 0.35 + Math.sin(ang) * (radius * 0.36),
             });
-            b.node.opacity(0.32 + (Math.sin(sec * 2.4 + b.phase) + 1) * 0.16);
+            b.node.opacity(0.32 + (Math.sin(sec * 2.6 + b.phase) + 1) * 0.16);
           }
         }
       });
     }
 
+    // 9. BURNING (ส้มเพลิง-แดง #F97316/#EF4444): เปลวไฟหลายยอดลุกโชน + สะเก็ดถ่าน
     if (isBurning) {
-      const fireRing = new Konva.Circle({
-        radius: radius + 3,
-        stroke: '#FB923C',
-        strokeWidth: 2.2,
-        dash: [8, 5],
-        opacity: 0.8,
+      const scorchRing = new Konva.Circle({
+        radius: radius + 3.5,
+        stroke: '#EF4444',
+        strokeWidth: 2.4,
+        dash: [9, 4],
+        opacity: 0.84,
         globalCompositeOperation: 'lighter',
         perfectDrawEnabled: false,
       });
-      root.add(fireRing);
+      root.add(scorchRing);
+      const flames = [];
+      for (let i = 0; i < 6; i++) {
+        const a = (i / 6) * Math.PI * 2;
+        const fx = Math.cos(a) * (radius * 0.78);
+        const fy = Math.sin(a) * (radius * 0.68);
+        const tongue = new Konva.Line({
+          points: [fx - 4, fy + 4, fx, fy - 11, fx + 4, fy + 4],
+          closed: true,
+          tension: 0.45,
+          fill: i % 2 === 0 ? '#F97316' : '#EF4444',
+          stroke: '#FEF08A',
+          strokeWidth: 0.9,
+          opacity: 0.88,
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        root.add(tongue);
+        flames.push({ node: tongue, phase: i * 1.15 });
+      }
       const embers = [];
       for (let i = 0; i < 5; i++) {
         const em = new Konva.Star({
           numPoints: 4,
-          innerRadius: 1.5,
-          outerRadius: 4.6,
-          fill: i % 2 === 0 ? '#F97316' : '#FEF08A',
+          innerRadius: 1.4,
+          outerRadius: 4.5,
+          fill: i % 2 === 0 ? '#FEF08A' : '#FB923C',
           globalCompositeOperation: 'lighter',
           perfectDrawEnabled: false,
         });
@@ -740,53 +1008,109 @@ function LiveStatusAura({ statusKey, radius, isDead }) {
       }
       updaters.push((t) => {
         const sec = t / 1000;
-        fireRing.rotation(sec * 48);
-        fireRing.opacity(0.45 + (Math.sin(sec * 7) + 1) * 0.24);
+        scorchRing.rotation(sec * 58);
+        scorchRing.opacity(0.5 + (Math.sin(sec * 9) + 1) * 0.22);
+        for (const f of flames) {
+          const flick = 0.8 + Math.sin(sec * 12 + f.phase) * 0.26;
+          f.node.scaleY(flick);
+          f.node.opacity(0.62 + (Math.sin(sec * 10 + f.phase) + 1) * 0.18);
+        }
         for (const em of embers) {
-          const cycle = (sec * 1.15 + em.phase) % 1;
+          const cycle = (sec * 1.25 + em.phase) % 1;
           em.node.position({
-            x: Math.sin(em.phase * 12 + sec * 3.5) * (radius * 0.74),
-            y: radius * 0.55 - cycle * (radius * 1.6),
+            x: Math.sin(em.phase * 13 + sec * 4.2) * (radius * 0.78),
+            y: radius * 0.55 - cycle * (radius * 1.75),
           });
-          em.node.rotation(sec * 140);
-          em.node.opacity(Math.sin(cycle * Math.PI) * 0.95);
+          em.node.rotation(sec * 180);
+          em.node.opacity(Math.sin(cycle * Math.PI) * 0.96);
         }
       });
     }
 
+    // 10. FRIGHTENED (ม่วงเข้ม #8B5CF6): หนามฝันร้ายสั่นระริก + คลื่นเงาหลอน
     if (isFrightened) {
-      const fearRing = new Konva.Circle({
-        radius: radius + 4.5,
-        stroke: '#C084FC',
-        strokeWidth: 2,
-        dash: [4, 6],
-        opacity: 0.78,
+      const dreadPts = [];
+      for (let i = 0; i <= 16; i++) {
+        const a = (i / 16) * Math.PI * 2;
+        const rr = i % 2 === 0 ? radius + 8.5 : radius + 1.5;
+        dreadPts.push(Math.cos(a) * rr, Math.sin(a) * rr);
+      }
+      const dreadStar = new Konva.Line({
+        points: dreadPts,
+        closed: true,
+        stroke: '#8B5CF6',
+        strokeWidth: 2.2,
+        opacity: 0.86,
         globalCompositeOperation: 'lighter',
         perfectDrawEnabled: false,
       });
-      root.add(fearRing);
+      const dreadPulse = new Konva.Circle({
+        radius: radius + 4,
+        stroke: '#DDD6FE',
+        strokeWidth: 1.4,
+        dash: [3, 6],
+        opacity: 0.65,
+        globalCompositeOperation: 'lighter',
+        perfectDrawEnabled: false,
+      });
+      root.add(dreadStar, dreadPulse);
       updaters.push((t) => {
         const sec = t / 1000;
-        fearRing.radius(radius + 3.5 + Math.sin(sec * 9) * 2.2);
-        fearRing.rotation(-sec * 40);
-        fearRing.opacity(0.42 + (Math.sin(sec * 6) + 1) * 0.24);
+        dreadStar.position({ x: Math.sin(sec * 34) * 1.6, y: Math.cos(sec * 29) * 1.6 });
+        dreadStar.rotation(Math.sin(sec * 15) * 6);
+        dreadStar.opacity(0.55 + (Math.sin(sec * 9) + 1) * 0.22);
+        const p = (t % 950) / 950;
+        dreadPulse.radius(radius + 2 + p * 12);
+        dreadPulse.opacity((1 - p) * 0.7);
       });
     }
 
+    // 11. SUNDERED (แดงเกราะแตก #EF4444): รอยร้าวแฉก 4 มุมแตกกระจาย
     if (isSundered) {
-      const crackRing = new Konva.Circle({
-        radius: radius + 2.5,
-        stroke: '#F87171',
+      const fractureGroup = new Konva.Group();
+      const brokenRing = new Konva.Circle({
+        radius: radius + 3.5,
+        stroke: '#EF4444',
         strokeWidth: 2.6,
-        dash: [11, 7],
-        opacity: 0.85,
+        dash: [12, 8, 5, 7],
+        opacity: 0.88,
         globalCompositeOperation: 'lighter',
         perfectDrawEnabled: false,
       });
-      root.add(crackRing);
+      fractureGroup.add(brokenRing);
+      const cracks = [];
+      for (let i = 0; i < 4; i++) {
+        const a = (i / 4) * Math.PI * 2 + Math.PI / 4;
+        const ca = Math.cos(a);
+        const sa = Math.sin(a);
+        const crack = new Konva.Line({
+          points: [
+            ca * (radius - 3),
+            sa * (radius - 3),
+            ca * (radius + 4) - sa * 3.5,
+            sa * (radius + 4) + ca * 3.5,
+            ca * (radius + 10.5),
+            sa * (radius + 10.5),
+          ],
+          stroke: i % 2 === 0 ? '#FCA5A5' : '#EF4444',
+          strokeWidth: 2.2,
+          lineCap: 'round',
+          lineJoin: 'miter',
+          globalCompositeOperation: 'lighter',
+          perfectDrawEnabled: false,
+        });
+        fractureGroup.add(crack);
+        cracks.push({ node: crack, dx: ca, dy: sa, phase: i * 1.4 });
+      }
+      root.add(fractureGroup);
       updaters.push((t) => {
         const sec = t / 1000;
-        crackRing.opacity(0.45 + (Math.sin(sec * 4.5) + 1) * 0.25);
+        brokenRing.opacity(0.55 + (Math.sin(sec * 5.5) + 1) * 0.22);
+        for (const c of cracks) {
+          const shift = (Math.sin(sec * 5 + c.phase) + 1) * 1.5;
+          c.node.position({ x: c.dx * shift, y: c.dy * shift });
+          c.node.opacity(0.65 + (Math.sin(sec * 6 + c.phase) + 1) * 0.18);
+        }
       });
     }
 

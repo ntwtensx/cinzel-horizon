@@ -293,13 +293,21 @@ export default function ActionHotbar({ character, isMobile = false, onExpandedCh
     ? getDisplayTokenName(currentEntryToken, false)
     : currentEntry?.name || '...';
 
+  const isSelectedNadiaEnsnared = Boolean(
+    selectedToken &&
+      areTokensEnemies(myToken, selectedToken, pvpMode) &&
+      (selectedToken.statuses || []).some(
+        (s) => s.id === 'ensnared' && (s.nadiaEnsnare || s.sourceCharacterId === 'nadia')
+      )
+  );
   const hasAutoAvs =
     myStatuses.some((s) => s.id === 'valor_avs' || s.id === 'stealth') ||
     Boolean(
       selectedToken &&
         areTokensEnemies(myToken, selectedToken, pvpMode) &&
         (selectedToken.statuses || []).some((s) => s.id === 'conductive')
-    );
+    ) ||
+    (myToken.characterId !== 'nadia' && isSelectedNadiaEnsnared);
   const hasAutoDis = Boolean(
     selectedToken &&
       areTokensEnemies(myToken, selectedToken, pvpMode) &&
@@ -326,7 +334,7 @@ export default function ActionHotbar({ character, isMobile = false, onExpandedCh
     }
 
     if (ability.roll?.effectType === 'aegis_dome' && ability.flags?.maxOneDome && hasActiveDome) {
-      return 'ม่านดารากาลพิทักษ์เดิมยังทำงานอยู่ ไม่สามารถสร้างซ้อนได้';
+      return 'ม่านดารากาลพิทักษ์เดิมยังทำงานอยู่ (กำลังโฟกัสค้างอยู่ — เดินหรือใช้สกิลอื่นเพื่อยกเลิก)';
     }
 
     const costMeta = formatAbilityCost(ability, myToken);

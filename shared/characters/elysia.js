@@ -86,10 +86,10 @@ export const elysia = {
       cost: { type: 'energy', amount: 2 },
       targeting: { shape: 'self_aura', radiusFt: 2, affects: 'allies' },
       roll: { casterStat: 'INT', contestedStat: null, effectDice: null, effectType: 'aegis_dome' },
-      duration: { type: 'persistent_dome' },
-      flags: { maxOneDome: true },
+      duration: { type: 'focus_dome' },
+      flags: { maxOneDome: true, requiresFocus: true },
       vfxColor: '#3BAD82',
-      desc: 'กางโดมโล่ดารา 5×5 รอบตัว ทอย 1D20+INT เป็นค่า AC โล่ ปกป้องทุกคนข้างในจนกว่าจะถูกทำลาย (หากศัตรูตีทะลุ AC โดมจะแตกแต่รับดาเมจแทนทั้งหมด ห้ามเสกซ้ำขณะโดมเดิมยังอยู่)',
+      desc: 'กางโดมโล่ดารา 5×5 รอบตัว ทอย 1D20+INT เป็นค่า AC โล่ ต้องโฟกัสค้างไว้ตลอดเวลา หากเอลิเซียเดิน โจมตี หรือทำแอคชั่นอื่น โล่จะถูกยกเลิกทันที (หากศัตรูตีทะลุ AC โดมจะแตกแต่รับดาเมจแทนทั้งหมด)',
     },
     {
       id: 'supernova_detonation',

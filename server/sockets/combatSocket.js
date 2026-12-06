@@ -38,6 +38,7 @@ import {
   applyDamageToToken,
   applyHealToToken,
   clearAllCombatStatusesAndShields,
+  breakAegisDomeFocus,
   clearTokenShield,
   createLogEntry,
   createPendingInitiativeOrder,
@@ -1538,8 +1539,11 @@ export function registerCombatSocket(io, socket) {
             );
             const casterInStealth = (casterToken.statuses || []).some((s) => s.id === 'stealth');
             const casterHasValor = (casterToken.statuses || []).some((s) => s.id === 'valor_avs');
+            const targetHasNadiaEnsnare = Boolean(
+              primaryHero && casterToken.characterId !== 'nadia' && (primaryHero.statuses || []).some((s) => s.id === 'ensnared' && (s.nadiaEnsnare || s.sourceCharacterId === 'nadia'))
+            );
             const casterHasAttackDis = (casterToken.statuses || []).some((s) => Boolean(s.attackDisadvantage));
-            const hasAvs = rollMode === 'avs' || casterHasValor || casterInStealth;
+            const hasAvs = rollMode === 'avs' || casterHasValor || casterInStealth || targetHasNadiaEnsnare;
             const hasDis = rollMode === 'dis' || targetInStealth || casterHasAttackDis;
             const effMode = hasAvs && hasDis ? 'normal' : hasAvs ? 'avs' : hasDis ? 'dis' : 'normal';
             preRolledAttack = rollD20({ mod, mode: effMode, statKey: rollSpec.casterStat });
@@ -1838,6 +1842,10 @@ export function registerCombatSocket(io, socket) {
 
         const modifiersMap = await buildModifiersMapForTokens([token]);
         const mods = modifiersMap[token.id] || {};
+        const domeBreak = breakAegisDomeFocus(token, map.zones, 'พยายามสลัดสถานะ');
+        if (domeBreak.broken) {
+          map.markModified('zones');
+        }
         const statKey = status.escapeStat || 'STR';
         const statTheme = getStatTheme(statKey);
         const rolled = rollD20({ mod: mods[statKey] || 0, statKey });
