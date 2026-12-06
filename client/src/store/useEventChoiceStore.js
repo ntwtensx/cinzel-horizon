@@ -11,8 +11,14 @@ export const useEventChoiceStore = create((set) => ({
   setActiveSession: (session) =>
     set((state) => {
       let notice = state.lastActionNotice;
-      if (session?.type === 'action_choice' && session.lastPicked) {
-        notice = session.lastPicked;
+      if (session?.type === 'action_choice') {
+        if (session.lastPicked && session.selectionMode === 'single') {
+          notice = session.lastPicked;
+        } else if (!session.lastPicked) {
+          notice = null;
+        }
+      } else if (session?.type === 'dice_choice') {
+        notice = null;
       }
       return { activeSession: session || null, lastActionNotice: notice };
     }),
