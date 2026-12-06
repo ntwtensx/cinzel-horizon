@@ -22,6 +22,7 @@ import {
   GitBranch,
   Heart,
   Layers,
+  Link2,
   Lock,
   MapPin,
   Mic,
@@ -120,7 +121,7 @@ function normalizeDraftFromSource(src, mode = 'new') {
 }
 
 // คำนวณชั้นของ Visual Flow Tree (ขั้น 1 -> ขั้น 2 -> ขั้น 3) + ตรวจจับตัวเลือกซ่อนที่ยังไม่มีข้อไหนปลดล็อก (Orphan)
-function buildFlowTreeData(choices = []) {
+function buildFlowTreeData(choices = [], externalSourcesById = new Map()) {
   const byId = new Map(choices.map((c) => [c.id, c]));
   const outgoingById = new Map();
   const incomingById = new Map();
@@ -155,7 +156,7 @@ function buildFlowTreeData(choices = []) {
   const depthById = new Map();
   const queue = [];
   for (const c of choices) {
-    if (!c.hiddenByDefault) {
+    if (!c.hiddenByDefault || (externalSourcesById.get(c.id)?.length || 0) > 0) {
       depthById.set(c.id, 0);
       queue.push(c.id);
     }
@@ -291,18 +292,39 @@ function RewardsAndHooksSubPanel({
   itemTemplates,
   sceneDoors,
   sceneCrewpoints,
+  allTemplates = [],
   editingSceneCpId,
+  editingTemplateId = '',
   accentColor = '#A7F3D0',
 }) {
   const [selectedTplId, setSelectedTplId] = useState('');
   const [rewardQty, setRewardQty] = useState(1);
   const [customItemName, setCustomItemName] = useState('');
   const [customRarity, setCustomRarity] = useState('common');
+  const [crossTargetKey, setCrossTargetKey] = useState('');
+  const [crossChoiceId, setCrossChoiceId] = useState('');
 
   const otherChoices = allChoices.filter((c) => c.id !== currentChoiceId);
   const otherCrewpoints = (sceneCrewpoints || []).filter((c) => c.id !== editingSceneCpId);
+  const otherTemplates = (allTemplates || []).filter((t) => t.templateId && t.templateId !== editingTemplateId);
   const grantItems = Array.isArray(outcome?.grantItems) ? outcome.grantItems : [];
   const unlockIds = Array.isArray(outcome?.unlockChoiceIds) ? outcome.unlockChoiceIds : [];
+  const crossUnlocks = Array.isArray(outcome?.crossUnlocks) ? outcome.crossUnlocks : [];
+
+  const selectedCrossTarget = (() => {
+    if (!crossTargetKey) return null;
+    if (crossTargetKey.startsWith('scene:')) {
+      const id = crossTargetKey.slice(6);
+      const found = otherCrewpoints.find((c) => c.id === id);
+      return found ? { crewpointId: found.id, crewpointTitle: found.title, choices: found.choices || [] } : null;
+    }
+    if (crossTargetKey.startsWith('tpl:')) {
+      const tid = crossTargetKey.slice(4);
+      const found = otherTemplates.find((t) => t.templateId === tid);
+      return found ? { crewpointId: found.templateId, crewpointTitle: found.title, choices: found.choices || [] } : null;
+    }
+    return null;
+  })();
 
   const patch = (partial) => onChange({ ...createEmptyOutcome(''), ...(outcome || {}), ...partial });
 
@@ -429,6 +451,148 @@ function RewardsAndHooksSubPanel({
             })}
           </div>
         )}
+      </div>
+
+      {/* 1.5 ปลดล็อกตัวเลือกข้ามกล่อง (Crewpoint อื่น) */}
+      <div
+        style={{
+          display: 'grid',
+          gap: 7,
+          padding: 10,
+          borderRadius: 10,
+          background: 'rgba(186, 230, 253, 0.08)',
+          border: '1px solid rgba(186, 230, 253, 0.3)',
+        }}
+      >
+        <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#BAE6FD', display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+          <Link2 size={13} color="#7DD3FC" /> ปลดล็อกตัวเลือกข้ามกล่อง (Crewpoint อื่น)
+        </span>
+
+        {crossUnlocks.length > 0 && (
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+            {crossUnlocks.map((cu, idx) => (
+              <span
+                key={`${cu.crewpointId || cu.crewpointTitle}-${cu.choiceId || cu.choiceLabel}-${idx}`}
+                className="badge-pill"
+                style={{
+                  padding: '3px 9px',
+                  fontSize: '0.71rem',
+                  fontWeight: 700,
+                  color: '#E0F2FE',
+                  borderColor: 'rgba(125, 211, 252, 0.5)',
+                  background: 'rgba(10, 18, 32, 0.78)',
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                <span>
+                  {cu.crewpointTitle || cu.crewpointId} → {cu.choiceLabel || cu.choiceId}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => patch({ crossUnlocks: crossUnlocks.filter((_, i) => i !== idx) })}
+                  style={{ background: 'none', border: 'none', color: '#FECDD3', cursor: 'pointer', padding: 0, display: 'grid' }}
+                >
+                  <X size={12} />
+                </button>
+              </span>
+            ))}
+          </div>
+        )}
+
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr) auto', gap: 6 }}>
+          <select
+            className="input-cozy"
+            value={crossTargetKey}
+            onChange={(e) => {
+              setCrossTargetKey(e.target.value);
+              setCrossChoiceId('');
+            }}
+            style={{ padding: '6px 8px', fontSize: '0.73rem' }}
+          >
+            <option value="">-- เลือกกล่อง Crewpoint เป้าหมาย --</option>
+            {otherCrewpoints.length > 0 && (
+              <optgroup label="จุดบนฉากนี้">
+                {otherCrewpoints.map((c) => (
+                  <option key={c.id} value={`scene:${c.id}`}>
+                    {c.title} ({c.choices?.length || 0} ข้อ)
+                  </option>
+                ))}
+              </optgroup>
+            )}
+            {otherTemplates.length > 0 && (
+              <optgroup label="จากคลังแม่แบบ (จับคู่ชื่อ/ID อัตโนมัติ)">
+                {otherTemplates.map((t) => (
+                  <option key={t.templateId} value={`tpl:${t.templateId}`}>
+                    [แม่แบบ] {t.title} ({t.choices?.length || 0} ข้อ)
+                  </option>
+                ))}
+              </optgroup>
+            )}
+          </select>
+
+          <select
+            className="input-cozy"
+            disabled={!selectedCrossTarget}
+            value={crossChoiceId}
+            onChange={(e) => setCrossChoiceId(e.target.value)}
+            style={{ padding: '6px 8px', fontSize: '0.73rem' }}
+          >
+            <option value="">-- เลือกตัวเลือกที่จะปลดล็อก --</option>
+            {(selectedCrossTarget?.choices || []).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.label}
+                {c.hiddenByDefault ? ' (ซ่อนอยู่)' : ''}
+              </option>
+            ))}
+          </select>
+
+          <button
+            type="button"
+            className="btn-ghost"
+            disabled={!selectedCrossTarget || !crossChoiceId}
+            onClick={() => {
+              if (!selectedCrossTarget || !crossChoiceId) return;
+              const ch = (selectedCrossTarget.choices || []).find((x) => x.id === crossChoiceId);
+              if (!ch) return;
+              const dup = crossUnlocks.some(
+                (x) =>
+                  (x.crewpointId === selectedCrossTarget.crewpointId ||
+                    x.crewpointTitle === selectedCrossTarget.crewpointTitle) &&
+                  x.choiceId === ch.id
+              );
+              if (!dup) {
+                patch({
+                  crossUnlocks: [
+                    ...crossUnlocks,
+                    {
+                      crewpointId: selectedCrossTarget.crewpointId,
+                      crewpointTitle: selectedCrossTarget.crewpointTitle,
+                      choiceId: ch.id,
+                      choiceLabel: ch.label,
+                    },
+                  ],
+                });
+              }
+              setCrossChoiceId('');
+            }}
+            style={{
+              minHeight: 32,
+              padding: '4px 10px',
+              fontSize: '0.72rem',
+              fontWeight: 700,
+              color: '#BAE6FD',
+              borderColor: 'rgba(125, 211, 252, 0.5)',
+            }}
+          >
+            + เพิ่มข้ามกล่อง
+          </button>
+        </div>
+
+        <div style={{ fontSize: '0.66rem', color: 'var(--text-muted)' }}>
+          ใช้ขอบเขตการปลดล็อกด้านบน ({outcome?.unlockScope === 'personal' ? 'เฉพาะผู้เล่นที่ทำ' : 'เห็นทั้งห้อง'}) · ใช้ได้ทั้งบนฉากเดียวกันและข้ามฉากในห้องเดียวกัน
+        </div>
       </div>
 
       {/* 2. มอบไอเทมเข้ากระเป๋าจริง */}
@@ -700,7 +864,42 @@ function CrewpointStudioModal({ roomCode = '' }) {
   }, [studioOpen, editingCrewpointId, editingTemplateId]);
 
   const choices = draft.choices || [];
-  const flowTree = useMemo(() => buildFlowTreeData(choices), [choices]);
+  const externalCrossSources = useMemo(() => {
+    const map = new Map();
+    const curTitle = String(draft.title || '').trim().toLowerCase();
+    const scanSource = (cp) => {
+      if (!cp) return;
+      if (draft.id && cp.id === draft.id) return;
+      if (!draft.id && draft.templateId && cp.templateId === draft.templateId) return;
+      for (const ch of cp.choices || []) {
+        const outs = ch.actionType === 'plain' ? [ch.plainOutcome] : Object.values(ch.diceOutcomes || {});
+        for (const out of outs) {
+          for (const cu of out?.crossUnlocks || []) {
+            const matchCp =
+              (draft.id && cu.crewpointId === draft.id) ||
+              (draft.templateId && cu.crewpointId === draft.templateId) ||
+              (curTitle && String(cu.crewpointTitle || '').trim().toLowerCase() === curTitle);
+            if (!matchCp) continue;
+            const targetCh = (draft.choices || []).find(
+              (x) =>
+                x.id === cu.choiceId ||
+                (cu.choiceLabel && x.label.trim().toLowerCase() === cu.choiceLabel.trim().toLowerCase())
+            );
+            if (!targetCh) continue;
+            const arr = map.get(targetCh.id) || [];
+            const srcText = `${cp.title} → ${ch.label}`;
+            if (!arr.includes(srcText)) arr.push(srcText);
+            map.set(targetCh.id, arr);
+          }
+        }
+      }
+    };
+    for (const cp of crewpoints) scanSource(cp);
+    for (const tpl of templates) scanSource(tpl);
+    return map;
+  }, [crewpoints, templates, draft.id, draft.templateId, draft.title, draft.choices]);
+
+  const flowTree = useMemo(() => buildFlowTreeData(choices, externalCrossSources), [choices, externalCrossSources]);
 
   const showToast = (msg) => {
     setSaveToast(msg);
@@ -1979,7 +2178,9 @@ function CrewpointStudioModal({ roomCode = '' }) {
                           itemTemplates={itemTemplates}
                           sceneDoors={sceneDoors}
                           sceneCrewpoints={crewpoints}
+                          allTemplates={templates}
                           editingSceneCpId={draft.id}
+                          editingTemplateId={draft.templateId}
                           accentColor="#A7F3D0"
                         />
                       ) : (
@@ -1995,7 +2196,9 @@ function CrewpointStudioModal({ roomCode = '' }) {
                           itemTemplates={itemTemplates}
                           sceneDoors={sceneDoors}
                           sceneCrewpoints={crewpoints}
+                          allTemplates={templates}
                           editingSceneCpId={draft.id}
+                          editingTemplateId={draft.templateId}
                           accentColor={TIER_TABS.find((t) => t.key === activeTierKey)?.color || '#A7F3D0'}
                         />
                       )}
@@ -2174,6 +2377,9 @@ function CrewpointStudioModal({ roomCode = '' }) {
                             if (out.openDoorId) rewardBadges.push('🚪 เปิดประตู');
                             if (out.revealCrewpointId) rewardBadges.push('✨ เปิดจุดลับ');
                             if (String(out.gmScript || '').trim()) rewardBadges.push('🎙️ บทพูด GM');
+                            for (const cu of out.crossUnlocks || []) {
+                              rewardBadges.push(`🔗 ข้ามกล่อง: ${cu.crewpointTitle || cu.crewpointId} → ${cu.choiceLabel || cu.choiceId}`);
+                            }
                           };
                           if (ch.actionType === 'plain') checkOut(ch.plainOutcome);
                           else TIER_TABS.forEach((t) => checkOut(ch.diceOutcomes?.[t.key]));
@@ -2196,6 +2402,28 @@ function CrewpointStudioModal({ roomCode = '' }) {
                                 gap: 6,
                               }}
                             >
+                              {/* ปลดล็อกข้ามมาจากกล่องอื่น */}
+                              {(externalCrossSources.get(ch.id) || []).length > 0 && (
+                                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>
+                                  {externalCrossSources.get(ch.id).map((srcTxt, i) => (
+                                    <span
+                                      key={i}
+                                      style={{
+                                        fontSize: '0.61rem',
+                                        fontWeight: 700,
+                                        padding: '1px 6px',
+                                        borderRadius: 6,
+                                        color: '#BAE6FD',
+                                        background: 'rgba(56, 189, 248, 0.16)',
+                                        border: '1px solid rgba(125, 211, 252, 0.45)',
+                                      }}
+                                    >
+                                      🔗 ปลดล็อกจากกล่อง: {srcTxt}
+                                    </span>
+                                  ))}
+                                </div>
+                              )}
+
                               {/* เส้นเชื่อมขาเข้า (ปลดล็อกมาจากข้อไหน & ระดับ DC ไหน) */}
                               {incoming.length > 0 && (
                                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4 }}>

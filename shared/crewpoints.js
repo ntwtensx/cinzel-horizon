@@ -146,6 +146,7 @@ export function createEmptyOutcome(narrativeText = '') {
     grantGold: 0,
     hpDice: '',
     unlockChoiceIds: [],
+    crossUnlocks: [],
     unlockScope: 'shared',
     nextSceneText: '',
     openDoorId: '',
@@ -187,6 +188,7 @@ export function isOutcomeConfigured(outcome) {
       Number(outcome.grantGold || 0) !== 0 ||
       String(outcome.hpDice || '').trim() ||
       (Array.isArray(outcome.unlockChoiceIds) && outcome.unlockChoiceIds.length > 0) ||
+      (Array.isArray(outcome.crossUnlocks) && outcome.crossUnlocks.length > 0) ||
       String(outcome.nextSceneText || '').trim() ||
       String(outcome.openDoorId || '').trim() ||
       String(outcome.revealCrewpointId || '').trim()
@@ -383,6 +385,21 @@ export function sanitizeCrewpointOutcome(raw = {}) {
     ? [...new Set(raw.unlockChoiceIds.map((id) => clampText(id, 64)).filter(Boolean))]
     : [];
 
+  const rawCross = Array.isArray(raw?.crossUnlocks) ? raw.crossUnlocks : [];
+  const seenCross = new Set();
+  const crossUnlocks = [];
+  for (const entry of rawCross.slice(0, 20)) {
+    const crewpointId = clampText(entry?.crewpointId, 80);
+    const crewpointTitle = clampText(entry?.crewpointTitle, 80);
+    const choiceId = clampText(entry?.choiceId, 80);
+    const choiceLabel = clampText(entry?.choiceLabel, 120);
+    if ((!crewpointId && !crewpointTitle) || (!choiceId && !choiceLabel)) continue;
+    const dedupeKey = `${(crewpointId || crewpointTitle).toLowerCase()}::${(choiceId || choiceLabel).toLowerCase()}`;
+    if (seenCross.has(dedupeKey)) continue;
+    seenCross.add(dedupeKey);
+    crossUnlocks.push({ crewpointId, crewpointTitle, choiceId, choiceLabel });
+  }
+
   return {
     narrativeText: clampText(raw?.narrativeText, CREWPOINT_LIMITS.MAX_NARRATIVE_LEN),
     gmSpeakerName: clampText(raw?.gmSpeakerName, 60),
@@ -391,6 +408,7 @@ export function sanitizeCrewpointOutcome(raw = {}) {
     grantGold,
     hpDice,
     unlockChoiceIds,
+    crossUnlocks,
     unlockScope: raw?.unlockScope === 'personal' ? 'personal' : 'shared',
     nextSceneText: clampText(raw?.nextSceneText, CREWPOINT_LIMITS.MAX_DESC_LEN),
     openDoorId: clampText(raw?.openDoorId, 64),
@@ -971,6 +989,27 @@ export function parseCrewpointScript(scriptText = '', roomItemTemplates = []) {
           .map((x) => x.trim())
           .filter(Boolean);
         out.unlockChoiceIds = [...new Set([...(out.unlockChoiceIds || []), ...refs])];
+      } else if (key === 'UNLOCK_OTHER' || key === 'UNLOCK_CROSS' || key === 'CROSS_UNLOCK') {
+        const entries = val
+          .split(',')
+          .map((chunk) => chunk.trim())
+          .filter(Boolean);
+        const nextCross = [...(out.crossUnlocks || [])];
+        for (const entry of entries) {
+          const parts = entry.split(/::|->|=>/).map((s) => s.trim()).filter(Boolean);
+          if (parts.length < 2) {
+            warnings.push(`บรรทัด ${i + 1}: รูปแบบ UNLOCK_OTHER ต้องเป็น "ชื่อหรือIDกล่อง :: รหัสหรือชื่อตัวเลือก"`);
+            continue;
+          }
+          const [cpRef, chRef] = parts;
+          nextCross.push({
+            crewpointId: /^cp_[a-zA-Z0-9_-]+$/.test(cpRef) ? cpRef : '',
+            crewpointTitle: cpRef,
+            choiceId: chRef,
+            choiceLabel: chRef,
+          });
+        }
+        out.crossUnlocks = nextCross;
       } else if (key === 'UNLOCK_SCOPE') {
         out.unlockScope = ['personal', 'ส่วนตัว'].includes(val.toLowerCase()) ? 'personal' : 'shared';
       } else if (key === 'OPEN_DOOR' || key === 'DOOR') {
@@ -1054,7 +1093,15 @@ export function serializeCrewpointToScript(cp = {}) {
     if (out.hpDice) lines.push(`HP: ${out.hpDice}`);
     if (Array.isArray(out.unlockChoiceIds) && out.unlockChoiceIds.length > 0) {
       lines.push(`UNLOCK: ${out.unlockChoiceIds.join(', ')}`);
-      if (out.unlockScope === 'personal') lines.push('UNLOCK_SCOPE: personal');
+    }
+    if (Array.isArray(out.crossUnlocks) && out.crossUnlocks.length > 0) {
+      const crossStr = out.crossUnlocks
+        .map((x) => `${x.crewpointTitle || x.crewpointId} :: ${x.choiceId || x.choiceLabel}`)
+        .join(', ');
+      lines.push(`UNLOCK_OTHER: ${crossStr}`);
+    }
+    if ((out.unlockChoiceIds?.length > 0 || out.crossUnlocks?.length > 0) && out.unlockScope === 'personal') {
+      lines.push('UNLOCK_SCOPE: personal');
     }
     if (out.nextSceneText) lines.push(`NEXT_SCENE: ${out.nextSceneText}`);
     if (out.openDoorId) lines.push(`OPEN_DOOR: ${out.openDoorId}`);
@@ -1211,6 +1258,7 @@ export const CREWPOINT_AI_PROMPT_GUIDE = `คุณคือนักออก�
      * GOLD: เงินซินคอยน์ เช่น +50 หรือ -20
      * HP: เอฟเฟกต์พลังชีวิต เช่น -1d6 (กับดัก) หรือ +1d8 (ฮีล)
      * UNLOCK: รหัส choice_id ที่ต้องการปลดล็อกต่อ คั่นด้วย ,
+     * UNLOCK_OTHER: ปลดล็อกตัวเลือกที่ซ่อนอยู่ใน Crewpoint กล่องอื่น คั่นด้วย , รูปแบบ -> ชื่อกล่องเป้าหมาย :: choice_id_เป้าหมาย
      * UNLOCK_SCOPE: shared (เปิดให้เห็นทั้งห้อง) หรือ personal (เปิดเฉพาะคนที่ทำ)
      * NEXT_SCENE: เปลี่ยนคำบรรยายฉากหลักของจุดนี้หลังเกิดผล
 

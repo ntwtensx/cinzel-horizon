@@ -24,6 +24,7 @@ import {
 } from '../../shared/crewpoints.js';
 import { getCharacterBlueprint } from '../../shared/characters/index.js';
 import { computeCharacterStats } from '../../shared/skillsAndStats.js';
+import { MapScene } from '../models/MapScene.js';
 import { CrewpointTemplate } from '../models/CrewpointTemplate.js';
 import { ItemTemplate } from '../models/ItemTemplate.js';
 import { CharacterState } from '../models/CharacterState.js';
@@ -315,6 +316,86 @@ async function fetchTemplates(code) {
   return CrewpointTemplate.find({ roomCode: code }).sort({ updatedAt: -1 }).lean();
 }
 
+// ปลดล็อกตัวเลือกข้ามกล่อง Crewpoint (จับคู่ได้ทั้ง ID, templateId และชื่อกล่อง / choiceId และชื่อปุ่ม)
+export function applyCrossUnlocksOnList(
+  crossUnlocks = [],
+  unlockScope = 'shared',
+  actorKey = '',
+  candidateCrewpoints = [],
+  excludeCrewpointId = ''
+) {
+  const unlocked = [];
+  const unresolved = [];
+  if (!Array.isArray(crossUnlocks) || crossUnlocks.length === 0) {
+    return { unlocked, unresolved, changed: false };
+  }
+
+  let changed = false;
+  for (const ref of crossUnlocks) {
+    const refCpId = String(ref?.crewpointId || '').trim();
+    const refCpTitle = String(ref?.crewpointTitle || '').trim().toLowerCase();
+    const refChId = String(ref?.choiceId || '').trim();
+    const refChLabel = String(ref?.choiceLabel || '').trim().toLowerCase();
+
+    const targetCp = (candidateCrewpoints || []).find((c) => {
+      if (!c || (excludeCrewpointId && c.id === excludeCrewpointId)) return false;
+      const cTitle = String(c.title || '').trim().toLowerCase();
+      if (refCpId && (c.id === refCpId || c.templateId === refCpId)) return true;
+      if (refCpTitle && cTitle === refCpTitle) return true;
+      if (refCpId && cTitle === refCpId.toLowerCase()) return true;
+      return false;
+    });
+
+    if (!targetCp) {
+      unresolved.push(ref);
+      continue;
+    }
+
+    const targetChoice = (targetCp.choices || []).find((ch) => {
+      const chLabel = String(ch.label || '').trim().toLowerCase();
+      if (refChId && ch.id === refChId) return true;
+      if (refChLabel && chLabel === refChLabel) return true;
+      if (refChId && chLabel === refChId.toLowerCase()) return true;
+      return false;
+    });
+
+    if (!targetChoice) {
+      unresolved.push(ref);
+      continue;
+    }
+
+    const targetRuntime = ensureRuntime(targetCp);
+    let added = false;
+    if (unlockScope === 'personal' && actorKey) {
+      if (!Array.isArray(targetRuntime.personalUnlockedIds[actorKey])) {
+        targetRuntime.personalUnlockedIds[actorKey] = [];
+      }
+      if (!targetRuntime.personalUnlockedIds[actorKey].includes(targetChoice.id)) {
+        targetRuntime.personalUnlockedIds[actorKey].push(targetChoice.id);
+        added = true;
+      }
+    } else {
+      if (!targetRuntime.sharedUnlockedIds.includes(targetChoice.id)) {
+        targetRuntime.sharedUnlockedIds.push(targetChoice.id);
+        added = true;
+      }
+    }
+
+    if (added) {
+      changed = true;
+      unlocked.push({
+        crewpointId: targetCp.id,
+        crewpointTitle: targetCp.title,
+        crewpointVisible: Boolean(targetCp.visible),
+        choiceId: targetChoice.id,
+        choiceLabel: targetChoice.label,
+      });
+    }
+  }
+
+  return { unlocked, unresolved, changed };
+}
+
 // ฟังก์ชันหลักประมวลผลการโต้ตอบ (Export เพื่อทำ Unit/Self-Test ได้ด้วย)
 export async function executeCrewpointChoice({
   crewpoint,
@@ -475,6 +556,15 @@ export async function executeCrewpointChoice({
     }
   }
 
+  // 7.5 ปลดล็อกตัวเลือกข้ามกล่อง Crewpoint (บนฉากปัจจุบัน + ส่งรายการที่เหลือไปค้นข้ามฉาก)
+  const crossUnlockRes = applyCrossUnlocksOnList(
+    outcome.crossUnlocks || [],
+    outcome.unlockScope || 'shared',
+    actorKey,
+    allCrewpoints,
+    crewpoint.id
+  );
+
   // 8. เปลี่ยนข้อความคำบรรยายหลักของ Crewpoint (ถ้าตั้งไว้)
   if (String(outcome.nextSceneText || '').trim()) {
     runtime.overrideSceneText = String(outcome.nextSceneText).trim();
@@ -579,6 +669,9 @@ export async function executeCrewpointChoice({
     hpDelta,
     hpRollBreakdown,
     unlockedNow,
+    crossUnlockedNow: crossUnlockRes.unlocked,
+    unresolvedCrossUnlocks: crossUnlockRes.unresolved,
+    unlockScope: outcome.unlockScope || 'shared',
     openedDoor,
     revealedCrewpoint,
     tokenChanged: Boolean(grantedItems.length > 0 || consumedItem || goldDelta !== 0 || hpDelta !== 0),
@@ -971,6 +1064,30 @@ export function registerCrewpointSocket(io, socket) {
         if (res.doorChanged) map.markModified('doors');
         await map.save();
 
+        // หากมีปลดล็อกข้ามกล่องที่อยู่คนละฉากในห้องเดียวกัน ให้ตามไปอัปเดตและซิงค์ฉากนั้นด้วย
+        const allCrossUnlocked = [...(res.crossUnlockedNow || [])];
+        if (Array.isArray(res.unresolvedCrossUnlocks) && res.unresolvedCrossUnlocks.length > 0) {
+          const otherMaps = await MapScene.find({ roomCode: code, sceneId: { $ne: map.sceneId } });
+          let pending = res.unresolvedCrossUnlocks;
+          for (const otherMap of otherMaps) {
+            if (pending.length === 0) break;
+            const xRes = applyCrossUnlocksOnList(
+              pending,
+              res.unlockScope,
+              actorKey,
+              otherMap.crewpoints || [],
+              ''
+            );
+            if (xRes.changed) {
+              otherMap.markModified('crewpoints');
+              await otherMap.save();
+              await broadcastSceneCrewpoints(io, code, otherMap);
+              allCrossUnlocked.push(...xRes.unlocked);
+            }
+            pending = xRes.unresolved;
+          }
+        }
+
         const sceneChannel = getSceneSocketRoom(code, map.sceneId);
 
         // 1. กรณีทอยเต๋า -> ยิง DICE_RESULT, Overhead VFX และบันทึก Combat Log
@@ -1109,6 +1226,11 @@ export function registerCrewpointSocket(io, socket) {
         if (res.hpDelta > 0) rewardNotes.push(`💚 ฟื้นฟูพลังชีวิต +${res.hpDelta} HP`);
         if (res.openedDoor) rewardNotes.push(`🚪 ปลดล็อกประตู "${res.openedDoor.label}"`);
         if (res.revealedCrewpoint) rewardNotes.push(`✨ ค้นพบจุดประกายแสงใหม่: ${res.revealedCrewpoint.title}`);
+        for (const cu of allCrossUnlocked) {
+          if (cu.crewpointVisible) {
+            rewardNotes.push(`🔓 ปลดล็อกทางเลือกใหม่ที่ "${cu.crewpointTitle}"`);
+          }
+        }
 
         if (res.shouldSendPlayerVn) {
           const lines = parseDialogueScript(res.narrativeText);
