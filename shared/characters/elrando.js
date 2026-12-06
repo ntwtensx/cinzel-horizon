@@ -124,8 +124,8 @@ export const elrando = {
       roll: { casterStat: 'INT', contestedStat: 'DEX', effectDice: '2d12+INT', effectType: 'damage' },
       duration: { type: 'ground_zone', value: 2 },
       flags: { halfOnSave: true, detonateStatus: 'conductive', detonateBonusDice: '1d8', stunOnConductive: true, followCaster: true },
-      vfxColor: '#38BDF8',
-      desc: 'เรียกเมฆพายุอัสนีสีกรมท่าฟ้า-น้ำเงินปกคลุมรอบตัว 10×10 (รัศมี 5 ft) ผ่าดาเมจ 2D12+INT (ต้าน DEX ลดครึ่ง) เป้าหมายที่ติดนำไฟฟ้าโดนเพิ่ม +1D8 และสตั๊น พร้อมทิ้งอาณาเขตพายุค้าง 2 เทิร์นที่เคลื่อนที่ตามตัวเอลรันโด',
+      vfxColor: '#FFD758',
+      desc: 'เรียกเมฆพายุสีกรมท่าออกฟ้า-น้ำเงินและอัสนีบาตสีทองถล่มรอบตัว 10×10 (รัศมี 5 ft) ผ่าดาเมจ 2D12+INT (ต้าน DEX ลดครึ่ง) เป้าหมายที่ติดนำไฟฟ้าโดนเพิ่ม +1D8 และสตั๊น พร้อมทิ้งอาณาเขตพายุค้าง 2 เทิร์นที่เคลื่อนที่ตามตัวเอลรันโด',
     },
   ],
 };

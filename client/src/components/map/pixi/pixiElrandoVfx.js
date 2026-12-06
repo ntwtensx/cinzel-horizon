@@ -1245,19 +1245,16 @@ export const PIXI_ELRANDO_HANDLERS = {
     const collapseAt = 1230;
     const climaxAt = 1350; // ตรง impactMs = 1360ms
 
+    // โทนกลุ่มเมฆพายุหมุน (กรมท่า → น้ำเงิน → ฟ้า)
     const NAVY_DEEP = '#071A36';
-    const NAVY_MID = '#0F2D59';
-    const ROYAL_BLUE = '#1D4ED8';
-    const AZURE = '#2563EB';
     const SKY_BLUE = '#38BDF8';
-    const LIGHT_SKY = '#7DD3FC';
-    const ICE_WHITE = '#E0F2FE';
-    const NAVY_STORM_PALETTE = [NAVY_MID, ROYAL_BLUE, AZURE, SKY_BLUE, LIGHT_SKY, ICE_WHITE];
+    const GOLD_SOFT = '#FDE68A';
+    const GOLD_STORM_PALETTE = [GOLD, GOLD_CORE, GOLD_SOFT, WHITE, SKY_BLUE];
 
-    addStormBackdrop(fx, fxCenter.x, fxCenter.y, areaR * 2.6, { delay: 0, dur: 2980, peak: 0.45, variant: 'tempest', rotSpeed: 0.24 });
-    addThunderCrater(fx, fxCenter.x, fxCenter.y, areaR * 2.02, { delay: climaxAt, dur: 1700, accentHex: SKY_BLUE });
+    addStormBackdrop(fx, fxCenter.x, fxCenter.y, areaR * 2.5, { delay: 0, dur: 2980, peak: 0.42, variant: 'tempest', rotSpeed: 0.24 });
+    addThunderCrater(fx, fxCenter.x, fxCenter.y, areaR * 2.02, { delay: climaxAt, dur: 1700, accentHex: GOLD });
 
-    // เมฆพายุหมุนสีกรมท่าออกฟ้า-น้ำเงิน (Deep Navy & Sky-Blue Swirling Storm Clouds)
+    // เมฆพายุหมุนสีกรมท่าออกฟ้า-น้ำเงิน (เฉพาะกลุ่มเมฆและกระแสลมพายุ)
     const navyStormCloudG = new Graphics();
     const navySwirlWindG = new Graphics();
     navySwirlWindG.blendMode = 'add';
@@ -1304,7 +1301,7 @@ export const PIXI_ELRANDO_HANDLERS = {
         navyStormCloudG.circle(px, py, rad).fill({ color: cf.color, alpha: 0.3 * env });
       }
 
-      // แขนพายุเกลียวสีน้ำเงินสด-ฟ้าสว่าง
+      // แขนพายุเกลียวสีน้ำเงิน-ฟ้าหมุนรอบตัว
       const armCount = 6;
       const baseSpin = mt * 0.00175 * swirlBoost;
       for (let arm = 0; arm < armCount; arm++) {
@@ -1320,29 +1317,29 @@ export const PIXI_ELRANDO_HANDLERS = {
           else navySwirlWindG.lineTo(sx, sy);
         }
         navySwirlWindG.stroke({
-          width: arm % 2 === 0 ? 4.4 : 2.8,
+          width: arm % 2 === 0 ? 4.2 : 2.6,
           color: arm % 2 === 0 ? 0x2563eb : 0x38bdf8,
-          alpha: (arm % 2 === 0 ? 0.38 : 0.28) * env,
+          alpha: (arm % 2 === 0 ? 0.36 : 0.26) * env,
           cap: 'round',
         });
       }
 
-      // แสงฟ้าแลบสีฟ้า-น้ำเงินวาบในก้อนเมฆ
+      // แสงวาบในก้อนเมฆพายุสีน้ำเงิน-ฟ้า
       const sheetPulse = Math.pow(Math.max(0, Math.sin(mt * 0.019) * Math.cos(mt * 0.011)), 6);
       if (sheetPulse > 0.05) {
         const fxAng = Math.floor(mt / 180) * 2.3;
         const lx = fxCenter.x + Math.cos(fxAng) * areaR * 0.54;
         const ly = fxCenter.y + Math.sin(fxAng) * areaR * 0.54;
-        navySwirlWindG.circle(lx, ly, areaR * 0.34).fill({ color: 0x3b82f6, alpha: 0.34 * sheetPulse * env });
-        navySwirlWindG.circle(lx, ly, areaR * 0.16).fill({ color: 0xbae6fd, alpha: 0.32 * sheetPulse * env });
+        navySwirlWindG.circle(lx, ly, areaR * 0.34).fill({ color: 0x3b82f6, alpha: 0.3 * sheetPulse * env });
+        navySwirlWindG.circle(lx, ly, areaR * 0.16).fill({ color: 0xbae6fd, alpha: 0.26 * sheetPulse * env });
       }
     });
 
+    // วงแหวนและ Astrolabe คงโทนสีเหลือง-ทองหลักเหมือนเดิม
     const horizonRing = new Sprite(getStormHorizonRingTexture());
     horizonRing.anchor.set(0.5);
     horizonRing.position.set(fxCenter.x, fxCenter.y);
     horizonRing.width = horizonRing.height = areaR * 2.26;
-    horizonRing.tint = 0x7dd3fc;
     horizonRing.blendMode = 'add';
     fx.addSpinner(horizonRing, -0.52, 1, 2960);
 
@@ -1350,7 +1347,7 @@ export const PIXI_ELRANDO_HANDLERS = {
       fxCenter.x,
       fxCenter.y,
       areaR * 0.92,
-      { primaryHex: SKY_BLUE, secondaryHex: AZURE, tertiaryHex: LIGHT_SKY, intense: true, outerSpeed: 0.78, midSpeed: -1.25, arcInterval: 55 },
+      { primaryHex: GOLD, secondaryHex: GOLD_SOFT, tertiaryHex: CYAN, intense: true, outerSpeed: 0.78, midSpeed: -1.25, arcInterval: 55 },
       2940
     );
 
@@ -1359,9 +1356,9 @@ export const PIXI_ELRANDO_HANDLERS = {
       return { x: fxCenter.x + Math.cos(a) * areaR * 0.86, y: fxCenter.y + Math.sin(a) * areaR * 0.86 };
     });
     const strikeThemes = [
-      { hex: SKY_BLUE, core: ICE_WHITE },
-      { hex: AZURE, core: LIGHT_SKY },
-      { hex: LIGHT_SKY, core: WHITE },
+      { hex: GOLD, core: GOLD_CORE },
+      { hex: GOLD_SOFT, core: WHITE },
+      { hex: GOLD, core: WHITE },
     ];
 
     hexPts.forEach((pt, idx) => {
@@ -1378,14 +1375,14 @@ export const PIXI_ELRANDO_HANDLERS = {
       fx.addBolt(pt, fxCenter, theme.hex, { jitter: 12, width: 7.5, delay: strikeT + 28, dur: Math.max(180, collapseAt - strikeT), branches: 1, coreHex: WHITE });
       fx.addGlowBurst(pt.x, pt.y, theme.hex, 22, 126, strikeT, 420, 0.92);
       fx.addShockwave(pt.x, pt.y, theme.hex, 10, 64, strikeT, 460, 0.88);
-      fx.spawnParticles(pt.x, pt.y, 12, [theme.hex, theme.core, WHITE], { kind: 'spark', delayBase: strikeT, speedMin: 95, speedMax: 245, sizeMin: 11, sizeMax: 22 });
+      fx.spawnParticles(pt.x, pt.y, 12, [GOLD, GOLD_CORE, WHITE], { kind: 'spark', delayBase: strikeT, speedMin: 95, speedMax: 245, sizeMin: 11, sizeMax: 22 });
     });
 
     const impactVeilG = new Graphics();
     const tempestFxG = new Graphics();
     tempestFxG.blendMode = 'add';
 
-    const eyeCore = new Sprite(getLightningSphereTexture(SKY_BLUE, ROYAL_BLUE, NAVY_DEEP));
+    const eyeCore = new Sprite(getLightningSphereTexture(GOLD, SKY_BLUE, NAVY_DEEP));
     eyeCore.anchor.set(0.5);
     eyeCore.position.set(fxCenter.x, fxCenter.y);
     eyeCore.alpha = 0;
@@ -1394,7 +1391,7 @@ export const PIXI_ELRANDO_HANDLERS = {
     eyeCageG.position.set(fxCenter.x, fxCenter.y);
     eyeCageG.blendMode = 'add';
 
-    const climaxFlare = new Sprite(getElectricFlareTexture(SKY_BLUE));
+    const climaxFlare = new Sprite(getElectricFlareTexture(GOLD));
     climaxFlare.anchor.set(0.5);
     climaxFlare.position.set(fxCenter.x, fxCenter.y);
     climaxFlare.alpha = 0;
@@ -1425,16 +1422,16 @@ export const PIXI_ELRANDO_HANDLERS = {
 
         impactVeilG.circle(fxCenter.x, fxCenter.y, areaR * 1.38).fill({
           color: hexToInt(NAVY_DEEP),
-          alpha: Math.sin(cp * Math.PI * 0.85) * 0.72,
+          alpha: Math.sin(cp * Math.PI * 0.85) * 0.68,
         });
         tempestFxG.circle(fxCenter.x, fxCenter.y, Math.max(6, areaR * 0.72 * (1 - suck))).stroke({
           width: 2.2,
-          color: hexToInt(SKY_BLUE),
+          color: hexToInt(GOLD),
           alpha: (1 - cp) * 0.92,
         });
         tempestFxG.moveTo(skyMain.x, skyMain.y).lineTo(fxCenter.x, fxCenter.y).stroke({
           width: 2.5 + cp * 8,
-          color: 0xe0f2fe,
+          color: 0xfffbeb,
           alpha: 0.78 + cp * 0.22,
         });
       } else if (mt >= climaxAt) {
@@ -1449,13 +1446,13 @@ export const PIXI_ELRANDO_HANDLERS = {
           const hRx = 22 + easeOutExpo(bp) * areaR * 1.48;
           drawRotatedEllipse(tempestFxG, fxCenter.x, fxCenter.y, hRx, hRx * 0.42, 0.22, {
             width: Math.max(0.9, 3.0 * fade),
-            color: hexToInt(SKY_BLUE),
+            color: hexToInt(GOLD),
             alpha: 0.95 * fade,
           }, 36);
           drawRotatedEllipse(tempestFxG, fxCenter.x, fxCenter.y, hRx * 0.92, hRx * 0.4, -0.24, {
             width: Math.max(0.8, 2.2 * fade),
-            color: hexToInt(AZURE),
-            alpha: 0.9 * fade,
+            color: hexToInt(GOLD_SOFT),
+            alpha: 0.88 * fade,
           }, 36);
 
           for (let i = 0; i < 16; i++) {
@@ -1466,8 +1463,8 @@ export const PIXI_ELRANDO_HANDLERS = {
               .lineTo(fxCenter.x + Math.cos(a) * rayLen * lm, fxCenter.y + Math.sin(a) * rayLen * lm);
             tempestFxG.stroke({
               width: (i % 2 === 0 ? 5.2 : 2.8) * fade,
-              color: hexToInt(NAVY_STORM_PALETTE[i % NAVY_STORM_PALETTE.length]),
-              alpha: 0.88 * fade,
+              color: hexToInt(GOLD_STORM_PALETTE[i % GOLD_STORM_PALETTE.length]),
+              alpha: 0.86 * fade,
               cap: 'round',
             });
           }
@@ -1484,14 +1481,14 @@ export const PIXI_ELRANDO_HANDLERS = {
       }
     });
 
-    // องก์ 3 (1350ms): เสามหาอัสนีโทนกรมท่า-น้ำเงิน-ฟ้าสว่าง
-    fx.addPillar(fxCenter.x, fxCenter.y + 24, AZURE, 96, 400, climaxAt, 740);
-    fx.addPillar(fxCenter.x, fxCenter.y + 24, SKY_BLUE, 54, 400, climaxAt, 840);
-    fx.addPillar(fxCenter.x, fxCenter.y + 24, ICE_WHITE, 22, 400, climaxAt, 640);
+    // องก์ 3 (1350ms): เสามหาอัสนีสีเหลืองทองหลัก ผ่ากลางเมฆพายุกรมท่า
+    fx.addPillar(fxCenter.x, fxCenter.y + 24, GOLD, 96, 400, climaxAt, 780);
+    fx.addPillar(fxCenter.x, fxCenter.y + 24, GOLD_SOFT, 54, 400, climaxAt, 840);
+    fx.addPillar(fxCenter.x, fxCenter.y + 24, WHITE, 22, 400, climaxAt, 640);
 
-    fx.addBolt(skyMain, fxCenter, SKY_BLUE, { jitter: 32, width: 24, delay: climaxAt, dur: 1060, branches: 5, coreHex: ICE_WHITE });
-    fx.addBolt({ x: skyMain.x - 30, y: skyMain.y }, fxCenter, AZURE, { jitter: 28, width: 14, delay: climaxAt + 24, dur: 980, branches: 4, coreHex: LIGHT_SKY });
-    fx.addBolt({ x: skyMain.x + 30, y: skyMain.y }, fxCenter, ROYAL_BLUE, { jitter: 26, width: 11, delay: climaxAt + 48, dur: 920, branches: 3, coreHex: WHITE });
+    fx.addBolt(skyMain, fxCenter, GOLD, { jitter: 32, width: 24, delay: climaxAt, dur: 1060, branches: 5, coreHex: GOLD_CORE });
+    fx.addBolt({ x: skyMain.x - 30, y: skyMain.y }, fxCenter, GOLD_SOFT, { jitter: 28, width: 14, delay: climaxAt + 24, dur: 980, branches: 4, coreHex: WHITE });
+    fx.addBolt({ x: skyMain.x + 30, y: skyMain.y }, fxCenter, CYAN, { jitter: 26, width: 9.5, delay: climaxAt + 48, dur: 900, branches: 3, coreHex: ICE });
 
     hitPoints.forEach((pt, idx) => {
       if (Math.hypot(pt.x - fxCenter.x, pt.y - fxCenter.y) < 16) return;
@@ -1500,15 +1497,15 @@ export const PIXI_ELRANDO_HANDLERS = {
       fx.addGlowBurst(pt.x, pt.y, theme.hex, 24, 144, climaxAt + 40 + idx * 32, 520, 0.94);
     });
 
-    fx.addGlowBurst(fxCenter.x, fxCenter.y, ICE_WHITE, 52, areaR * 2.55, climaxAt, 780, 0.96);
+    fx.addGlowBurst(fxCenter.x, fxCenter.y, WHITE, 52, areaR * 2.55, climaxAt, 780, 0.98);
     addWaveStack(fx, fxCenter.x, fxCenter.y, [
-      [ICE_WHITE, 24, areaR * 1.18, climaxAt, 940, 0.96],
-      [SKY_BLUE, 20, areaR * 1.32, climaxAt + 95, 1140, 0.95],
-      [AZURE, 16, areaR * 1.44, climaxAt + 200, 1120, 0.92],
-      [ROYAL_BLUE, 12, areaR * 1.54, climaxAt + 310, 1080, 0.88],
+      [WHITE, 24, areaR * 1.18, climaxAt, 940, 0.98],
+      [GOLD, 20, areaR * 1.32, climaxAt + 95, 1140, 0.95],
+      [GOLD_SOFT, 16, areaR * 1.44, climaxAt + 200, 1120, 0.9],
+      [SKY_BLUE, 12, areaR * 1.54, climaxAt + 310, 1080, 0.82],
     ]);
 
-    fx.spawnParticles(fxCenter.x, fxCenter.y, 46, NAVY_STORM_PALETTE, { kind: 'spark', delayBase: climaxAt, speedMin: 130, speedMax: 360, sizeMin: 13, sizeMax: 28 });
-    fx.spawnParticles(fxCenter.x, fxCenter.y, 38, NAVY_STORM_PALETTE, { kind: 'star', delayBase: climaxAt + 25, speedMin: 75, speedMax: 300, sizeMin: 14, sizeMax: 32 });
+    fx.spawnParticles(fxCenter.x, fxCenter.y, 46, GOLD_STORM_PALETTE, { kind: 'spark', delayBase: climaxAt, speedMin: 130, speedMax: 360, sizeMin: 13, sizeMax: 28 });
+    fx.spawnParticles(fxCenter.x, fxCenter.y, 38, GOLD_STORM_PALETTE, { kind: 'star', delayBase: climaxAt + 25, speedMin: 75, speedMax: 300, sizeMin: 14, sizeMax: 32 });
   },
 };
