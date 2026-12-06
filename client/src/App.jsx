@@ -815,6 +815,7 @@ export default function App() {
           isOpen={sceneManagerOpen}
           onClose={() => setSceneManagerOpen(false)}
           roomCode={room.code}
+          onOpenMapSettings={() => setMapSettingsOpen(true)}
         />
       )}
 
@@ -986,6 +987,8 @@ export default function App() {
 
               <DiceTray
                 actorName={isGM ? 'Game Master' : myBlueprint?.nameTh || 'นักผจญภัย'}
+                onOpenRollRequest={() => setRollRequestOpen(true)}
+                hasActiveRollPrompt={Boolean(rollPrompt)}
                 actorColor={isGM ? '#F2C679' : myBlueprint?.color || '#F2C679'}
                 statModifiers={myModifiers}
                 skillBonuses={mySkillBonuses}

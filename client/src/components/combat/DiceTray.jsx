@@ -1,7 +1,8 @@
 import { createPortal } from 'react-dom';
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Dices, X, Send, Eye, EyeOff, Sparkles } from 'lucide-react';
+import {
+  Megaphone, Dices, X, Send, Eye, EyeOff, Sparkles } from 'lucide-react';
 import { SKILLS_18, STAT_KEYS, STAT_THEMES } from '@shared/statTheme.js';
 import { useAuthStore } from '../../store/useAuthStore.js';
 import { useRoomStore } from '../../store/useRoomStore.js';
@@ -26,6 +27,8 @@ export default function DiceTray({
   isOpen,
   onToggle,
   onClose,
+  onOpenRollRequest,
+  hasActiveRollPrompt = false,
 }) {
   const [internalOpen, setInternalOpen] = useState(false);
   const [activeTab, setActiveTab] = useState('dice'); // 'dice' | 'skills'
@@ -183,6 +186,33 @@ export default function DiceTray({
                 <X size={15} />
               </button>
             </div>
+
+            {/* ปุ่มเรียกทอยลูกเต๋าเฉพาะ GM (ย้ายมาจากเมนูเครื่องมือ GM) */}
+            {isGM && onOpenRollRequest && (
+              <button
+                type="button"
+                className="btn-gold"
+                onClick={() => {
+                  closePanel();
+                  onOpenRollRequest();
+                }}
+                style={{
+                  minHeight: 36,
+                  padding: '7px 10px',
+                  fontSize: '0.76rem',
+                  fontWeight: 800,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: 6,
+                  background: 'linear-gradient(135deg, #7DD3FC, #C4B5FD)',
+                  color: '#0D101B',
+                }}
+              >
+                <Megaphone size={14} />
+                <span>{hasActiveRollPrompt ? 'สร้างคำขอทอยใหม่' : 'เรียกทอยลูกเต๋า'}</span>
+              </button>
+            )}
 
             {/* สวิตช์ทอยลับเฉพาะ GM */}
             {isGM && (

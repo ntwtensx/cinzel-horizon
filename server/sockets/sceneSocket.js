@@ -167,6 +167,14 @@ export function registerSceneSocket(io, socket) {
       cols = BOARD_CONFIG.DEFAULT_COLS,
       rows = BOARD_CONFIG.DEFAULT_ROWS,
       switchToPreview = true,
+      backgroundUrl = '',
+      backgroundFit = 'cover',
+      backgroundOpacity = 1,
+      gridOpacity = 0.14,
+      gridColor = '',
+      fogEnabled = false,
+      visionMode = 'manual',
+      ambientLight = 'bright',
     } = {}) => {
       const code = String(roomCode || socket.data.roomCode || '').trim().toUpperCase();
       if (!code || !socket.data.isGM) return;
@@ -198,7 +206,22 @@ export function registerSceneSocket(io, socket) {
           order: count,
           name: cleanName,
           presetId: preset.id,
-          locationIcon: resolveSceneLocationIcon(locationIcon, preset.id),
+          locationIcon: resolveSceneLocationIcon(locationIcon,
+          backgroundUrl:
+            typeof backgroundUrl === 'string' &&
+            backgroundUrl.length <= MAP_LIMITS.MAX_BG_DATA_URL_LENGTH &&
+            (backgroundUrl === '' || backgroundUrl.startsWith('data:image/') || /^https?:\/\//i.test(backgroundUrl))
+              ? backgroundUrl
+              : '',
+          backgroundFit: ['cover', 'stretch', 'contain'].includes(backgroundFit) ? backgroundFit : 'cover',
+          backgroundOpacity: Math.max(0.1, Math.min(1, Number(backgroundOpacity) || 1)),
+          gridOpacity: Math.max(0, Math.min(0.6, Number(gridOpacity) ?? 0.14)),
+          gridColor: /^#[0-9a-fA-F]{3,8}$/.test(String(gridColor || '').trim())
+            ? String(gridColor).trim()
+            : preset.gridColor,
+          fogEnabled: Boolean(fogEnabled),
+          visionMode: visionMode === 'dynamic' ? 'dynamic' : 'manual',
+          ambientLight: ['bright', 'dim', 'dark'].includes(ambientLight) ? ambientLight : 'bright', preset.id),
           gridColor: preset.gridColor,
           gridOpacity: preset.defaultGridOpacity,
           cols: safeCols,
