@@ -66,7 +66,7 @@ export default function DiceTray({
       label: `ตรวจ ${theme.labelTh} (${statKey})${extraTag}`,
       mode,
       actorName,
-      actorColor: theme.color,
+      actorColor, // dice-actor-color-synced
       statModifiers,
       statKey,
       secretRoll: isGM && secretRoll,
@@ -88,7 +88,7 @@ export default function DiceTray({
       label: `${skill.name} (${skill.th})${extraTag}`,
       mode,
       actorName,
-      actorColor: theme.color,
+      actorColor, // dice-actor-color-synced
       statModifiers,
       statKey: skill.stat,
       skillId: skill.id,

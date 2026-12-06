@@ -1058,30 +1058,7 @@ export default function App() {
               }}
             >
               <Moon size={14} color="#C4B5FD" />
-              <span>อยู่ในความมืดสนิท จุดคบเพลิงหรือเข้าใกล้แหล่งแสง</span>
-              <button
-                type="button"
-                className="btn-gold"
-                onClick={() =>
-                  socketActions.toggleTokenLight({
-                    roomCode: room.code,
-                    tokenId: myToken.id,
-                    lightRadiusFt: 3,
-                    lightColor: '#FB923C',
-                  })
-                }
-                style={{
-                  minHeight: 32,
-                  padding: '4px 10px',
-                  fontSize: '0.72rem',
-                  fontWeight: 800,
-                  display: 'inline-flex',
-                  alignItems: 'center',
-                  gap: 4,
-                }}
-              >
-                <Flame size={13} /> จุดคบเพลิง 3ft
-              </button>
+              <span>อยู่ในความมืดสนิท — แจ้ง GM หากจุดคบเพลิงหรือร่ายเวทแสง</span>
             </div>
           )}
 

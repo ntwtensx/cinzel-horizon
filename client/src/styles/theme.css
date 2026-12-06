@@ -1059,8 +1059,8 @@ body,
 /* ===== แถบปุ่ม 2×2 ชิดขอบขวาบน CharacterDock (คอม & มือถือ) ===== */
 .dock-action-grid {
   display: grid;
-  grid-template-columns: repeat(2, 32px);
-  grid-template-rows: repeat(2, 32px);
+  grid-template-columns: repeat(3, 32px);
+  grid-template-rows: 32px;
   gap: 4px;
   flex-shrink: 0;
   margin-left: auto;
@@ -1080,8 +1080,8 @@ body,
 
 @media (max-width: 640px) {
   .dock-action-grid {
-    grid-template-columns: repeat(2, 28px);
-    grid-template-rows: repeat(2, 28px);
+    grid-template-columns: repeat(3, 28px);
+    grid-template-rows: 28px;
     gap: 3px;
   }
 

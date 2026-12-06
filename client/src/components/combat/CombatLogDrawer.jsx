@@ -39,29 +39,7 @@ export default function CombatLogDrawer({ isOpen, onToggle, onClose }) {
         <span className="hide-mobile" style={{ fontSize: '0.76rem' }}>
           บันทึก
         </span>
-        {unreadCount > 0 && !isOpen && (
-          <span
-            className="font-display"
-            style={{
-              position: 'absolute',
-              top: -4,
-              right: -4,
-              minWidth: 16,
-              height: 16,
-              padding: '0 4px',
-              borderRadius: 999,
-              background: '#FB7185',
-              color: '#FFFBEB',
-              fontSize: '0.62rem',
-              fontWeight: 800,
-              display: 'grid',
-              placeItems: 'center',
-              boxShadow: '0 0 8px rgba(251, 113, 133, 0.7)',
-            }}
-          >
-            {unreadCount > 9 ? '9+' : unreadCount}
-          </span>
-        )}
+        {/* unread-badge-removed */}
       </button>
 
       {typeof document !== 'undefined' &&
@@ -110,7 +88,11 @@ export default function CombatLogDrawer({ isOpen, onToggle, onClose }) {
                 </div>
               )}
 
-              {[...logs].reverse().map((item) => (
+              {[...logs].reverse().map((item) => {
+                const hasActorInTitle = Boolean(
+                  item.actorName && String(item.title || '').includes(item.actorName)
+                );
+                return (
                 <div
                   key={item.id}
                   style={{
@@ -127,11 +109,26 @@ export default function CombatLogDrawer({ isOpen, onToggle, onClose }) {
                     fontSize: '0.76rem',
                   }}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: 6 }}>
-                    <strong style={{ color: item.actorColor || 'var(--text-main)' }}>
-                      {item.title}
-                    </strong>
-                    {item.total !== null && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 6 }}>
+                    <div style={{ minWidth: 0 }}>
+                      {item.actorName && !hasActorInTitle && (
+                        <div
+                          style={{
+                            fontSize: '0.68rem',
+                            fontWeight: 700,
+                            color: item.actorColor || 'var(--gold)',
+                            lineHeight: 1.25,
+                            marginBottom: 1,
+                          }}
+                        >
+                          {item.actorName}
+                        </div>
+                      )}
+                      <strong style={{ color: item.actorColor || 'var(--text-main)' }}>
+                        {item.title}
+                      </strong>
+                    </div>
+                    {item.total !== null && item.total !== undefined && (
                       <span
                         className="font-display"
                         style={{
@@ -153,7 +150,8 @@ export default function CombatLogDrawer({ isOpen, onToggle, onClose }) {
                     </div>
                   )}
                 </div>
-              ))}
+                );
+              })}
             </div>
           </motion.div>
         )}

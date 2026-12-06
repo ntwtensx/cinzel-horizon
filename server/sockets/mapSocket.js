@@ -1035,28 +1035,26 @@ export function registerMapSocket(io, socket) {
     }
   });
 
-  // 14. ผู้เล่นหรือ GM กดจุด/ดับคบเพลิง-ตะเกียงบนโทเคน
+  // 14. เฉพาะ GM กดเปิด/ปรับแหล่งแสงสว่างบนโทเคน (อิงจากคบเพลิงหรือเวทแสง)
   socket.on(
     VISION_EVENTS.TOKEN_LIGHT_TOGGLE,
     async ({ roomCode, tokenId, lightRadiusFt = 0, lightColor = '#FB923C' } = {}) => {
       const code = roomCode || socket.data.roomCode;
       if (!code || !tokenId) return;
 
+      if (!socket.data.isGM) {
+        socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
+          message: 'แหล่งแสงสว่างต้องให้ GM เป็นผู้เปิดให้ตามคบเพลิงหรือเวทแสง',
+        });
+        return;
+      }
+
       try {
-        const map = socket.data.isGM
-          ? await getTargetSceneForSocket(socket, code)
-          : await getActiveSceneDoc(code);
+        const map = await getTargetSceneForSocket(socket, code);
         if (!map) return;
 
         const token = (map.tokens || []).find((t) => t.id === tokenId);
         if (!token) return;
-
-        if (!isTokenOwnedBySocket(token, socket)) {
-          socket.emit(SOCKET_EVENTS.ROOM_ERROR, {
-            message: 'คุณสามารถจุด/ดับคบเพลิงได้เฉพาะตัวละครของตัวเองเท่านั้น',
-          });
-          return;
-        }
 
         token.lightRadiusFt = Math.max(0, Math.min(12, Math.round(Number(lightRadiusFt) || 0)));
         if (/^#[0-9a-fA-F]{3,8}$/.test(String(lightColor || '').trim())) {

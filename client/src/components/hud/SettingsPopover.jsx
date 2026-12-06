@@ -61,19 +61,7 @@ export default function SettingsPopover({
         style={{ position: 'relative' }}
       >
         <Settings size={15} color={isOpen ? '#191510' : 'var(--gold)'} />
-        {effectivePercent === 0 && !isOpen && (
-          <span
-            style={{
-              position: 'absolute',
-              top: 4,
-              right: 4,
-              width: 6,
-              height: 6,
-              borderRadius: '50%',
-              background: '#FB7185',
-            }}
-          />
-        )}
+        {/* muted-dot-removed */}
       </button>
 
       {typeof document !== 'undefined' &&

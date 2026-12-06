@@ -408,7 +408,7 @@ export default function CharacterDock({ character, isMobile = false, hideDockCar
             </div>
           </div>
 
-          {/* กลุ่มปุ่มขวา: รวบเป็นตาราง 2×2 ชิดขอบขวา แสดงเฉพาะไอคอน */}
+          {/* กลุ่มปุ่มขวา: 3 ปุ่มไอคอนชิดขอบขวา (กระเป๋า / ชีต / กล่องความคิด — ไฟให้ GM คุมเท่านั้น) */}
           {!alreadyOnBoard ? (
             <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexShrink: 0 }}>
               <button
@@ -455,23 +455,6 @@ export default function CharacterDock({ character, isMobile = false, hideDockCar
                 aria-label="เปิดชีตตัวละคร"
               >
                 <BookOpen size={14} color={primaryColor} />
-              </button>
-
-              <button
-                type="button"
-                className="btn-ghost dock-grid-btn"
-                disabled={curHp <= 0}
-                onClick={handleQuickTorchToggle}
-                title={isLightOn ? `ส่องสว่าง ${curLightRadius} ft แตะเพื่อดับไฟ` : 'จุดคบเพลิง 3 ft'}
-                aria-label="จุดไฟหรือดับไฟ"
-                style={{
-                  borderColor: isLightOn ? curLightColor : undefined,
-                  background: isLightOn ? `${curLightColor}26` : undefined,
-                  color: isLightOn ? '#FDE68A' : 'var(--text-muted)',
-                  boxShadow: isLightOn ? `0 0 10px ${curLightColor}55` : 'none',
-                }}
-              >
-                <Flame size={14} color={isLightOn ? curLightColor : 'var(--text-muted)'} />
               </button>
 
               <button
@@ -759,41 +742,30 @@ export default function CharacterDock({ character, isMobile = false, hideDockCar
                       )}
                     </div>
 
-                    <div className="sheet-light-grid">
-                      {LIGHT_PRESETS.map((preset) => {
-                        const chosen = curLightRadius === preset.radiusFt;
-                        return (
-                          <button
-                            key={preset.id}
-                            type="button"
-                            disabled={curHp <= 0}
-                            onClick={() => handleSelectLightPreset(preset)}
-                            className="btn-ghost"
-                            style={{
-                              minHeight: 34,
-                              padding: '5px 6px',
-                              fontSize: '0.7rem',
-                              fontWeight: 700,
-                              color: chosen ? '#FFFBEB' : 'var(--text-muted)',
-                              borderColor: chosen ? preset.color : 'rgba(255,255,255,0.1)',
-                              background: chosen ? `${preset.color}28` : 'rgba(255,255,255,0.03)',
-                              display: 'inline-flex',
-                              alignItems: 'center',
-                              justifyContent: 'center',
-                              gap: 4,
-                              lineHeight: 1.25,
-                            }}
-                          >
-                            <LightPresetIcon
-                              radiusFt={preset.radiusFt}
-                              color={chosen ? preset.color : 'var(--text-muted)'}
-                            />
-                            <span>{cleanLabelText(preset.label)}</span>
-                          </button>
-                        );
-                      })}
+                    <div
+                      style={{
+                        padding: '6px 9px',
+                        borderRadius: 8,
+                        background: 'rgba(255,255,255,0.03)',
+                        border: '1px solid rgba(255,255,255,0.08)',
+                        fontSize: '0.71rem',
+                        color: isLightOn ? '#FDE68A' : 'var(--text-muted)',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: 6,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <span>
+                        {isLightOn
+                          ? `กำลังส่องสว่างรัศมี ${curLightRadius} ft`
+                          : 'ไม่มีแหล่งแสงติดตัว'}
+                      </span>
+                      <span style={{ fontSize: '0.67rem', color: 'var(--text-muted)' }}>
+                        แสงสว่างเปิดโดย GM ตามคบเพลิงหรือเวทแสง
+                      </span>
                     </div>
-
                     <div
                       style={{
                         display: 'flex',
@@ -898,7 +870,7 @@ export default function CharacterDock({ character, isMobile = false, hideDockCar
                     alignItems: 'center',
                   }}
                 >
-                  <Dices size={13} /> ทักษะ
+                  <BookOpen size={13} /> ทักษะ
                 </button>
                 <button
                   type="button"
@@ -951,120 +923,127 @@ export default function CharacterDock({ character, isMobile = false, hideDockCar
               </div>
 
               {tab === 'skills' && (
-                <div style={{ display: 'grid', gap: 10 }}>
+                <div style={{ display: 'grid', gap: 9 }}>
                   <div
                     style={{
-                      display: 'flex',
-                      justifyContent: 'space-between',
-                      alignItems: 'center',
-                      gap: 8,
-                      flexWrap: 'wrap',
+                      fontSize: '0.73rem',
+                      color: 'var(--text-muted)',
+                      padding: '6px 9px',
+                      borderRadius: 9,
+                      background: 'rgba(12, 14, 22, 0.58)',
+                      border: '1px solid rgba(255,255,255,0.08)',
+                      lineHeight: 1.4,
                     }}
                   >
-                    <div
-                      style={{
-                        fontSize: '0.74rem',
-                        color: primaryColor,
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 5,
-                      }}
-                    >
-                      <Dices size={13} /> แตะทักษะเพื่อทอยลูกเต๋า
-                    </div>
-                    <button
-                      type="button"
-                      className="btn-ghost"
-                      onClick={handleCycleSkillRollMode}
-                      style={{
-                        minHeight: 30,
-                        padding: '3px 9px',
-                        fontSize: '0.71rem',
-                        fontWeight: 700,
-                        color:
-                          skillRollMode === 'avs'
-                            ? '#6EE7B7'
-                            : skillRollMode === 'dis'
-                              ? '#FB7185'
-                              : 'var(--text-muted)',
-                        borderColor:
-                          skillRollMode === 'avs'
-                            ? '#6EE7B7'
-                            : skillRollMode === 'dis'
-                              ? '#FB7185'
-                              : 'var(--border-subtle)',
-                      }}
-                      title="สลับโหมดทอยลูกเต๋า"
-                    >
-                      ทอย {skillRollMode === 'normal' ? 'ปกติ' : skillRollMode.toUpperCase()}
-                    </button>
+                    แสดงโบนัสทักษะ คำอธิบาย และตัวอย่างการนำไปใช้ — <strong style={{ color: primaryColor }}>ทอยลูกเต๋าได้ที่เมนู ลูกเต๋า ด้านบน</strong>
                   </div>
 
-                  <div className="sheet-skills-grid">
+                  <div style={{ display: 'grid', gap: 7 }}>
                     {SKILLS_18.map((skill) => {
                       const meta = ABILITY_META[skill.stat];
                       const bonus = computed.skillBonuses[skill.id];
                       const isFree = (blueprint.skillRules?.freeSkills || []).includes(skill.id);
                       return (
-                        <button
+                        <div
                           key={skill.id}
-                          type="button"
-                          onClick={() => handleRollSkill(skill, bonus.mod)}
                           style={{
-                            minHeight: 38,
-                            display: 'flex',
-                            justifyContent: 'space-between',
-                            alignItems: 'center',
+                            display: 'grid',
+                            gap: 4,
                             padding: '8px 10px',
-                            borderRadius: 9,
-                            cursor: 'pointer',
-                            textAlign: 'left',
-                            fontFamily: 'var(--font-body)',
-                            color: 'var(--text-main)',
-                            background: bonus.proficient ? `${meta.color}1E` : 'rgba(12,14,22,0.58)',
+                            borderRadius: 10,
+                            background: bonus.proficient ? `${meta.color}18` : 'rgba(12,14,22,0.58)',
                             border: `1px solid ${bonus.proficient ? `${meta.color}66` : 'var(--border-subtle)'}`,
-                            fontSize: '0.78rem',
+                            borderLeft: `3px solid ${meta.color}`,
                           }}
                         >
-                          <span
+                          <div
                             style={{
-                              display: 'inline-flex',
+                              display: 'flex',
+                              justifyContent: 'space-between',
                               alignItems: 'center',
-                              gap: 5,
-                              overflow: 'hidden',
-                              textOverflow: 'ellipsis',
-                              whiteSpace: 'nowrap',
-                              minWidth: 0,
+                              gap: 8,
                             }}
                           >
-                            <span
+                            <div
                               style={{
-                                width: 6,
-                                height: 6,
-                                borderRadius: '50%',
-                                background: meta.color,
-                                flexShrink: 0,
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 6,
+                                flexWrap: 'wrap',
+                                minWidth: 0,
                               }}
-                            />
-                            <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                              {skill.name}{' '}
-                              <span style={{ color: 'var(--text-muted)', fontSize: '0.7rem' }}>
+                            >
+                              <span
+                                className="font-display"
+                                style={{
+                                  fontSize: '0.63rem',
+                                  fontWeight: 800,
+                                  padding: '1px 5px',
+                                  borderRadius: 5,
+                                  color: meta.color,
+                                  background: `${meta.color}22`,
+                                  border: `1px solid ${meta.color}55`,
+                                  flexShrink: 0,
+                                }}
+                              >
+                                {skill.stat}
+                              </span>
+                              <strong style={{ fontSize: '0.8rem', color: '#FFFBEB' }}>
+                                {skill.name}
+                              </strong>
+                              <span style={{ fontSize: '0.73rem', color: '#E2E8F0' }}>
                                 {skill.th}
                               </span>
-                            </span>
-                            {isFree && <Star size={11} color="var(--gold)" fill="var(--gold)" style={{ flexShrink: 0 }} />}
-                          </span>
-                          <strong
-                            className="font-display"
-                            style={{
-                              color: bonus.proficient ? meta.color : 'var(--text-muted)',
-                              marginLeft: 6,
-                              flexShrink: 0,
-                            }}
-                          >
-                            {formatMod(bonus.mod)}
-                          </strong>
-                        </button>
+                              {isFree && (
+                                <Star
+                                  size={11}
+                                  color="var(--gold)"
+                                  fill="var(--gold)"
+                                  title="ทักษะชำนาญติดตัวจากเผ่าพันธุ์"
+                                  style={{ flexShrink: 0 }}
+                                />
+                              )}
+                            </div>
+
+                            <strong
+                              className="font-display"
+                              style={{
+                                fontSize: '0.86rem',
+                                color: bonus.proficient ? meta.color : 'var(--text-muted)',
+                                flexShrink: 0,
+                              }}
+                            >
+                              {formatMod(bonus.mod)}
+                            </strong>
+                          </div>
+
+                          {skill.desc && (
+                            <div
+                              style={{
+                                fontSize: '0.72rem',
+                                color: '#E2E8F0',
+                                lineHeight: 1.44,
+                              }}
+                            >
+                              {skill.desc}
+                            </div>
+                          )}
+
+                          {skill.example && (
+                            <div
+                              style={{
+                                fontSize: '0.69rem',
+                                color: 'var(--text-muted)',
+                                lineHeight: 1.4,
+                                paddingLeft: 8,
+                                borderLeft: `2px solid ${meta.color}44`,
+                              }}
+                            >
+                              <strong style={{ color: meta.color, fontWeight: 600 }}>ตัวอย่าง:</strong>{' '}
+                              {skill.example}
+                            </div>
+                          )}
+                        </div>
                       );
                     })}
                   </div>

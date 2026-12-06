@@ -694,15 +694,19 @@ export function registerCombatSocket(io, socket) {
         const opt = resolveRollOption(skillId || statKey || result.statKey || 'D20');
         const effectiveStatKey = opt.statKey;
 
-        const name = actorName || socket.data.playerName || 'นักผจญภัย';
+        const name =
+          String(actorName || '').trim() ||
+          socket.data.characterName ||
+          socket.data.playerName ||
+          (socket.data.isGM ? 'Game Master' : 'นักผจญภัย');
         const color = actorColor || opt.color;
         const modeTag = mode === 'avs' ? ' (AVS)' : mode === 'dis' ? ' (DIS)' : '';
 
         const log = createLogEntry({
           type: 'dice',
           actorName: name,
-          actorColor: opt.color,
-          title: `${isSecret ? '🔒 [ทอยลับ GM] ' : '🎲 '}${label}${modeTag}`,
+          actorColor: color,
+          title: `${isSecret ? '🔒 [ทอยลับ GM] ' : '🎲 '}${name} · ${label}${modeTag}`,
           detail: `${result.formula} → ${result.breakdown}`,
           total: result.total,
           isNat20: result.isNat20,
