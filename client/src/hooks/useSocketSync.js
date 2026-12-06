@@ -13,6 +13,7 @@ import {
 import { INVENTORY_EVENTS } from '@shared/inventory.js';
 import { HANDOUT_EVENTS } from '@shared/handout.js';
 import { EVENT_CHOICE_EVENTS } from '@shared/eventChoices.js';
+import { CREWPOINT_EVENTS } from '@shared/crewpoints.js';
 import { socket } from '../services/socket.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { useRoomStore } from '../store/useRoomStore.js';
@@ -21,6 +22,7 @@ import { useCombatStore } from '../store/useCombatStore.js';
 import { useInventoryStore } from '../store/useInventoryStore.js';
 import { useHandoutStore } from '../store/useHandoutStore.js';
 import { useEventChoiceStore } from '../store/useEventChoiceStore.js';
+import { useCrewpointStore } from '../store/useCrewpointStore.js';
 import { playSfx } from '../utils/sfxEngine.js';
 import { getVfxTimeline } from '../utils/vfxTimeline.js';
 
@@ -142,6 +144,7 @@ export function useSocketSync() {
         socket.emit(DICE_PROMPT_EVENTS.SYNC, { roomCode: room.code });
         socket.emit(DIALOGUE_EVENTS.SYNC, { roomCode: room.code });
         socket.emit(INVENTORY_EVENTS.TEMPLATE_SYNC, { roomCode: room.code });
+        socket.emit(CREWPOINT_EVENTS.SYNC, { roomCode: room.code });
       }
     };
 
@@ -606,6 +609,15 @@ export function useSocketSync() {
     };
     socket.on(HANDOUT_EVENTS.LIST, onHandoutList);
     socket.on(DIALOGUE_EVENTS.STATE, onRoomDialogueClearPrivate);
+    const onCrewpointSceneState = ({ sceneId, crewpoints } = {}) => {
+      useCrewpointStore.getState().setSceneCrewpoints(sceneId, crewpoints);
+    };
+    const onCrewpointTemplateList = ({ templates } = {}) => {
+      useCrewpointStore.getState().setTemplates(templates);
+    };
+
+    socket.on(CREWPOINT_EVENTS.SCENE_STATE, onCrewpointSceneState);
+    socket.on(CREWPOINT_EVENTS.TEMPLATE_LIST, onCrewpointTemplateList);
     socket.on(EVENT_CHOICE_EVENTS.LIST, onEventChoiceList);
     socket.on(EVENT_CHOICE_EVENTS.STATE, onEventChoiceState);
     socket.on(EVENT_CHOICE_EVENTS.PRIVATE_DIALOGUE, onPrivateEventDialogue);
@@ -649,6 +661,8 @@ export function useSocketSync() {
       socket.off(HANDOUT_EVENTS.STATE, onHandoutState);
       socket.off(HANDOUT_EVENTS.LIST, onHandoutList);
       socket.off(DIALOGUE_EVENTS.STATE, onRoomDialogueClearPrivate);
+      socket.off(CREWPOINT_EVENTS.SCENE_STATE, onCrewpointSceneState);
+      socket.off(CREWPOINT_EVENTS.TEMPLATE_LIST, onCrewpointTemplateList);
       socket.off(EVENT_CHOICE_EVENTS.LIST, onEventChoiceList);
       socket.off(EVENT_CHOICE_EVENTS.STATE, onEventChoiceState);
       socket.off(EVENT_CHOICE_EVENTS.PRIVATE_DIALOGUE, onPrivateEventDialogue);
@@ -669,6 +683,39 @@ export function useSocketSync() {
 }
 
 export const socketActions = {
+  syncCrewpoints(roomCode) {
+    socket.emit(CREWPOINT_EVENTS.SYNC, { roomCode });
+  },
+  saveCrewpointTemplate(roomCode, template) {
+    socket.emit(CREWPOINT_EVENTS.TEMPLATE_SAVE, { roomCode, template });
+  },
+  seedCrewpointTemplates(roomCode) {
+    socket.emit(CREWPOINT_EVENTS.TEMPLATE_SEED_DEFAULTS, { roomCode });
+  },
+  deleteCrewpointTemplate(roomCode, templateId) {
+    socket.emit(CREWPOINT_EVENTS.TEMPLATE_DELETE, { roomCode, templateId });
+  },
+  placeCrewpoint(roomCode, payload) {
+    socket.emit(CREWPOINT_EVENTS.PLACE, { roomCode, ...payload });
+  },
+  updateCrewpoint(roomCode, crewpointId, patch) {
+    socket.emit(CREWPOINT_EVENTS.UPDATE, { roomCode, crewpointId, patch });
+  },
+  moveCrewpoint(roomCode, crewpointId, col, row) {
+    socket.emit(CREWPOINT_EVENTS.MOVE, { roomCode, crewpointId, col, row });
+  },
+  toggleCrewpointVisible(roomCode, crewpointId, visible) {
+    socket.emit(CREWPOINT_EVENTS.TOGGLE_VISIBLE, { roomCode, crewpointId, visible });
+  },
+  deleteCrewpoint(roomCode, crewpointId) {
+    socket.emit(CREWPOINT_EVENTS.DELETE, { roomCode, crewpointId });
+  },
+  resetCrewpointState(roomCode, crewpointId) {
+    socket.emit(CREWPOINT_EVENTS.RESET_STATE, { roomCode, crewpointId });
+  },
+  interactCrewpoint(roomCode, crewpointId, choiceId, actorTokenId = '') {
+    socket.emit(CREWPOINT_EVENTS.INTERACT, { roomCode, crewpointId, choiceId, actorTokenId });
+  },
   joinRoom(payload) {
     useRoomStore.getState().setIdentity({
       playerName: payload.playerName,

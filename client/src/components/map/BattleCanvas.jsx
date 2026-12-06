@@ -49,6 +49,8 @@ import { useCombatStore } from '../../store/useCombatStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 import { HEAVY_STYLES, getVfxTimeline } from '../../utils/vfxTimeline.js';
 import TokenNode from './TokenNode.jsx';
+import CrewpointLayer from './CrewpointLayer.jsx';
+import { useCrewpointStore } from '../../store/useCrewpointStore.js';
 import AmbientBoardLayer from './AmbientBoardLayer.jsx';
 import SkillVfxLayer, { AnimatedGroundZones } from './SkillVfxLayer.jsx';
 import OverheadDiceVfx from './OverheadDiceVfx.jsx';
@@ -264,6 +266,10 @@ export default function BattleCanvas({
   const positionSyncNonce = useMapStore((s) => s.positionSyncNonce);
   const commitTokenMove = useMapStore((s) => s.commitTokenMove);
   const mapToolMode = useMapStore((s) => s.mapToolMode);
+  const crewpoints = useCrewpointStore((s) => s.crewpoints);
+  const placingCrewpoint = useCrewpointStore((s) => s.placingPayload);
+  const openCrewpoint = useCrewpointStore((s) => s.openCrewpoint);
+  const cancelPlacingCrewpoint = useCrewpointStore((s) => s.cancelPlacing);
   const portalTargetSceneId = useMapStore((s) => s.portalTargetSceneId);
 
   const combatPhase = useCombatStore((s) => s.phase);
@@ -1082,6 +1088,19 @@ export default function BattleCanvas({
       if (moved > (isTouch ? 18 : 8)) return;
     }
 
+    if (isGM && placingCrewpoint && room?.code) {
+      const tile = getPointerTile();
+      if (!tile) return;
+      socketActions.placeCrewpoint(room.code, {
+        col: tile.col,
+        row: tile.row,
+        templateId: placingCrewpoint.templateId || '',
+        crewpoint: placingCrewpoint.crewpoint || null,
+      });
+      cancelPlacingCrewpoint();
+      return;
+    }
+
     if (isPlacementTool && room?.code) {
       const tile = getPointerTile();
       if (!tile) return;
@@ -1581,7 +1600,9 @@ export default function BattleCanvas({
       onTap={(e) => handleStageClickOrTap(e, true)}
       onContextMenu={(e) => {
         e.evt.preventDefault();
-        if (targetingAbility) {
+        if (placingCrewpoint) {
+          cancelPlacingCrewpoint();
+        } else if (targetingAbility) {
           clearTargeting();
         } else if (!isMapToolActive) {
           emitPingAtPointer();
@@ -1592,7 +1613,7 @@ export default function BattleCanvas({
           emitPingAtPointer();
         }
       }}
-      style={{ cursor: isMapToolActive || targetingAbility ? 'crosshair' : 'grab' }}
+      style={{ cursor: isMapToolActive || targetingAbility || placingCrewpoint ? 'crosshair' : 'grab' }}
     >
       {/* เลเยอร์ 1 (นิ่ง 100%): ฉากพื้นหลังสำเร็จรูป / ภาพแผนที่ + เส้นกริด */}
       <Layer ref={staticBoardLayerRef} listening={false}>
@@ -1936,6 +1957,21 @@ export default function BattleCanvas({
           }}
           listening={isGM && !isMapToolActive && !targetingAbility}
           tileSize={tileSize}
+        />
+
+        <CrewpointLayer
+          crewpoints={crewpoints}
+          tileSize={tileSize}
+          cols={cols}
+          rows={rows}
+          isGM={isGM}
+          interactive={!isMapToolActive && !targetingAbility && !placingCrewpoint}
+          onSelect={(cp) => openCrewpoint(cp.id)}
+          onMove={(cpId, nextCol, nextRow) => {
+            if (isGM && room?.code) {
+              socketActions.moveCrewpoint(room.code, cpId, nextCol, nextRow);
+            }
+          }}
         />
 
         {visibleDisplayTokens.map((token) => (

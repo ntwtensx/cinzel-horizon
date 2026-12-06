@@ -6,6 +6,7 @@ import { registerCombatSocket } from './combatSocket.js';
 import { registerInventorySocket } from './inventorySocket.js';
 import { registerHandoutSocket } from './handoutSocket.js';
 import { registerEventChoiceSocket } from './eventChoiceSocket.js';
+import { registerCrewpointSocket } from './crewpointSocket.js';
 
 export function setupSockets(io) {
   const context = {
@@ -21,5 +22,6 @@ export function setupSockets(io) {
     registerInventorySocket(io, socket);
     registerHandoutSocket(io, socket);
     registerEventChoiceSocket(io, socket);
+    registerCrewpointSocket(io, socket);
   });
 }

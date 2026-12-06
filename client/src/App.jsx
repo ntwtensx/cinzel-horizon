@@ -85,6 +85,9 @@ import HandoutOverlay from './components/handout/HandoutOverlay.jsx';
 import HandoutManagerModal from './components/handout/HandoutManagerModal.jsx';
 import { useHandoutStore } from './store/useHandoutStore.js';
 import { useEventChoiceStore } from './store/useEventChoiceStore.js';
+import { useCrewpointStore } from './store/useCrewpointStore.js';
+import CrewpointModal from './components/crewpoints/CrewpointModal.jsx';
+import CrewpointStudioModal from './components/crewpoints/CrewpointStudioModal.jsx';
 import EventLibraryModal from './components/events/EventLibraryModal.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
@@ -267,6 +270,16 @@ export default function App() {
   const [eventLibraryOpen, setEventLibraryOpen] = useState(false);
   const eventTemplates = useEventChoiceStore((s) => s.templates);
   const activeEventChoice = useEventChoiceStore((s) => s.activeSession);
+  const sceneCrewpoints = useCrewpointStore((s) => s.crewpoints);
+  const placingCrewpoint = useCrewpointStore((s) => s.placingPayload);
+  const openCrewpointStudio = useCrewpointStore((s) => s.openStudio);
+  const cancelPlacingCrewpoint = useCrewpointStore((s) => s.cancelPlacing);
+  const activeSceneIdForCp = useMapStore((s) => s.map?.sceneId || s.activeSceneId || '');
+  useEffect(() => {
+    if (room?.code && activeSceneIdForCp) {
+      socketActions.syncCrewpoints(room.code);
+    }
+  }, [room?.code, activeSceneIdForCp]);
   useEffect(() => {
     if (room?.code) {
       socketActions.syncEventChoices(room.code);
@@ -793,6 +806,40 @@ export default function App() {
       )}
       <ActionChoiceBar isGM={isGM} roomCode={room.code} />
       <DiceChoiceOverlay isGM={isGM} roomCode={room.code} />
+      <CrewpointModal isGM={isGM} roomCode={room.code} />
+      {isGM && <CrewpointStudioModal roomCode={room.code} />}
+      {isGM && placingCrewpoint && (
+        <div
+          className="glass-panel hud-interactive"
+          style={{
+            position: 'fixed',
+            top: 'calc(62px + var(--safe-top))',
+            left: '50%',
+            transform: 'translateX(-50%)',
+            zIndex: 75,
+            padding: '8px 14px',
+            borderRadius: 999,
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 10,
+            borderColor: '#FACC15',
+            background: 'rgba(12, 16, 30, 0.96)',
+            boxShadow: '0 10px 30px rgba(0,0,0,0.65), 0 0 20px rgba(250, 204, 21, 0.28)',
+          }}
+        >
+          <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#FEF08A' }}>
+            ✨ คลิกช่องบนแผนที่เพื่อปัก Crewpoint: {placingCrewpoint.title}
+          </span>
+          <button
+            type="button"
+            className="btn-ghost"
+            onClick={cancelPlacingCrewpoint}
+            style={{ minHeight: 26, padding: '2px 10px', fontSize: '0.7rem', color: '#FDA4AF' }}
+          >
+            ยกเลิก
+          </button>
+        </div>
+      )}
       <HandoutOverlay isGM={isGM} roomCode={room.code} />
       {isGM && (
         <HandoutManagerModal
@@ -993,6 +1040,8 @@ export default function App() {
                   onOpenEventLibrary={() => setEventLibraryOpen(true)}
                   eventTemplateCount={eventTemplates.length}
                   hasActiveEventChoice={Boolean(activeEventChoice)}
+            onOpenCrewpointStudio={() => openCrewpointStudio()}
+            crewpointCount={sceneCrewpoints.length}
                   onOpenMasterBag={() => {
                     openBag(null);
                     setGmMasterBagOpen(true);

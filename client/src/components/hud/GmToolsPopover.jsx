@@ -58,6 +58,8 @@ export default function GmToolsPopover({
   onOpenEventLibrary,
   eventTemplateCount = 0,
   hasActiveEventChoice = false,
+  onOpenCrewpointStudio,
+  crewpointCount = 0,
   onOpenMasterBag,
   onOpenItemForge,
   sceneCount = 1,
@@ -356,6 +358,45 @@ export default function GmToolsPopover({
                 </div>
 
                 <MenuDivider />
+
+                {/* Crewpoint Flow Studio (จุดประกายแสงโต้ตอบบนแผนที่) */}
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => {
+                    onClose();
+                    onOpenCrewpointStudio?.();
+                  }}
+                  style={{
+                    minHeight: 40,
+                    padding: '7px 10px',
+                    fontSize: '0.76rem',
+                    fontWeight: 800,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    color: '#FEF08A',
+                    borderColor: 'rgba(250, 204, 21, 0.58)',
+                    background: 'linear-gradient(135deg, rgba(250, 204, 21, 0.18), rgba(16, 20, 34, 0.85))',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Sparkles size={15} color="#FACC15" />
+                    <span>Crewpoint Studio</span>
+                  </span>
+                  <span
+                    className="badge-pill font-display"
+                    style={{
+                      padding: '1px 7px',
+                      fontSize: '0.64rem',
+                      color: '#FDE68A',
+                      borderColor: 'rgba(250, 204, 21, 0.5)',
+                    }}
+                  >
+                    {crewpointCount} จุดบนฉาก
+                  </span>
+                </button>
 
                 {/* คลังอีเวนต์และตัวเลือก (Choice & Dice + Action Choice) */}
                 <button

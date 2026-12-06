@@ -148,6 +148,25 @@ const groundZoneSchema = new mongoose.Schema(
   { _id: false }
 );
 
+const crewpointSchema = new mongoose.Schema(
+  {
+    id: { type: String, required: true },
+    templateId: { type: String, default: '' },
+    title: { type: String, required: true, trim: true, maxlength: 80 },
+    category: { type: String, default: 'สำรวจ' },
+    sceneText: { type: String, default: '' },
+    sparkleTheme: { type: String, default: 'gold' },
+    col: { type: Number, required: true },
+    row: { type: Number, required: true },
+    visible: { type: Boolean, default: true },
+    interactionRangeFt: { type: Number, default: 0 },
+    autoHideWhenExhausted: { type: Boolean, default: false },
+    choices: { type: [mongoose.Schema.Types.Mixed], default: [] },
+    runtime: { type: mongoose.Schema.Types.Mixed, default: () => ({}) },
+  },
+  { _id: false }
+);
+
 const portalSchema = new mongoose.Schema(
   {
     id: { type: String, required: true },
@@ -207,6 +226,7 @@ const mapSceneSchema = new mongoose.Schema(
       row: { type: Number, default: 5 },
     },
     portals: { type: [portalSchema], default: [] },
+    crewpoints: { type: [crewpointSchema], default: [] },
     visionMode: {
       type: String,
       enum: ['manual', 'dynamic'],
