@@ -615,9 +615,13 @@ export function useSocketSync() {
     const onCrewpointTemplateList = ({ templates } = {}) => {
       useCrewpointStore.getState().setTemplates(templates);
     };
+    const onGmScriptCue = (cue) => {
+      useCrewpointStore.getState().pushGmScriptCue(cue);
+    };
 
     socket.on(CREWPOINT_EVENTS.SCENE_STATE, onCrewpointSceneState);
     socket.on(CREWPOINT_EVENTS.TEMPLATE_LIST, onCrewpointTemplateList);
+    socket.on(CREWPOINT_EVENTS.GM_SCRIPT_CUE, onGmScriptCue);
     socket.on(EVENT_CHOICE_EVENTS.LIST, onEventChoiceList);
     socket.on(EVENT_CHOICE_EVENTS.STATE, onEventChoiceState);
     socket.on(EVENT_CHOICE_EVENTS.PRIVATE_DIALOGUE, onPrivateEventDialogue);
@@ -663,6 +667,7 @@ export function useSocketSync() {
       socket.off(DIALOGUE_EVENTS.STATE, onRoomDialogueClearPrivate);
       socket.off(CREWPOINT_EVENTS.SCENE_STATE, onCrewpointSceneState);
       socket.off(CREWPOINT_EVENTS.TEMPLATE_LIST, onCrewpointTemplateList);
+      socket.off(CREWPOINT_EVENTS.GM_SCRIPT_CUE, onGmScriptCue);
       socket.off(EVENT_CHOICE_EVENTS.LIST, onEventChoiceList);
       socket.off(EVENT_CHOICE_EVENTS.STATE, onEventChoiceState);
       socket.off(EVENT_CHOICE_EVENTS.PRIVATE_DIALOGUE, onPrivateEventDialogue);

@@ -16,6 +16,7 @@ export const CREWPOINT_EVENTS = {
   RESET_STATE: 'crewpoint:reset_state',
   INTERACT: 'crewpoint:interact',
   INTERACT_RESULT: 'crewpoint:interact_result',
+  GM_SCRIPT_CUE: 'crewpoint:gm_script_cue',
 };
 
 export const CREWPOINT_LIMITS = {
@@ -26,6 +27,7 @@ export const CREWPOINT_LIMITS = {
   MAX_DESC_LEN: 700,
   MAX_LABEL_LEN: 120,
   MAX_NARRATIVE_LEN: 1400,
+  MAX_GM_SCRIPT_LEN: 2000,
   MAX_REWARD_ITEMS: 6,
   MAX_HISTORY_ENTRIES: 80,
 };
@@ -138,6 +140,8 @@ export function getCrewpointSparkleTheme(themeId = 'gold') {
 export function createEmptyOutcome(narrativeText = '') {
   return {
     narrativeText,
+    gmSpeakerName: '',
+    gmScript: '',
     grantItems: [],
     grantGold: 0,
     hpDice: '',
@@ -178,6 +182,7 @@ export function isOutcomeConfigured(outcome) {
   if (!outcome || typeof outcome !== 'object') return false;
   return Boolean(
     String(outcome.narrativeText || '').trim() ||
+      String(outcome.gmScript || '').trim() ||
       (Array.isArray(outcome.grantItems) && outcome.grantItems.length > 0) ||
       Number(outcome.grantGold || 0) !== 0 ||
       String(outcome.hpDice || '').trim() ||
@@ -235,14 +240,20 @@ export function resolveCrewpointTierOutcome(diceOutcomes = {}, tierInfo = null) 
   }
 
   if (chosen && isOutcomeConfigured(chosen)) {
+    const playerNarrative = String(chosen.narrativeText || '').trim();
+    const gmScriptText = String(chosen.gmScript || '').trim();
     return {
       resolvedTierKey: chosenKey,
       outcome: chosen,
+      gmScript: gmScriptText,
+      gmSpeakerName: String(chosen.gmSpeakerName || '').trim(),
       narrativeText:
-        String(chosen.narrativeText || '').trim() ||
-        (tierInfo?.passed
-          ? 'คุณดำเนินการสำเร็จและสังเกตเห็นผลลัพธ์ที่เกิดขึ้น'
-          : 'คุณพยายามแล้วแต่ยังไม่สำเร็จในครั้งนี้'),
+        playerNarrative ||
+        (gmScriptText
+          ? ''
+          : tierInfo?.passed
+            ? 'คุณดำเนินการสำเร็จและสังเกตเห็นผลลัพธ์ที่เกิดขึ้น'
+            : 'คุณพยายามแล้วแต่ยังไม่สำเร็จในครั้งนี้'),
     };
   }
 

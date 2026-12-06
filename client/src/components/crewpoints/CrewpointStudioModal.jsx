@@ -1,4 +1,4 @@
-﻿import { memo, useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   AlertTriangle,
@@ -22,6 +22,7 @@ import {
   Layers,
   Lock,
   MapPin,
+  Mic,
   Play,
   Plus,
   RotateCcw,
@@ -188,41 +189,89 @@ function buildFlowTreeData(choices = []) {
 function NarrativeSubPanel({ outcome, onChange, accentColor = '#BAE6FD' }) {
   const patch = (partial) => onChange({ ...createEmptyOutcome(''), ...(outcome || {}), ...partial });
   return (
-    <div
-      style={{
-        display: 'grid',
-        gap: 11,
-        padding: 13,
-        borderRadius: 12,
-        background: 'rgba(10, 14, 26, 0.72)',
-        border: `1px solid ${accentColor}44`,
-      }}
-    >
-      <div style={{ display: 'grid', gap: 5 }}>
-        <label style={{ fontSize: '0.74rem', fontWeight: 700, color: accentColor }}>
-          ข้อความคำบรรยายในกล่อง VN (ใช้ / คั่นแบ่งหน้าได้)
-        </label>
-        <textarea
-          className="input-cozy"
-          rows={5}
-          placeholder="เช่น หินแตกออกเป็นสองซีก เผยให้เห็นอัญมณีสีฟ้าเรืองแสงอยู่ด้านใน..."
-          value={outcome?.narrativeText || ''}
-          onChange={(e) => patch({ narrativeText: e.target.value })}
-          style={{ padding: '9px 11px', fontSize: '0.82rem', lineHeight: 1.52, borderColor: `${accentColor}44` }}
-        />
+    <div style={{ display: 'grid', gap: 12 }}>
+      {/* 1. กล่องบทพูด NPC / สคริปต์สำหรับ GM อ่านออกเสียง (ไม่แสดงฝั่งผู้เล่น) */}
+      <div
+        style={{
+          display: 'grid',
+          gap: 9,
+          padding: 13,
+          borderRadius: 12,
+          background: 'linear-gradient(155deg, rgba(253, 230, 138, 0.1), rgba(10, 14, 26, 0.78))',
+          border: '1px solid rgba(253, 230, 138, 0.42)',
+        }}
+      >
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+          <label style={{ fontSize: '0.76rem', fontWeight: 800, color: '#FEF08A', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+            <Mic size={14} color="#FDE68A" /> บทพูด NPC / คำบรรยายสำหรับ GM อ่านออกเสียง (ผู้เล่นไม่เห็น)
+          </label>
+          <span style={{ fontSize: '0.65rem', color: '#FECDD3', padding: '1px 7px', borderRadius: 999, background: 'rgba(254, 205, 211, 0.12)', border: '1px solid rgba(254, 205, 211, 0.35)' }}>
+            แสดงเฉพาะหน้าเว็บ GM
+          </span>
+        </div>
+
+        <div style={{ display: 'grid', gap: 4 }}>
+          <label style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+            ชื่อผู้พูด / NPC (ไม่บังคับ)
+          </label>
+          <input
+            className="input-cozy"
+            placeholder="เช่น ลุงช่างตีเหล็ก / เจ้าของโรงเตี๊ยม / เสียงกระซิบปริศนา"
+            value={outcome?.gmSpeakerName || ''}
+            onChange={(e) => patch({ gmSpeakerName: e.target.value })}
+            style={{ padding: '7px 10px', fontSize: '0.79rem', borderColor: 'rgba(253, 230, 138, 0.32)' }}
+          />
+        </div>
+
+        <div style={{ display: 'grid', gap: 4 }}>
+          <textarea
+            className="input-cozy"
+            rows={4}
+            placeholder="พิมพ์บทพูดหรือโน้ตบรรยายสำหรับให้ GM อ่านออกเสียงสดให้ผู้เล่นฟังเมื่อเลือกข้อนี้...&#10;(หากกรอกเฉพาะช่องนี้แล้วเว้นช่องผู้เล่นด้านล่างว่างไว้ หน้าจอผู้เล่นจะไม่เด้งกล่องข้อความขึ้นมากวน)"
+            value={outcome?.gmScript || ''}
+            onChange={(e) => patch({ gmScript: e.target.value })}
+            style={{ padding: '9px 11px', fontSize: '0.82rem', lineHeight: 1.56, borderColor: 'rgba(253, 230, 138, 0.35)' }}
+          />
+        </div>
       </div>
 
-      <div style={{ display: 'grid', gap: 5 }}>
-        <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
-          อัปเดตคำบรรยายหลักของจุดนี้หลังเกิดผล (เว้นว่าง = คงข้อความเดิม)
-        </label>
-        <input
-          className="input-cozy"
-          placeholder="เช่น เศษหินแตกกระจาย เผยให้เห็นอัญมณีส่องประกายอยู่ด้านใน..."
-          value={outcome?.nextSceneText || ''}
-          onChange={(e) => patch({ nextSceneText: e.target.value })}
-          style={{ padding: '7px 10px', fontSize: '0.78rem' }}
-        />
+      {/* 2. กล่องคำบรรยายฝั่งผู้เล่น (Visual Novel) */}
+      <div
+        style={{
+          display: 'grid',
+          gap: 10,
+          padding: 13,
+          borderRadius: 12,
+          background: 'rgba(10, 14, 26, 0.72)',
+          border: `1px solid ${accentColor}44`,
+        }}
+      >
+        <div style={{ display: 'grid', gap: 5 }}>
+          <label style={{ fontSize: '0.74rem', fontWeight: 700, color: accentColor }}>
+            ข้อความคำบรรยายในกล่อง VN ฝั่งผู้เล่น (เว้นว่างได้หากต้องการให้ GM พูดแทนทั้งหมด · ใช้ / คั่นแบ่งหน้าได้)
+          </label>
+          <textarea
+            className="input-cozy"
+            rows={3}
+            placeholder="เช่น หินแตกออกเป็นสองซีก เผยให้เห็นอัญมณีสีฟ้าเรืองแสงอยู่ด้านใน..."
+            value={outcome?.narrativeText || ''}
+            onChange={(e) => patch({ narrativeText: e.target.value })}
+            style={{ padding: '9px 11px', fontSize: '0.81rem', lineHeight: 1.52, borderColor: `${accentColor}44` }}
+          />
+        </div>
+
+        <div style={{ display: 'grid', gap: 5 }}>
+          <label style={{ fontSize: '0.72rem', color: 'var(--text-muted)' }}>
+            อัปเดตคำบรรยายหลักของจุดนี้หลังเกิดผล (เว้นว่าง = คงข้อความเดิม)
+          </label>
+          <input
+            className="input-cozy"
+            placeholder="เช่น เศษหินแตกกระจาย เผยให้เห็นอัญมณีส่องประกายอยู่ด้านใน..."
+            value={outcome?.nextSceneText || ''}
+            onChange={(e) => patch({ nextSceneText: e.target.value })}
+            style={{ padding: '7px 10px', fontSize: '0.78rem' }}
+          />
+        </div>
       </div>
     </div>
   );
@@ -732,15 +781,21 @@ function CrewpointStudioModal({ roomCode = '' }) {
         title: `${ch.label} · ${tInfo.label}`,
         color: tInfo.color,
         text: res.narrativeText,
+        gmSpeakerName: res.gmSpeakerName || outcome?.gmSpeakerName || '',
+        gmScript: res.gmScript || outcome?.gmScript || '',
         rewards: outcome.grantItems || [],
         gold: outcome.grantGold || 0,
         hpDice: outcome.hpDice || '',
       });
     } else {
+      const gmScr = String(outcome?.gmScript || '').trim();
+      const plTxt = String(outcome?.narrativeText || '').trim();
       setSimLastVn({
         title: ch.label,
         color: theme.primary,
-        text: outcome?.narrativeText || `เลือก "${ch.label}" สำเร็จ`,
+        text: plTxt || (gmScr ? '' : `เลือก "${ch.label}" สำเร็จ`),
+        gmSpeakerName: outcome?.gmSpeakerName || '',
+        gmScript: gmScr,
         rewards: outcome?.grantItems || [],
         gold: outcome?.grantGold || 0,
         hpDice: outcome?.hpDice || '',
@@ -1580,7 +1635,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
                     {[
                       { id: 'general', label: '1. ข้อมูลทั่วไป & เงื่อนไขไอเทม', color: '#FDE68A' },
-                      { id: 'narrative', label: activeChoice.actionType === 'dice' ? '2. คำบรรยาย & 4 ระดับ DC' : '2. คำบรรยายผลลัพธ์', color: '#BAE6FD' },
+                      { id: 'narrative', label: activeChoice.actionType === 'dice' ? '2. คำบรรยาย / บทพูด NPC & 4 DC' : '2. คำบรรยาย / บทพูด NPC', color: '#BAE6FD' },
                       { id: 'rewards', label: '3. ของรางวัล & World Hooks', color: '#A7F3D0' },
                     ].map((st) => {
                       const active = choiceSubTab === st.id;
@@ -2025,6 +2080,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
                             if (out.hpDice) rewardBadges.push(`❤ ${out.hpDice}`);
                             if (out.openDoorId) rewardBadges.push('🚪 เปิดประตู');
                             if (out.revealCrewpointId) rewardBadges.push('✨ เปิดจุดลับ');
+                            if (String(out.gmScript || '').trim()) rewardBadges.push('🎙️ บทพูด GM');
                           };
                           if (ch.actionType === 'plain') checkOut(ch.plainOutcome);
                           else TIER_TABS.forEach((t) => checkOut(ch.diceOutcomes?.[t.key]));
@@ -2159,7 +2215,21 @@ function CrewpointStudioModal({ roomCode = '' }) {
                         }}
                       >
                         <strong style={{ fontSize: '0.78rem', color: simLastVn.color }}>{simLastVn.title}</strong>
-                        <div style={{ fontSize: '0.77rem', color: '#F1F5F9', lineHeight: 1.5 }}>{simLastVn.text}</div>
+                        {simLastVn.gmScript && (
+                          <div style={{ padding: '8px 10px', borderRadius: 9, background: 'rgba(253, 230, 138, 0.12)', border: '1px solid rgba(253, 230, 138, 0.45)', display: 'grid', gap: 4 }}>
+                            <span style={{ fontSize: '0.66rem', fontWeight: 800, color: '#FEF08A' }}>
+                              🎙️ จอ GM อ่านออกเสียง (ผู้เล่นไม่เห็น){simLastVn.gmSpeakerName ? ` · ${simLastVn.gmSpeakerName}` : ''}
+                            </span>
+                            <div style={{ fontSize: '0.78rem', color: '#FFFFFF', lineHeight: 1.55, whiteSpace: 'pre-wrap' }}>
+                              {simLastVn.gmScript}
+                            </div>
+                          </div>
+                        )}
+                        {simLastVn.text ? (
+                          <div style={{ fontSize: '0.77rem', color: '#F1F5F9', lineHeight: 1.5 }}>{simLastVn.text}</div>
+                        ) : simLastVn.gmScript ? (
+                          <div style={{ fontSize: '0.68rem', color: '#94A3B8' }}>(ฝั่งผู้เล่นไม่เด้งกล่อง VN — รอฟัง GM พูด)</div>
+                        ) : null}
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, fontSize: '0.68rem' }}>
                           {(simLastVn.rewards || []).map((it, i) => (
                             <span key={i} style={{ color: '#A7F3D0' }}>🎒 ได้รับ {it.name}×{it.qty || 1}</span>

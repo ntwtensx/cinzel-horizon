@@ -88,6 +88,7 @@ import { useEventChoiceStore } from './store/useEventChoiceStore.js';
 import { useCrewpointStore } from './store/useCrewpointStore.js';
 import CrewpointModal from './components/crewpoints/CrewpointModal.jsx';
 import CrewpointStudioModal from './components/crewpoints/CrewpointStudioModal.jsx';
+import GmScriptCueOverlay from './components/crewpoints/GmScriptCueOverlay.jsx';
 import EventLibraryModal from './components/events/EventLibraryModal.jsx';
 import CharacterLogin from './components/auth/CharacterLogin.jsx';
 import CharacterDock from './components/character/CharacterDock.jsx';
@@ -808,6 +809,7 @@ export default function App() {
       <DiceChoiceOverlay isGM={isGM} roomCode={room.code} />
       <CrewpointModal isGM={isGM} roomCode={room.code} />
       {isGM && <CrewpointStudioModal roomCode={room.code} />}
+      {isGM && <GmScriptCueOverlay />}
       {isGM && placingCrewpoint && (
         <div
           className="glass-panel hud-interactive"

@@ -1,4 +1,4 @@
-﻿import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -497,6 +497,14 @@ function CrewpointModal({ isGM = false, roomCode = '' }) {
                         </span>
                       )}
                     </div>
+                    {h.gmScript && (
+                      <div style={{ padding: '6px 9px', borderRadius: 8, background: 'rgba(253, 230, 138, 0.1)', borderLeft: '2.5px solid #FDE68A', fontSize: '0.74rem', color: '#FEF9C3', lineHeight: 1.48, whiteSpace: 'pre-wrap' }}>
+                        <div style={{ fontSize: '0.64rem', fontWeight: 800, color: '#FDE68A', marginBottom: 2 }}>
+                          🎙️ บทพูด GM{h.gmSpeakerName ? ` · ${h.gmSpeakerName}` : ''}
+                        </div>
+                        {h.gmScript}
+                      </div>
+                    )}
                     {h.narrativeText && (
                       <div style={{ fontSize: '0.75rem', color: '#E2E8F0', lineHeight: 1.44 }}>
                         {h.narrativeText}

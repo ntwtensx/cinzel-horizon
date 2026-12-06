@@ -8,7 +8,8 @@ export const useCrewpointStore = create((set) => ({
   studioOpen: false,
   studioEditingCrewpointId: null,
   studioEditingTemplateId: null,
-  placingPayload: null, // { templateId?, crewpoint?, title } เมื่อ GM อยู่ในโหมดจิ้มวางบนแผนที่
+  placingPayload: null,
+  gmScriptQueue: [], // คิวบทพูด NPC / คำบรรยายที่แสดงเฉพาะหน้าเว็บ GM
 
   setSceneCrewpoints: (sceneId, crewpoints = []) =>
     set((state) => {
@@ -56,11 +57,27 @@ export const useCrewpointStore = create((set) => ({
   cancelPlacing: () =>
     set({ placingPayload: null }),
 
+  pushGmScriptCue: (cue) =>
+    set((state) => {
+      if (!cue || !cue.gmScript) return state;
+      const next = [cue, ...state.gmScriptQueue.filter((x) => x.id !== cue.id)].slice(0, 20);
+      return { gmScriptQueue: next };
+    }),
+
+  dismissGmScriptCue: (cueId) =>
+    set((state) => ({
+      gmScriptQueue: state.gmScriptQueue.filter((x) => x.id !== cueId),
+    })),
+
+  clearGmScriptCues: () =>
+    set({ gmScriptQueue: [] }),
+
   resetCrewpoints: () =>
     set({
       sceneId: '',
       crewpoints: [],
       activeCrewpointId: null,
       placingPayload: null,
+      gmScriptQueue: [],
     }),
 }));

@@ -360,6 +360,8 @@ export async function executeCrewpointChoice({
   let tierInfo = null;
   let outcome = null;
   let narrativeText = '';
+  let gmScript = '';
+  let gmSpeakerName = '';
   let passed = true;
   let skillMeta = null;
 
@@ -372,11 +374,16 @@ export async function executeCrewpointChoice({
     const resolved = resolveCrewpointTierOutcome(choice.diceOutcomes || {}, tierInfo);
     outcome = resolved.outcome;
     narrativeText = resolved.narrativeText;
+    gmScript = String(resolved.gmScript ?? outcome?.gmScript ?? '').trim();
+    gmSpeakerName = String(resolved.gmSpeakerName ?? outcome?.gmSpeakerName ?? '').trim();
   } else {
     outcome = choice.plainOutcome || {};
+    gmScript = String(outcome.gmScript || '').trim();
+    gmSpeakerName = String(outcome.gmSpeakerName || '').trim();
+    const playerPlainText = String(outcome.narrativeText || '').trim();
     narrativeText =
-      String(outcome.narrativeText || '').trim() ||
-      `คุณเลือก "${choice.label}" เรียบร้อยแล้ว`;
+      playerPlainText ||
+      (gmScript ? '' : `คุณเลือก "${choice.label}" เรียบร้อยแล้ว`);
     passed = true;
   }
 
@@ -532,6 +539,8 @@ export async function executeCrewpointChoice({
     id: `cph_${crypto.randomUUID().slice(0, 8)}`,
     ...record,
     narrativeText,
+    gmSpeakerName,
+    gmScript,
   });
   if (runtime.history.length > CREWPOINT_LIMITS.MAX_HISTORY_ENTRIES) {
     runtime.history = runtime.history.slice(0, CREWPOINT_LIMITS.MAX_HISTORY_ENTRIES);
@@ -561,6 +570,9 @@ export async function executeCrewpointChoice({
     skillMeta,
     passed,
     narrativeText,
+    gmScript,
+    gmSpeakerName,
+    shouldSendPlayerVn: Boolean(narrativeText),
     grantedItems,
     consumedItem,
     goldDelta,
@@ -1087,8 +1099,7 @@ export function registerCrewpointSocket(io, socket) {
           io.to(sceneChannel).emit(SOCKET_EVENTS.MAP_STATE, map.toObject());
         }
 
-        // 3. ส่งกล่องคำบรรยาย Visual Novel ส่วนตัวให้ผู้กดทันที (เมื่อกดปิด หน้าต่าง Crewpoint จะเด้งกลับมาอัตโนมัติ)
-        const lines = parseDialogueScript(res.narrativeText);
+        // 3. สรุปผลรางวัล/เหตุการณ์ + ส่ง VN ให้ผู้เล่น (เฉพาะเมื่อมี narrativeText) + ส่งบทพูด NPC ให้หน้าจอ GM เท่านั้น
         const rewardNotes = [];
         for (const it of res.grantedItems) rewardNotes.push(`🎒 ได้รับ ${it.name} ×${it.addedQty}`);
         if (res.goldDelta > 0) rewardNotes.push(`🪙 ได้รับ +${res.goldDelta} ${CURRENCY.nameTh}`);
@@ -1099,27 +1110,57 @@ export function registerCrewpointSocket(io, socket) {
         if (res.openedDoor) rewardNotes.push(`🚪 ปลดล็อกประตู "${res.openedDoor.label}"`);
         if (res.revealedCrewpoint) rewardNotes.push(`✨ ค้นพบจุดประกายแสงใหม่: ${res.revealedCrewpoint.title}`);
 
-        socket.emit(EVENT_CHOICE_EVENTS.PRIVATE_DIALOGUE, {
-          id: `cp_vn_${crypto.randomUUID()}`,
-          isPrivate: true,
-          isNarrator: true,
-          crewpointReturnId: cp.id,
-          speakerName: res.skillMeta
-            ? `${cp.title} · ${res.skillMeta.name}`
-            : `${cp.title}`,
-          speakerTitle: res.rollResult
-            ? `${actorName} ทอยได้ ${res.rollResult.total}`
-            : choice.label,
-          speakerIcon: res.rollResult ? (res.passed ? '✦' : '❖') : '✨',
-          speakerColor: res.tierInfo?.color || '#FACC15',
-          privateBadge: res.tierInfo?.label || choice.label,
-          privateContext: rewardNotes.join('  ·  '),
-          rollBreakdown: res.rollResult ? `${res.rollResult.formula} → ${res.rollResult.breakdown}` : '',
-          lines: lines.length > 0 ? lines : [res.narrativeText],
-          index: 0,
-          forceReveal: false,
-          revealNonce: 0,
-        });
+        if (res.shouldSendPlayerVn) {
+          const lines = parseDialogueScript(res.narrativeText);
+          socket.emit(EVENT_CHOICE_EVENTS.PRIVATE_DIALOGUE, {
+            id: `cp_vn_${crypto.randomUUID()}`,
+            isPrivate: true,
+            isNarrator: true,
+            crewpointReturnId: cp.id,
+            speakerName: res.skillMeta
+              ? `${cp.title} · ${res.skillMeta.name}`
+              : `${cp.title}`,
+            speakerTitle: res.rollResult
+              ? `${actorName} ทอยได้ ${res.rollResult.total}`
+              : choice.label,
+            speakerIcon: res.rollResult ? (res.passed ? '✦' : '❖') : '✨',
+            speakerColor: res.tierInfo?.color || '#FACC15',
+            privateBadge: res.tierInfo?.label || choice.label,
+            privateContext: rewardNotes.join('  ·  '),
+            rollBreakdown: res.rollResult ? `${res.rollResult.formula} → ${res.rollResult.breakdown}` : '',
+            lines: lines.length > 0 ? lines : [res.narrativeText],
+            index: 0,
+            forceReveal: false,
+            revealNonce: 0,
+          });
+        }
+
+        if (res.gmScript) {
+          const gmCuePayload = {
+            id: `gm_cue_${crypto.randomUUID()}`,
+            crewpointId: cp.id,
+            crewpointTitle: cp.title,
+            choiceId: choice.id,
+            choiceLabel: choice.label,
+            actorName,
+            actorColor,
+            gmSpeakerName: res.gmSpeakerName,
+            gmScript: res.gmScript,
+            rollTotal: res.rollResult?.total ?? null,
+            rollBreakdown: res.rollResult ? `${res.rollResult.formula} → ${res.rollResult.breakdown}` : '',
+            tierLabel: res.tierInfo?.label || '',
+            tierColor: res.tierInfo?.color || '#FDE68A',
+            rewardNotes,
+            playerSawVn: Boolean(res.shouldSendPlayerVn),
+            createdAt: Date.now(),
+          };
+          const roomSockets = await io.in(code).fetchSockets();
+          for (const rs of roomSockets) {
+            if (rs.data?.isGM) {
+              rs.emit(CREWPOINT_EVENTS.GM_SCRIPT_CUE, gmCuePayload);
+            }
+          }
+        }
 
         // 4. ซิงค์สถานะ Crewpoint (ขีดฆ่า + ตัวเลือกที่เพิ่งปลดล็อก) ให้ทั้งห้อง
         await broadcastSceneCrewpoints(io, code, map);
