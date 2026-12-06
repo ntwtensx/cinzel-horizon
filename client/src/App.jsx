@@ -79,6 +79,8 @@ import SceneTransitionOverlay from './components/map/SceneTransitionOverlay.jsx'
 import TokenForgeModal from './components/token/TokenForgeModal.jsx';
 import ThoughtBubblePopover from './components/token/ThoughtBubblePopover.jsx';
 import DialogueOverlay, { GmDialogueComposerModal } from './components/dialogue/DialogueOverlay.jsx';
+import ActionChoiceBar from './components/events/ActionChoiceBar.jsx';
+import DiceChoiceOverlay from './components/events/DiceChoiceOverlay.jsx';
 import HandoutOverlay from './components/handout/HandoutOverlay.jsx';
 import HandoutManagerModal from './components/handout/HandoutManagerModal.jsx';
 import { useHandoutStore } from './store/useHandoutStore.js';
@@ -772,6 +774,8 @@ export default function App() {
       <SceneTransitionOverlay />
 
       <DialogueOverlay isGM={isGM} roomCode={room.code} />
+      <ActionChoiceBar isGM={isGM} roomCode={room.code} />
+      <DiceChoiceOverlay isGM={isGM} roomCode={room.code} />
       <HandoutOverlay isGM={isGM} roomCode={room.code} />
       {isGM && (
         <HandoutManagerModal
