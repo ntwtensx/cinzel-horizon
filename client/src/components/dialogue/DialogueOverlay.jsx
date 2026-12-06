@@ -59,6 +59,7 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
   const [avatarFailed, setAvatarFailed] = useState(false);
   const liveInputRef = useRef(null);
   const liveFocusTimerRef = useRef(null);
+  const pointerDownPosRef = useRef(null);
 
   const lines = dialogue?.lines || [];
   const curIndex = Math.max(0, Math.min(lines.length - 1, Number(dialogue?.index || 0)));
@@ -150,7 +151,8 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
   if (typeof document === 'undefined') return null;
 
   const accent = dialogue?.speakerColor || '#F2C679';
-  const displayedText = graphemes.slice(0, visibleChars).join('');
+  const displayedText = isComplete ? fullText : graphemes.slice(0, visibleChars).join('');
+  const remainingText = isComplete ? '' : graphemes.slice(visibleChars).join('');
 
   const handleGmAdvance = () => {
     if (isPrivate) {
@@ -163,6 +165,27 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
       socketActions.nextDialogue(roomCode, true);
     } else {
       socketActions.nextDialogue(roomCode, false);
+    }
+  };
+
+  const handleTextBoxPointerDown = (e) => {
+    pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+  };
+
+  // คลิกหรือลากในช่องเนื้อหาจะไม่สั่งปิด/ข้ามกล่อง — หากยังพิมพ์ไม่จบและคลิกนิ่งๆ จะช่วยเร่งให้ขึ้นเต็มประโยคเท่านั้น
+  const handleTextBoxClick = (e) => {
+    if (!canControl || isComplete) return;
+    const start = pointerDownPosRef.current;
+    pointerDownPosRef.current = null;
+    if (start && Math.hypot(e.clientX - start.x, e.clientY - start.y) > 5) {
+      return;
+    }
+    const selectedText = typeof window !== 'undefined' ? window.getSelection?.()?.toString() : '';
+    if (selectedText && selectedText.length > 0) return;
+    if (isPrivate) {
+      revealPrivateDialogue();
+    } else if (isGM && roomCode) {
+      socketActions.nextDialogue(roomCode, true);
     }
   };
 
@@ -304,38 +327,42 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                   </div>
                 </div>
 
-                {/* กล่องข้อความพิมพ์ทีละตัวอักษร (ยืดหดและเลื่อนอ่านภายในกล่องได้ไม่ตกขอบ) */}
+                {/* กล่องข้อความพิมพ์ทีละตัวอักษรแบบล็อกจุดตัดบรรทัดภาษาไทย (คลิก/ลากอ่านได้โดยไม่ปิดกล่อง) */}
                 <div
-                  onClick={canControl ? handleGmAdvance : undefined}
+                  onPointerDown={handleTextBoxPointerDown}
+                  onClick={handleTextBoxClick}
                   className="dialogue-text-box"
                   style={{
                     fontStyle: dialogue.isNarrator ? 'italic' : 'normal',
-                    cursor: canControl ? 'pointer' : 'default',
+                    cursor: !isComplete && canControl ? 'pointer' : 'text',
+                    '--dialogue-accent': accent,
                   }}
                 >
-                  <span>{displayedText}</span>
-                  {!isComplete ? (
-                    <motion.span
-                      animate={{ opacity: [1, 0, 1] }}
-                      transition={{ duration: 0.65, repeat: Infinity }}
-                      style={{ color: accent, marginLeft: 2, fontWeight: 700 }}
-                    >
-                      ▍
-                    </motion.span>
-                  ) : (
-                    <motion.span
-                      animate={{ y: [0, 3, 0] }}
-                      transition={{ duration: 0.9, repeat: Infinity }}
-                      style={{
-                        display: 'inline-block',
-                        marginLeft: 6,
-                        color: accent,
-                        fontSize: '0.86rem',
-                      }}
-                    >
-                      {hasNext ? '▾' : '✦'}
-                    </motion.span>
+                  <span className={!isComplete && visibleChars > 0 ? 'dialogue-typed-text is-typing' : 'dialogue-typed-text'}>
+                    {displayedText}
+                  </span>
+                  {remainingText && (
+                    <span className="dialogue-hidden-remainder" aria-hidden="true">
+                      {remainingText}
+                    </span>
                   )}
+                  <motion.span
+                    aria-hidden="true"
+                    animate={isComplete ? { y: [0, 3, 0] } : { y: 0 }}
+                    transition={{ duration: 0.9, repeat: isComplete ? Infinity : 0 }}
+                    style={{
+                      display: 'inline-block',
+                      marginLeft: 6,
+                      color: accent,
+                      fontSize: '0.86rem',
+                      opacity: isComplete ? 1 : 0,
+                      visibility: isComplete ? 'visible' : 'hidden',
+                      userSelect: 'none',
+                      pointerEvents: 'none',
+                    }}
+                  >
+                    {hasNext ? '▾' : '✦'}
+                  </motion.span>
                 </div>
               </div>
             </div>

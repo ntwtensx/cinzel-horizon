@@ -1144,3 +1144,43 @@ body,
 .crewpoint-choice-flash {
   animation: cpUnlockBorderFlash 1.25s cubic-bezier(0.22, 1, 0.36, 1) 1;
 }
+
+/* ==================== Dialogue Typewriter Stable Wrap & Selectable Text ==================== */
+.dialogue-text-box {
+  user-select: text;
+  -webkit-user-select: text;
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: break-word;
+  scrollbar-gutter: stable;
+  overscroll-behavior: contain;
+}
+
+.dialogue-typed-text {
+  display: inline;
+  box-decoration-break: slice;
+  -webkit-box-decoration-break: slice;
+}
+
+.dialogue-typed-text.is-typing {
+  border-right: 2px solid var(--dialogue-accent, #F2C679);
+  margin-right: -2px;
+  animation: dialogueCaretBlink 0.72s steps(1, end) infinite;
+}
+
+.dialogue-hidden-remainder {
+  display: inline;
+  color: transparent;
+  user-select: none;
+  -webkit-user-select: none;
+  pointer-events: none;
+}
+
+@keyframes dialogueCaretBlink {
+  0%, 49% {
+    border-right-color: var(--dialogue-accent, #F2C679);
+  }
+  50%, 100% {
+    border-right-color: transparent;
+  }
+}
