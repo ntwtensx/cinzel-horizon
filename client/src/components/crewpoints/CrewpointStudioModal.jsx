@@ -877,7 +877,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
 
   const gridCols = isCompact
     ? 'minmax(0, 1fr)'
-    : `${leftCollapsed ? '42px' : '276px'} minmax(0, 1fr) ${rightCollapsed ? '42px' : '340px'}`;
+    : `${leftCollapsed ? '42px' : '292px'} minmax(0, 1fr) ${rightCollapsed ? '42px' : '340px'}`;
 
   const showLeftPane = !isCompact || compactPane === 'list';
   const showMiddlePane = !isCompact || compactPane === 'editor';
@@ -892,7 +892,8 @@ function CrewpointStudioModal({ roomCode = '' }) {
         inset: 0,
         width: '100vw',
         height: '100dvh',
-        zIndex: 82,
+        boxSizing: 'border-box',
+        zIndex: 120,
         display: 'flex',
         flexDirection: 'column',
         background: 'linear-gradient(155deg, #0b1020 0%, #070a14 100%)',
@@ -1145,25 +1146,27 @@ function CrewpointStudioModal({ roomCode = '' }) {
             <div
               style={{
                 borderRight: isCompact ? 'none' : '1px solid rgba(255, 255, 255, 0.08)',
-                background: 'rgba(11, 15, 28, 0.92)',
+                background: 'rgba(11, 15, 28, 0.96)',
+                width: '100%',
                 minWidth: 0,
+                boxSizing: 'border-box',
                 overflowX: 'hidden',
                 overflowY: 'auto',
                 position: 'relative',
-                zIndex: 3,
+                zIndex: 4,
                 padding: 12,
-                display: 'grid',
+                display: 'flex',
+                flexDirection: 'column',
                 gap: 14,
-                alignContent: 'start',
               }}
             >
               {/* ลิสต์ตัวเลือกในจุดนี้ */}
-              <div style={{ display: 'grid', gap: 7 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ fontSize: '0.75rem', fontWeight: 800, color: theme.secondary }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 7, minWidth: 0, width: '100%' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 800, color: theme.secondary, whiteSpace: 'nowrap' }}>
                     ตัวเลือกในจุดนี้ ({choices.length})
                   </span>
-                  <div style={{ display: 'inline-flex', gap: 4 }}>
+                  <div style={{ display: 'inline-flex', gap: 4, flexShrink: 0 }}>
                     <button
                       type="button"
                       className="btn-ghost"
@@ -1183,7 +1186,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
                   </div>
                 </div>
 
-                <div style={{ display: 'grid', gap: 6 }}>
+                <div style={{ display: 'flex', flexDirection: 'column', gap: 7, minWidth: 0, width: '100%' }}>
                   {choices.map((ch, idx) => {
                     const isSelected = activeChoice?.id === ch.id;
                     const isDice = ch.actionType === 'dice';
@@ -1199,70 +1202,93 @@ function CrewpointStudioModal({ roomCode = '' }) {
                           if (isCompact) setCompactPane('editor');
                         }}
                         style={{
+                          width: '100%',
+                          minWidth: 0,
+                          boxSizing: 'border-box',
                           padding: '8px 10px',
                           borderRadius: 10,
                           cursor: 'pointer',
-                          display: 'grid',
-                          gap: 5,
+                          display: 'flex',
+                          flexDirection: 'column',
+                          gap: 6,
                           border: isSelected
                             ? `1.5px solid ${theme.primary}`
                             : isOrphan
                               ? '1px solid rgba(254, 205, 211, 0.55)'
                               : '1px solid rgba(255, 255, 255, 0.1)',
-                          background: isSelected ? theme.ambientTop : 'rgba(15, 20, 35, 0.72)',
+                          background: isSelected ? theme.ambientTop : 'rgba(15, 20, 35, 0.78)',
                         }}
                       >
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                            <span className="font-display" style={{ fontSize: '0.68rem', color: 'var(--text-muted)' }}>
-                              #{idx + 1}
+                        {/* แถวบน: ลำดับ + ชื่อตัวเลือกเต็ม (ตัดบรรทัดได้ ไม่ดันการ์ดล้น) */}
+                        <div style={{ display: 'flex', alignItems: 'flex-start', gap: 5, minWidth: 0, width: '100%' }}>
+                          <span className="font-display" style={{ fontSize: '0.68rem', color: 'var(--text-muted)', flexShrink: 0, marginTop: 1 }}>
+                            #{idx + 1}
+                          </span>
+                          {isOrphan ? (
+                            <AlertTriangle size={12} color="#FECDD3" title="ยังไม่มีตัวเลือกไหนปลดล็อกข้อนี้" style={{ flexShrink: 0, marginTop: 2 }} />
+                          ) : ch.hiddenByDefault ? (
+                            <Lock size={11} color="#DDD6FE" title="ซ่อนไว้รอปลดล็อก" style={{ flexShrink: 0, marginTop: 2 }} />
+                          ) : null}
+                          <strong
+                            style={{
+                              fontSize: '0.78rem',
+                              color: '#FFFFFF',
+                              lineHeight: 1.32,
+                              flex: '1 1 0%',
+                              minWidth: 0,
+                              wordBreak: 'break-word',
+                            }}
+                          >
+                            {ch.label}
+                          </strong>
+                        </div>
+
+                        {/* แถวล่าง: ป้ายสถานะ (ซ้าย) + ปุ่มเลื่อน/สำเนา/ลบ (ขวา — กดได้ครบ 100%) */}
+                        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 6, minWidth: 0, width: '100%' }}>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.61rem', minWidth: 0, flex: '1 1 0%' }}>
+                            <span style={{ padding: '1px 6px', borderRadius: 6, color: isDice ? '#BAE6FD' : '#A7F3D0', background: 'rgba(255,255,255,0.07)' }}>
+                              {isDice ? `🎲 ${sm.name}` : '⚡ ทำทันที'}
                             </span>
-                            {isOrphan ? (
-                              <AlertTriangle size={12} color="#FECDD3" title="ยังไม่มีตัวเลือกไหนปลดล็อกข้อนี้" />
-                            ) : ch.hiddenByDefault ? (
-                              <Lock size={11} color="#DDD6FE" title="ซ่อนไว้รอปลดล็อก" />
-                            ) : null}
-                            <strong
-                              style={{
-                                fontSize: '0.78rem',
-                                color: '#FFFFFF',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                                whiteSpace: 'nowrap',
-                              }}
-                            >
-                              {ch.label}
-                            </strong>
+                            <span style={{ padding: '1px 6px', borderRadius: 6, color: '#CBD5E1', background: 'rgba(255,255,255,0.06)' }}>
+                              {ch.scope === 'personal_once' ? 'ส่วนตัว' : ch.scope === 'repeatable' ? 'ซ้ำได้' : 'ทั้งห้อง'}
+                            </span>
+                            {outgoingCount > 0 && (
+                              <span style={{ padding: '1px 6px', borderRadius: 6, color: '#EDE9FE', background: 'rgba(221, 214, 254, 0.18)' }}>
+                                → {outgoingCount}
+                              </span>
+                            )}
                           </div>
 
-                          <div style={{ display: 'inline-flex', gap: 2, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
-                            <button type="button" className="btn-ghost" disabled={idx === 0} onClick={() => moveChoice(idx, -1)} style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}>
+                          <div style={{ display: 'inline-flex', gap: 3, flexShrink: 0 }} onClick={(e) => e.stopPropagation()}>
+                            <button type="button" className="btn-ghost" title="เลื่อนขึ้น" disabled={idx === 0} onClick={() => moveChoice(idx, -1)} style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}>
                               <ArrowUp size={11} />
                             </button>
-                            <button type="button" className="btn-ghost" disabled={idx === choices.length - 1} onClick={() => moveChoice(idx, 1)} style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}>
+                            <button type="button" className="btn-ghost" title="เลื่อนลง" disabled={idx === choices.length - 1} onClick={() => moveChoice(idx, 1)} style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}>
                               <ArrowDown size={11} />
                             </button>
-                            <button type="button" className="btn-ghost" onClick={() => duplicateChoice(ch)} title="ทำสำเนา" style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}>
+                            <button type="button" className="btn-ghost" title="ทำสำเนา" onClick={() => duplicateChoice(ch)} style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center' }}>
                               <Copy size={11} />
                             </button>
-                            <button type="button" className="btn-ghost" disabled={choices.length <= 1} onClick={() => deleteChoice(ch.id)} style={{ width: 22, height: 22, padding: 0, display: 'grid', placeItems: 'center', color: '#FECDD3' }}>
+                            <button
+                              type="button"
+                              className="btn-ghost"
+                              title={choices.length <= 1 ? 'ต้องมีอย่างน้อย 1 ตัวเลือก' : 'ลบตัวเลือกนี้'}
+                              disabled={choices.length <= 1}
+                              onClick={() => deleteChoice(ch.id)}
+                              style={{
+                                width: 24,
+                                height: 22,
+                                padding: 0,
+                                display: 'grid',
+                                placeItems: 'center',
+                                color: choices.length <= 1 ? '#64748B' : '#FDA4AF',
+                                borderColor: choices.length <= 1 ? undefined : 'rgba(251, 113, 133, 0.4)',
+                                background: choices.length <= 1 ? undefined : 'rgba(251, 113, 133, 0.12)',
+                              }}
+                            >
                               <Trash2 size={11} />
                             </button>
                           </div>
-                        </div>
-
-                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 4, fontSize: '0.62rem' }}>
-                          <span style={{ padding: '1px 6px', borderRadius: 6, color: isDice ? '#BAE6FD' : '#A7F3D0', background: 'rgba(255,255,255,0.07)' }}>
-                            {isDice ? `🎲 ${sm.name}` : '⚡ ทำทันที'}
-                          </span>
-                          <span style={{ padding: '1px 6px', borderRadius: 6, color: '#CBD5E1', background: 'rgba(255,255,255,0.06)' }}>
-                            {ch.scope === 'personal_once' ? 'ส่วนตัว' : ch.scope === 'repeatable' ? 'ซ้ำได้' : 'ทั้งห้อง'}
-                          </span>
-                          {outgoingCount > 0 && (
-                            <span style={{ padding: '1px 6px', borderRadius: 6, color: '#EDE9FE', background: 'rgba(221, 214, 254, 0.18)' }}>
-                              → ปลดล็อก {outgoingCount}
-                            </span>
-                          )}
                         </div>
                       </div>
                     );
@@ -1270,11 +1296,11 @@ function CrewpointStudioModal({ roomCode = '' }) {
                 </div>
               </div>
 
-              <div style={{ height: 1, background: 'rgba(255,255,255,0.08)' }} />
+              <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', flexShrink: 0 }} />
 
               {/* จุด Crewpoint บนฉากนี้ */}
-              <div style={{ display: 'grid', gap: 6 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, width: '100%' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                   <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#A7F3D0' }}>
                     จุดบนฉากนี้ ({crewpoints.length})
                   </span>
@@ -1288,7 +1314,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
                       setSelectedChoiceId(blank.choices[0].id);
                       resetSim();
                     }}
-                    style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.66rem' }}
+                    style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.66rem', flexShrink: 0 }}
                   >
                     + สร้างใหม่
                   </button>
@@ -1306,6 +1332,9 @@ function CrewpointStudioModal({ roomCode = '' }) {
                       <div
                         key={cp.id}
                         style={{
+                          width: '100%',
+                          minWidth: 0,
+                          boxSizing: 'border-box',
                           padding: '6px 8px',
                           borderRadius: 9,
                           background: isEditing ? 'rgba(167, 243, 208, 0.14)' : 'rgba(15, 20, 34, 0.6)',
@@ -1332,8 +1361,9 @@ function CrewpointStudioModal({ roomCode = '' }) {
                             padding: 0,
                             cursor: 'pointer',
                             textAlign: 'left',
-                            flex: 1,
+                            flex: '1 1 0%',
                             minWidth: 0,
+                            overflow: 'hidden',
                             display: 'flex',
                             alignItems: 'center',
                             gap: 6,
@@ -1343,14 +1373,14 @@ function CrewpointStudioModal({ roomCode = '' }) {
                           }}
                         >
                           <span style={{ width: 8, height: 8, borderRadius: '50%', background: th.primary, flexShrink: 0 }} />
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cp.title}</span>
+                          <span style={{ display: 'block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{cp.title}</span>
                         </button>
 
                         <div style={{ display: 'inline-flex', gap: 3, flexShrink: 0 }}>
                           <button type="button" className="btn-ghost" title={cp.visible ? 'ซ่อนจากผู้เล่น' : 'เปิดให้ผู้เล่นเห็น'} onClick={() => socketActions.toggleCrewpointVisible(roomCode, cp.id, !cp.visible)} style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: cp.visible ? '#A7F3D0' : '#94A3B8' }}>
                             {cp.visible ? <Eye size={12} /> : <EyeOff size={12} />}
                           </button>
-                          <button type="button" className="btn-ghost" title="ลบจุดนี้" onClick={() => socketActions.deleteCrewpoint(roomCode, cp.id)} style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: '#FECDD3' }}>
+                          <button type="button" className="btn-ghost" title="ลบจุดนี้" onClick={() => socketActions.deleteCrewpoint(roomCode, cp.id)} style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: '#FDA4AF', borderColor: 'rgba(251, 113, 133, 0.35)' }}>
                             <Trash2 size={12} />
                           </button>
                         </div>
@@ -1360,11 +1390,11 @@ function CrewpointStudioModal({ roomCode = '' }) {
                 )}
               </div>
 
-              <div style={{ height: 1, background: 'rgba(255,255,255,0.08)' }} />
+              <div style={{ height: 1, background: 'rgba(255,255,255,0.08)', flexShrink: 0 }} />
 
               {/* คลังแม่แบบ */}
-              <div style={{ display: 'grid', gap: 6 }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, minWidth: 0, width: '100%' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 6 }}>
                   <span style={{ fontSize: '0.73rem', fontWeight: 700, color: '#FDE68A' }}>
                     คลังแม่แบบ ({templates.length})
                   </span>
@@ -1372,7 +1402,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
                     type="button"
                     className="btn-ghost"
                     onClick={() => socketActions.seedCrewpointTemplates(roomCode)}
-                    style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.66rem', color: '#FDE68A', borderColor: 'rgba(253, 230, 138, 0.45)' }}
+                    style={{ minHeight: 24, padding: '1px 7px', fontSize: '0.66rem', color: '#FDE68A', borderColor: 'rgba(253, 230, 138, 0.45)', flexShrink: 0 }}
                   >
                     + โหลดตัวอย่าง
                   </button>
@@ -1390,6 +1420,9 @@ function CrewpointStudioModal({ roomCode = '' }) {
                       <div
                         key={tpl.templateId}
                         style={{
+                          width: '100%',
+                          minWidth: 0,
+                          boxSizing: 'border-box',
                           padding: '6px 8px',
                           borderRadius: 9,
                           background: isEditing ? 'rgba(253, 230, 138, 0.14)' : 'rgba(15, 20, 34, 0.6)',
@@ -1416,8 +1449,9 @@ function CrewpointStudioModal({ roomCode = '' }) {
                             padding: 0,
                             cursor: 'pointer',
                             textAlign: 'left',
-                            flex: 1,
+                            flex: '1 1 0%',
                             minWidth: 0,
+                            overflow: 'hidden',
                             display: 'flex',
                             alignItems: 'center',
                             gap: 6,
@@ -1426,14 +1460,14 @@ function CrewpointStudioModal({ roomCode = '' }) {
                           }}
                         >
                           <span style={{ width: 8, height: 8, borderRadius: '50%', background: th.primary, flexShrink: 0 }} />
-                          <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tpl.title}</span>
+                          <span style={{ display: 'block', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{tpl.title}</span>
                         </button>
 
                         <div style={{ display: 'inline-flex', gap: 3, flexShrink: 0 }}>
                           <button type="button" className="btn-ghost" title="ปักแม่แบบนี้ลงแมพ" onClick={() => startPlacing({ templateId: tpl.templateId, title: tpl.title })} style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: '#FDE68A' }}>
                             <MapPin size={12} />
                           </button>
-                          <button type="button" className="btn-ghost" title="ลบแม่แบบ" onClick={() => socketActions.deleteCrewpointTemplate(roomCode, tpl.templateId)} style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: '#FECDD3' }}>
+                          <button type="button" className="btn-ghost" title="ลบแม่แบบ" onClick={() => socketActions.deleteCrewpointTemplate(roomCode, tpl.templateId)} style={{ width: 24, height: 24, padding: 0, display: 'grid', placeItems: 'center', color: '#FDA4AF', borderColor: 'rgba(251, 113, 133, 0.35)' }}>
                             <Trash2 size={12} />
                           </button>
                         </div>
@@ -1455,8 +1489,10 @@ function CrewpointStudioModal({ roomCode = '' }) {
               overflowY: 'auto',
               position: 'relative',
               zIndex: 1,
+              boxSizing: 'border-box',
               padding: '14px 18px',
               display: 'grid',
+              gridTemplateColumns: 'minmax(0, 1fr)',
               gap: 13,
               alignContent: 'start',
             }}
@@ -1654,14 +1690,36 @@ function CrewpointStudioModal({ roomCode = '' }) {
                     <strong style={{ fontSize: '0.9rem', color: '#FFFFFF' }}>
                       ตัวเลือก #{activeChoiceIdx + 1}: {activeChoice.label}
                     </strong>
-                    <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: '#EDE9FE', cursor: 'pointer' }}>
-                      <input
-                        type="checkbox"
-                        checked={Boolean(activeChoice.hiddenByDefault)}
-                        onChange={(e) => updateChoice(activeChoice.id, { hiddenByDefault: e.target.checked })}
-                      />
-                      <span>ซ่อนไว้ก่อน (รอปลดล็อกจากข้ออื่น)</span>
-                    </label>
+                    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+                      <label style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: '0.72rem', color: '#EDE9FE', cursor: 'pointer' }}>
+                        <input
+                          type="checkbox"
+                          checked={Boolean(activeChoice.hiddenByDefault)}
+                          onChange={(e) => updateChoice(activeChoice.id, { hiddenByDefault: e.target.checked })}
+                        />
+                        <span>ซ่อนไว้ก่อน (รอปลดล็อกจากข้ออื่น)</span>
+                      </label>
+                      <button
+                        type="button"
+                        className="btn-ghost"
+                        disabled={choices.length <= 1}
+                        onClick={() => deleteChoice(activeChoice.id)}
+                        style={{
+                          minHeight: 26,
+                          padding: '2px 9px',
+                          fontSize: '0.7rem',
+                          fontWeight: 700,
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 4,
+                          color: choices.length <= 1 ? '#64748B' : '#FDA4AF',
+                          borderColor: choices.length <= 1 ? undefined : 'rgba(251, 113, 133, 0.45)',
+                          background: choices.length <= 1 ? undefined : 'rgba(251, 113, 133, 0.12)',
+                        }}
+                      >
+                        <Trash2 size={12} /> ลบข้อนี้
+                      </button>
+                    </div>
                   </div>
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 6 }}>
@@ -2046,7 +2104,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
                 </button>
               </div>
 
-              <div style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: 12, display: 'grid', gap: 12, alignContent: 'start' }}>
+              <div style={{ flex: 1, minHeight: 0, minWidth: 0, overflowX: 'hidden', overflowY: 'auto', boxSizing: 'border-box', padding: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
                 {rightTab === 'flow' ? (
                   <>
                     {/* แจ้งเตือน Orphan Warning เมื่อมีตัวเลือกซ่อนที่ยังไม่มีข้อไหนปลดล็อก */}
@@ -2364,7 +2422,7 @@ function CrewpointStudioModal({ roomCode = '' }) {
           style={{
             position: 'fixed',
             inset: 0,
-            zIndex: 95,
+            zIndex: 130,
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
