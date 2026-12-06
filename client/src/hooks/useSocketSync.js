@@ -12,6 +12,7 @@ import {
 } from '@shared/tokenForge.js';
 import { INVENTORY_EVENTS } from '@shared/inventory.js';
 import { HANDOUT_EVENTS } from '@shared/handout.js';
+import { EVENT_CHOICE_EVENTS } from '@shared/eventChoices.js';
 import { socket } from '../services/socket.js';
 import { useAuthStore } from '../store/useAuthStore.js';
 import { useRoomStore } from '../store/useRoomStore.js';
@@ -19,6 +20,7 @@ import { useMapStore } from '../store/useMapStore.js';
 import { useCombatStore } from '../store/useCombatStore.js';
 import { useInventoryStore } from '../store/useInventoryStore.js';
 import { useHandoutStore } from '../store/useHandoutStore.js';
+import { useEventChoiceStore } from '../store/useEventChoiceStore.js';
 import { playSfx } from '../utils/sfxEngine.js';
 import { getVfxTimeline } from '../utils/vfxTimeline.js';
 
@@ -590,7 +592,23 @@ export function useSocketSync() {
     socket.on(TOKEN_FORGE_EVENTS.PRESET_LIST, onPresetList);
     socket.on(DIALOGUE_EVENTS.STATE, onDialogueState);
     socket.on(HANDOUT_EVENTS.STATE, onHandoutState);
+    const onEventChoiceList = ({ templates } = {}) => {
+      useEventChoiceStore.getState().setTemplates(templates || []);
+    };
+    const onEventChoiceState = (session) => {
+      useEventChoiceStore.getState().setActiveSession(session || null);
+    };
+    const onPrivateEventDialogue = (payload) => {
+      useEventChoiceStore.getState().setPrivateDialogue(payload || null);
+    };
+    const onRoomDialogueClearPrivate = (dlg) => {
+      if (dlg) useEventChoiceStore.getState().clearPrivateDialogue();
+    };
     socket.on(HANDOUT_EVENTS.LIST, onHandoutList);
+    socket.on(DIALOGUE_EVENTS.STATE, onRoomDialogueClearPrivate);
+    socket.on(EVENT_CHOICE_EVENTS.LIST, onEventChoiceList);
+    socket.on(EVENT_CHOICE_EVENTS.STATE, onEventChoiceState);
+    socket.on(EVENT_CHOICE_EVENTS.PRIVATE_DIALOGUE, onPrivateEventDialogue);
     socket.on(INVENTORY_EVENTS.TEMPLATE_LIST, onItemTemplates);
     socket.on(INVENTORY_EVENTS.ITEM_SHOWCASE_BROADCAST, onItemShowcase);
     socket.on(INVENTORY_EVENTS.LOOT_FEED, onLootFeed);
@@ -630,6 +648,10 @@ export function useSocketSync() {
       socket.off(DIALOGUE_EVENTS.STATE, onDialogueState);
       socket.off(HANDOUT_EVENTS.STATE, onHandoutState);
       socket.off(HANDOUT_EVENTS.LIST, onHandoutList);
+      socket.off(DIALOGUE_EVENTS.STATE, onRoomDialogueClearPrivate);
+      socket.off(EVENT_CHOICE_EVENTS.LIST, onEventChoiceList);
+      socket.off(EVENT_CHOICE_EVENTS.STATE, onEventChoiceState);
+      socket.off(EVENT_CHOICE_EVENTS.PRIVATE_DIALOGUE, onPrivateEventDialogue);
       socket.off(INVENTORY_EVENTS.TEMPLATE_LIST, onItemTemplates);
       socket.off(INVENTORY_EVENTS.ITEM_SHOWCASE_BROADCAST, onItemShowcase);
       socket.off(INVENTORY_EVENTS.LOOT_FEED, onLootFeed);
@@ -838,6 +860,37 @@ export const socketActions = {
   },
   closeHandout(roomCode) {
     socket.emit(HANDOUT_EVENTS.CLOSE, { roomCode });
+  },
+  // ==================== Event Choice Engine Actions ====================
+  syncEventChoices(roomCode) {
+    socket.emit(EVENT_CHOICE_EVENTS.SYNC, { roomCode });
+  },
+  saveEventTemplate(roomCode, template) {
+    socket.emit(EVENT_CHOICE_EVENTS.SAVE, { roomCode, template });
+  },
+  seedDefaultEventTemplates(roomCode) {
+    socket.emit(EVENT_CHOICE_EVENTS.SEED_DEFAULTS, { roomCode });
+  },
+  deleteEventTemplate(roomCode, templateId) {
+    socket.emit(EVENT_CHOICE_EVENTS.DELETE, { roomCode, templateId });
+  },
+  launchEventChoice(roomCode, payload = {}) {
+    socket.emit(EVENT_CHOICE_EVENTS.LAUNCH, { roomCode, ...payload });
+  },
+  closeEventChoice(roomCode) {
+    socket.emit(EVENT_CHOICE_EVENTS.CLOSE, { roomCode });
+  },
+  triggerActionChoice(roomCode, optionId) {
+    socket.emit(EVENT_CHOICE_EVENTS.ACTION_TRIGGER, { roomCode, optionId });
+  },
+  resetActionChoice(roomCode) {
+    socket.emit(EVENT_CHOICE_EVENTS.ACTION_RESET, { roomCode });
+  },
+  selectDiceChoice(roomCode, optionId) {
+    socket.emit(EVENT_CHOICE_EVENTS.DICE_SELECT, { roomCode, optionId });
+  },
+  forceResolveDiceChoice(roomCode) {
+    socket.emit(EVENT_CHOICE_EVENTS.DICE_FORCE_RESOLVE, { roomCode });
   },
   gmSetTokenGold(roomCode, tokenId, gold) {
     socket.emit(INVENTORY_EVENTS.BAG_GM_SET_GOLD, { roomCode, tokenId, gold });

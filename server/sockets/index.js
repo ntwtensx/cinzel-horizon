@@ -5,6 +5,7 @@ import { registerTokenForgeSocket } from './tokenForgeSocket.js';
 import { registerCombatSocket } from './combatSocket.js';
 import { registerInventorySocket } from './inventorySocket.js';
 import { registerHandoutSocket } from './handoutSocket.js';
+import { registerEventChoiceSocket } from './eventChoiceSocket.js';
 
 export function setupSockets(io) {
   const context = {
@@ -19,5 +20,6 @@ export function setupSockets(io) {
     registerCombatSocket(io, socket);
     registerInventorySocket(io, socket);
     registerHandoutSocket(io, socket);
+    registerEventChoiceSocket(io, socket);
   });
 }

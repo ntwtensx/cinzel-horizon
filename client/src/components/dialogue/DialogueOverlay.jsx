@@ -18,6 +18,7 @@ import {
   parseDialogueScript,
 } from '@shared/tokenForge.js';
 import { useMapStore } from '../../store/useMapStore.js';
+import { useEventChoiceStore } from '../../store/useEventChoiceStore.js';
 import { socketActions } from '../../hooks/useSocketSync.js';
 
 const CHAR_INTERVAL_MS = 26;
@@ -43,7 +44,15 @@ function hasBlockingModalOpen() {
 
 // กล่องบทสนทนาสไตล์ Visual Novel ที่ซิงค์ทุกคนพร้อมกัน (สิทธิ์ควบคุมเฉพาะ GM 100%)
 export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
-  const dialogue = useMapStore((s) => s.activeDialogue);
+  const roomDialogue = useMapStore((s) => s.activeDialogue);
+  const privateDialogue = useEventChoiceStore((s) => s.privateDialogue);
+  const advancePrivateDialogue = useEventChoiceStore((s) => s.advancePrivateDialogue);
+  const prevPrivateDialogue = useEventChoiceStore((s) => s.prevPrivateDialogue);
+  const revealPrivateDialogue = useEventChoiceStore((s) => s.revealPrivateDialogue);
+  const clearPrivateDialogue = useEventChoiceStore((s) => s.clearPrivateDialogue);
+  const isPrivate = Boolean(privateDialogue);
+  const dialogue = isPrivate ? privateDialogue : roomDialogue;
+  const canControl = isPrivate || isGM;
   const [visibleChars, setVisibleChars] = useState(0);
   const [showLiveInput, setShowLiveInput] = useState(false);
   const [liveDraft, setLiveDraft] = useState('');
@@ -104,9 +113,9 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
     }
   }, [dialogue]);
 
-  // คีย์ลัดสำหรับ GM (ไม่ทำงานทับเมื่อมี Modal ชั้นบนเปิดอยู่)
+  // คีย์ลัดสำหรับ GM หรือผู้เล่นในโหมดข้อความผลลัพธ์ส่วนตัว
   useEffect(() => {
-    if (!isGM || !dialogue || !roomCode) return;
+    if (!canControl || !dialogue || (!isPrivate && !roomCode)) return;
 
     const onKeyDown = (e) => {
       const tag = e.target?.tagName;
@@ -115,23 +124,28 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
 
       if (e.code === 'Space' || e.key === 'ArrowRight' || e.key === 'Enter') {
         e.preventDefault();
-        if (!isComplete) {
+        if (isPrivate) {
+          if (!isComplete) revealPrivateDialogue();
+          else advancePrivateDialogue();
+        } else if (!isComplete) {
           socketActions.nextDialogue(roomCode, true);
         } else {
           socketActions.nextDialogue(roomCode, false);
         }
       } else if (e.key === 'ArrowLeft' && hasPrev) {
         e.preventDefault();
-        socketActions.prevDialogue(roomCode);
+        if (isPrivate) prevPrivateDialogue();
+        else socketActions.prevDialogue(roomCode);
       } else if (e.key === 'Escape') {
         e.preventDefault();
-        socketActions.closeDialogue(roomCode);
+        if (isPrivate) clearPrivateDialogue();
+        else socketActions.closeDialogue(roomCode);
       }
     };
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isGM, dialogue, roomCode, isComplete, hasPrev]);
+  }, [canControl, isPrivate, dialogue, roomCode, isComplete, hasPrev, revealPrivateDialogue, advancePrivateDialogue, prevPrivateDialogue, clearPrivateDialogue]);
 
   if (typeof document === 'undefined') return null;
 
@@ -139,6 +153,11 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
   const displayedText = graphemes.slice(0, visibleChars).join('');
 
   const handleGmAdvance = () => {
+    if (isPrivate) {
+      if (!isComplete) revealPrivateDialogue();
+      else advancePrivateDialogue();
+      return;
+    }
     if (!isGM || !roomCode) return;
     if (!isComplete) {
       socketActions.nextDialogue(roomCode, true);
@@ -218,7 +237,7 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                     {dialogue.speakerTitle && (
                       <span className="dialogue-speaker-title">· {dialogue.speakerTitle}</span>
                     )}
-                    {dialogue.isNarrator && (
+                    {dialogue.isNarrator && !isPrivate && (
                       <span
                         className="badge-pill"
                         style={{
@@ -230,6 +249,21 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                         }}
                       >
                         บรรยายเนื้อเรื่อง
+                      </span>
+                    )}
+                    {isPrivate && dialogue.privateBadge && (
+                      <span
+                        className="badge-pill"
+                        style={{
+                          padding: '1px 7px',
+                          fontSize: '0.62rem',
+                          fontWeight: 800,
+                          color: accent,
+                          borderColor: `${accent}66`,
+                          background: `${accent}1F`,
+                        }}
+                      >
+                        {dialogue.privateBadge}
                       </span>
                     )}
                   </div>
@@ -249,12 +283,12 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                       {curIndex + 1} / {lines.length}
                     </span>
 
-                    {isGM && (
+                    {canControl && (
                       <button
                         type="button"
                         className="btn-ghost"
-                        onClick={() => socketActions.closeDialogue(roomCode)}
-                        title="ปิดกล่องบทสนทนาทั้งห้อง (Esc)"
+                        onClick={() => (isPrivate ? clearPrivateDialogue() : socketActions.closeDialogue(roomCode))}
+                        title={isPrivate ? "ปิดข้อความส่วนตัว (Esc)" : "ปิดกล่องบทสนทนาทั้งห้อง (Esc)"}
                         style={{
                           minWidth: 30,
                           minHeight: 30,
@@ -272,11 +306,11 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
 
                 {/* กล่องข้อความพิมพ์ทีละตัวอักษร (ยืดหดและเลื่อนอ่านภายในกล่องได้ไม่ตกขอบ) */}
                 <div
-                  onClick={isGM ? handleGmAdvance : undefined}
+                  onClick={canControl ? handleGmAdvance : undefined}
                   className="dialogue-text-box"
                   style={{
                     fontStyle: dialogue.isNarrator ? 'italic' : 'normal',
-                    cursor: isGM ? 'pointer' : 'default',
+                    cursor: canControl ? 'pointer' : 'default',
                   }}
                 >
                   <span>{displayedText}</span>
@@ -308,7 +342,42 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
 
             {/* แถบควบคุมด้านล่าง */}
             <div className="dialogue-footer-row">
-              {isGM ? (
+              {isPrivate ? (
+                <>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                    {hasPrev && (
+                      <button
+                        type="button"
+                        className="btn-ghost dialogue-ctrl-btn"
+                        onClick={prevPrivateDialogue}
+                      >
+                        <ChevronLeft size={14} /> ย้อนกลับ
+                      </button>
+                    )}
+                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
+                      ผลลัพธ์เฉพาะตัวละครของคุณ{dialogue.rollBreakdown ? ` · ${dialogue.rollBreakdown}` : ''}
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    className="btn-gold dialogue-advance-btn"
+                    onClick={handleGmAdvance}
+                  >
+                    {!isComplete ? (
+                      <>
+                        <FastForward size={14} /> แสดงเต็มประโยค
+                      </>
+                    ) : hasNext ? (
+                      <>
+                        <span>อ่านต่อ</span>
+                        <ChevronRight size={15} />
+                      </>
+                    ) : (
+                      <span>ปิดข้อความ</span>
+                    )}
+                  </button>
+                </>
+              ) : isGM ? (
                 <>
                   <div style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}>
                     <button

@@ -1,0 +1,225 @@
+﻿import { ABILITY_META, SKILLS_18, SKILL_MAP, STAT_KEYS } from './skillsAndStats.js';
+
+export const EVENT_CHOICE_EVENTS = {
+  SYNC: 'event_choice:sync',
+  LIST: 'event_choice:list',
+  SAVE: 'event_choice:save',
+  SEED_DEFAULTS: 'event_choice:seed_defaults',
+  DELETE: 'event_choice:delete',
+  LAUNCH: 'event_choice:launch',
+  CLOSE: 'event_choice:close',
+  STATE: 'event_choice:state',
+  ACTION_TRIGGER: 'event_choice:action_trigger',
+  ACTION_RESET: 'event_choice:action_reset',
+  DICE_SELECT: 'event_choice:dice_select',
+  DICE_FORCE_RESOLVE: 'event_choice:dice_force_resolve',
+  PRIVATE_DIALOGUE: 'event_choice:private_dialogue',
+};
+
+export const EVENT_CHOICE_LIMITS = {
+  MAX_TEMPLATES_PER_ROOM: 60,
+  MAX_OPTIONS: 12,
+  MAX_TITLE_LENGTH: 80,
+  MAX_INTRO_LENGTH: 400,
+  MAX_CONTEXT_LENGTH: 260,
+  MAX_LABEL_LENGTH: 120,
+  MAX_OUTCOME_LENGTH: 1200,
+};
+
+export const EVENT_CATEGORIES = [
+  'สำรวจ',
+  'เมือง',
+  'ป่า',
+  'ดันเจี้ยน',
+  'บทสนทนา',
+  'ทั่วไป',
+];
+
+export const DEFAULT_EVENT_TEMPLATES = [
+  {
+    templateId: 'starter_dice_ruins_wood',
+    title: 'สำรวจซากไม้กลางลาน',
+    category: 'สำรวจ',
+    type: 'dice_choice',
+    sceneIntro: 'เบื้องหน้ามีกองซากไม้หักพังและรอยขีดข่วนประหลาด เลือกวิธีตรวจสอบของคุณ',
+    selectionMode: 'checklist',
+    diceOptions: [
+      {
+        id: 'opt_inv',
+        skillId: 'investigation',
+        contextText: 'คุณเลือกที่จะสำรวจหาร่องรอยต่างๆ ตามซากไม้',
+        dc: 12,
+        highDc: 16,
+        outcomes: {
+          failText: 'คุณคุ้ยดูตามกองไม้แต่พบเพียงเศษไม้ผุพังและฝุ่นหนา ยังไม่เจอร่องรอยที่ชัดเจนนัก',
+          passText: 'ใต้แผ่นไม้หัก คุณพบรอยกรงเล็บลึก 3 รอย พร้อมเศษผ้าคลุมสีเข้มที่เกี่ยวติดอยู่',
+          highPassText:
+            'คุณพบรอยกรงเล็บลึก 3 รอย เศษผ้าคลุมสีเข้ม และสังเกตเห็นรอยเลือดแห้งที่ลากยาวหายเข้าไปทางช่องลับด้านทิศเหนือ / ดูเหมือนมีคนถูกพาตัวไปเมื่อไม่กี่ชั่วโมงก่อน',
+        },
+      },
+      {
+        id: 'opt_perc',
+        skillId: 'perception',
+        contextText: 'คุณกวาดสายตาและเงี่ยหูฟังความผิดปกติรอบบริเวณ',
+        dc: 12,
+        highDc: 16,
+        outcomes: {
+          failText: 'รอบด้านเงียบสงัด มีเพียงเสียงลมพัดผ่านซากไม้ คุณยังไม่สัมผัสถึงสิ่งผิดปกติ',
+          passText: 'คุณได้ยินเสียงกรวดกระทบกันเบาๆ มาจากเงามืดหลังเสาหินห่างออกไปไม่ไกล',
+          highPassText:
+            'คุณได้ยินเสียงหายใจแผ่วเบาหลังเสาหินด้านขวา และมองเห็นเงาร่างหนึ่งกำลังแอบจ้องพวกคุณอยู่จากมุมสูง',
+        },
+      },
+      {
+        id: 'opt_arcana',
+        skillId: 'arcana',
+        contextText: 'คุณเพ่งสัมผัสพลังเวทที่อาจหลงเหลืออยู่ในซากปรักหักพัง',
+        dc: 13,
+        highDc: 17,
+        outcomes: {
+          failText: 'คุณไม่สัมผัสถึงกระแสเวทมนตร์ใดๆ นอกจากความเย็นชื้นธรรมดาของซากไม้เก่า',
+          passText: 'ปลายนิ้วของคุณรู้สึกถึงไอเวทจางๆ ที่ยังอุ่นอยู่ ร่องรอยนี้เกิดจากคาถาเคลื่อนย้ายระดับต่ำ',
+          highPassText:
+            'อักขระที่ถูกขูดลบออกยังคงเรืองแสงในสายตาคุณ นี่คือวงเวทปิดผนึกที่เพิ่งถูกทำลายจากด้านในไม่เกินครึ่งวัน',
+        },
+      },
+    ],
+    actionOptions: [],
+  },
+  {
+    templateId: 'starter_action_town_talk',
+    title: 'พูดคุยกับชาวบ้านในเมือง',
+    category: 'เมือง',
+    type: 'action_choice',
+    sceneIntro: '',
+    selectionMode: 'checklist',
+    diceOptions: [],
+    actionOptions: [
+      { id: 'act_1', label: 'สอบถามชื่อ' },
+      { id: 'act_2', label: 'สอบถามถึงเมือง' },
+      { id: 'act_3', label: 'สอบถามข่าวลือแปลกๆ ช่วงนี้' },
+      { id: 'act_4', label: 'ถามทางไปโรงเตี๊ยมหรือกิลด์' },
+    ],
+  },
+  {
+    templateId: 'starter_action_forest_path',
+    title: 'ทางแยกกลางป่าไม้',
+    category: 'ป่า',
+    type: 'action_choice',
+    sceneIntro: '',
+    selectionMode: 'single',
+    diceOptions: [],
+    actionOptions: [
+      { id: 'act_f1', label: 'สำรวจบริเวณนี้' },
+      { id: 'act_f2', label: 'เดินทางต่อไปข้างหน้า' },
+      { id: 'act_f3', label: 'หยุดพักและสังเกตการณ์' },
+    ],
+  },
+];
+
+export function getChoiceSkillMeta(skillId = 'investigation') {
+  const key = String(skillId || '').trim();
+  if (SKILL_MAP[key]) {
+    const sk = SKILL_MAP[key];
+    const statMeta = ABILITY_META[sk.stat] || ABILITY_META.INT;
+    return {
+      id: sk.id,
+      kind: 'skill',
+      name: sk.name,
+      th: sk.th,
+      stat: sk.stat,
+      color: statMeta.color,
+    };
+  }
+  const upper = key.toUpperCase();
+  if (STAT_KEYS.includes(upper)) {
+    const statMeta = ABILITY_META[upper];
+    return {
+      id: upper,
+      kind: 'stat',
+      name: upper,
+      th: statMeta.th,
+      stat: upper,
+      color: statMeta.color,
+    };
+  }
+  return {
+    id: 'investigation',
+    kind: 'skill',
+    name: 'Investigation',
+    th: 'การสืบสวนและหาร่องรอย',
+    stat: 'INT',
+    color: ABILITY_META.INT.color,
+  };
+}
+
+export function resolveOutcomeTier(total, dc = 12, highDc = 0) {
+  const score = Number(total) || 0;
+  const baseDc = Math.max(1, Math.min(30, Math.round(Number(dc) || 12)));
+  const topDc = Math.round(Number(highDc) || 0);
+  if (topDc > baseDc && score >= topDc) {
+    return { tier: 'highPass', label: `ผ่านระดับสูง (DC ${topDc})`, passed: true, color: '#FACC15' };
+  }
+  if (score >= baseDc) {
+    return { tier: 'pass', label: `ผ่าน (DC ${baseDc})`, passed: true, color: '#4ADE80' };
+  }
+  return { tier: 'fail', label: `ไม่ผ่าน (DC ${baseDc})`, passed: false, color: '#FB7185' };
+}
+
+function clampText(val, maxLen) {
+  return String(val ?? '').trim().slice(0, maxLen);
+}
+
+export function sanitizeEventTemplateInput(raw = {}, fallbackId = '') {
+  const type = raw?.type === 'action_choice' ? 'action_choice' : 'dice_choice';
+  const selectionMode = raw?.selectionMode === 'single' ? 'single' : 'checklist';
+  const category = EVENT_CATEGORIES.includes(raw?.category) ? raw.category : 'ทั่วไป';
+  const title =
+    clampText(raw?.title, EVENT_CHOICE_LIMITS.MAX_TITLE_LENGTH) ||
+    (type === 'dice_choice' ? 'อีเวนต์ทอยเต๋าใหม่' : 'ชุดตัวเลือกการกระทำ');
+
+  const rawDice = Array.isArray(raw?.diceOptions) ? raw.diceOptions : [];
+  const diceOptions = rawDice
+    .slice(0, EVENT_CHOICE_LIMITS.MAX_OPTIONS)
+    .map((opt, idx) => {
+      const meta = getChoiceSkillMeta(opt?.skillId);
+      const dc = Math.max(1, Math.min(30, Math.round(Number(opt?.dc) || 12)));
+      const parsedHigh = Math.round(Number(opt?.highDc) || 0);
+      const highDc = parsedHigh > dc ? Math.min(35, parsedHigh) : 0;
+      return {
+        id: clampText(opt?.id, 48) || `dopt_${idx + 1}`,
+        skillId: meta.id,
+        contextText: clampText(opt?.contextText, EVENT_CHOICE_LIMITS.MAX_CONTEXT_LENGTH),
+        dc,
+        highDc,
+        outcomes: {
+          failText: clampText(opt?.outcomes?.failText, EVENT_CHOICE_LIMITS.MAX_OUTCOME_LENGTH),
+          passText: clampText(opt?.outcomes?.passText, EVENT_CHOICE_LIMITS.MAX_OUTCOME_LENGTH),
+          highPassText: clampText(opt?.outcomes?.highPassText, EVENT_CHOICE_LIMITS.MAX_OUTCOME_LENGTH),
+        },
+      };
+    })
+    .filter((opt) => Boolean(opt.skillId));
+
+  const rawActions = Array.isArray(raw?.actionOptions) ? raw.actionOptions : [];
+  const actionOptions = rawActions
+    .slice(0, EVENT_CHOICE_LIMITS.MAX_OPTIONS)
+    .map((opt, idx) => ({
+      id: clampText(opt?.id, 48) || `aopt_${idx + 1}`,
+      label: clampText(opt?.label, EVENT_CHOICE_LIMITS.MAX_LABEL_LENGTH),
+    }))
+    .filter((opt) => Boolean(opt.label));
+
+  return {
+    templateId: clampText(raw?.templateId, 64) || fallbackId,
+    title,
+    category,
+    type,
+    sceneIntro: clampText(raw?.sceneIntro, EVENT_CHOICE_LIMITS.MAX_INTRO_LENGTH),
+    selectionMode,
+    diceOptions,
+    actionOptions,
+  };
+}
+
+export { SKILLS_18, STAT_KEYS, ABILITY_META };

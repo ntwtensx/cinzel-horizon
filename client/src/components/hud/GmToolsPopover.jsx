@@ -9,6 +9,7 @@ import {
   Layers,
   Paintbrush,
   ScrollText,
+  Sparkles,
   ShieldCheck,
   ShieldOff,
   Swords,
@@ -54,6 +55,9 @@ export default function GmToolsPopover({
   onOpenNarratorDialogue,
   onOpenHandoutManager,
   hasActiveHandout = false,
+  onOpenEventLibrary,
+  eventTemplateCount = 0,
+  hasActiveEventChoice = false,
   onOpenMasterBag,
   onOpenItemForge,
   sceneCount = 1,
@@ -350,6 +354,47 @@ export default function GmToolsPopover({
                     <span>{hasActiveHandout ? 'กำลังฉายภาพ' : 'ฉายภาพ'}</span>
                   </button>
                 </div>
+
+                <MenuDivider />
+
+                {/* คลังอีเวนต์และตัวเลือก (Choice & Dice + Action Choice) */}
+                <button
+                  type="button"
+                  className="btn-ghost"
+                  onClick={() => {
+                    onClose();
+                    onOpenEventLibrary?.();
+                  }}
+                  style={{
+                    minHeight: 38,
+                    padding: '7px 10px',
+                    fontSize: '0.75rem',
+                    fontWeight: 700,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'space-between',
+                    gap: 6,
+                    color: hasActiveEventChoice ? '#BAE6FD' : '#E9D5FF',
+                    borderColor: hasActiveEventChoice ? '#38BDF8' : 'rgba(192, 132, 252, 0.48)',
+                    background: hasActiveEventChoice ? 'rgba(56, 189, 248, 0.18)' : 'rgba(192, 132, 252, 0.13)',
+                  }}
+                >
+                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                    <Sparkles size={14} color={hasActiveEventChoice ? '#38BDF8' : '#C084FC'} />
+                    <span>คลังอีเวนต์และตัวเลือก</span>
+                  </span>
+                  <span
+                    className="badge-pill font-display"
+                    style={{
+                      padding: '1px 7px',
+                      fontSize: '0.64rem',
+                      color: hasActiveEventChoice ? '#7DD3FC' : '#D8B4FE',
+                      borderColor: hasActiveEventChoice ? '#38BDF8' : 'rgba(192, 132, 252, 0.45)',
+                    }}
+                  >
+                    {hasActiveEventChoice ? 'กำลังเปิด' : `${eventTemplateCount} แบบ`}
+                  </span>
+                </button>
 
                 <MenuDivider />
 
