@@ -172,6 +172,7 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
   const accent = isPrivate ? '#E2E8F0' : dialogue?.speakerColor || '#F2C679';
   const showPortrait = !isPrivate && !dialogue?.hidePortrait;
   const privateTierStars = isPrivate ? resolvePrivateTierStars(dialogue) : null;
+  const isPlayerSpeech = Boolean(isPrivate && dialogue?.isPlayerSpeech);
   const displayedText = isComplete ? fullText : graphemes.slice(0, visibleChars).join('');
   const remainingText = isComplete ? '' : graphemes.slice(visibleChars).join('');
 
@@ -279,6 +280,22 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
               <div className="dialogue-content-col">
                 <div className="dialogue-header-row">
                   <div className="dialogue-speaker-meta">
+                    {isPlayerSpeech && (
+                      <span
+                        className="badge-pill"
+                        style={{
+                          padding: '1px 8px',
+                          fontSize: '0.68rem',
+                          fontWeight: 800,
+                          alignSelf: 'center',
+                          color: '#F8FAFC',
+                          borderColor: 'rgba(226, 232, 240, 0.44)',
+                          background: 'rgba(241, 245, 249, 0.16)',
+                        }}
+                      >
+                        𖥔บทของคุณ
+                      </span>
+                    )}
                     <span className="dialogue-speaker-name" style={{ color: accent }}>
                       {dialogue.speakerName}
                     </span>
@@ -370,9 +387,12 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                   onClick={handleTextBoxClick}
                   className="dialogue-text-box"
                   style={{
-                    fontStyle: dialogue.isNarrator ? 'italic' : 'normal',
+                    fontStyle: isPlayerSpeech ? 'normal' : dialogue.isNarrator ? 'italic' : 'normal',
                     cursor: !isComplete && canControl ? 'pointer' : 'text',
                     '--dialogue-accent': accent,
+                    borderLeft: isPlayerSpeech ? '3px solid rgba(226, 232, 240, 0.58)' : undefined,
+                    paddingLeft: isPlayerSpeech ? 11 : undefined,
+                    marginTop: isPlayerSpeech ? 2 : undefined,
                   }}
                 >
                   <span className={!isComplete && visibleChars > 0 ? 'dialogue-typed-text is-typing' : 'dialogue-typed-text'}>
@@ -418,8 +438,16 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                         <ChevronLeft size={14} /> ย้อนกลับ
                       </button>
                     )}
-                    <span style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
-                      ผลลัพธ์เฉพาะตัวละครของคุณ{dialogue.rollBreakdown ? ` · ${dialogue.rollBreakdown}` : ''}
+                    <span
+                      style={{
+                        fontSize: isPlayerSpeech ? '0.72rem' : '0.7rem',
+                        fontWeight: isPlayerSpeech ? 700 : 400,
+                        color: isPlayerSpeech ? '#E2E8F0' : 'var(--text-muted)',
+                      }}
+                    >
+                      {isPlayerSpeech
+                        ? `🎙️ คุณต้องพูดหรือกระทำตามบทเนื้อหานี้${dialogue.rollBreakdown ? ` · ${dialogue.rollBreakdown}` : ''}`
+                        : `ผลลัพธ์เฉพาะตัวละครของคุณ${dialogue.rollBreakdown ? ` · ${dialogue.rollBreakdown}` : ''}`}
                     </span>
                   </div>
                   <button
@@ -442,7 +470,7 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                         <ChevronRight size={15} />
                       </>
                     ) : (
-                      <span>ปิดข้อความ</span>
+                      <span>{isPlayerSpeech ? 'พูดจบแล้ว' : 'ปิดข้อความ'}</span>
                     )}
                   </button>
                 </>

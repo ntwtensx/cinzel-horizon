@@ -1233,18 +1233,24 @@ export function registerCrewpointSocket(io, socket) {
         }
 
         if (res.shouldSendPlayerVn) {
+          const isPlayerSpeech = Boolean(res.gmScript);
           const lines = parseDialogueScript(res.narrativeText);
           socket.emit(EVENT_CHOICE_EVENTS.PRIVATE_DIALOGUE, {
             id: `cp_vn_${crypto.randomUUID()}`,
             isPrivate: true,
-            isNarrator: true,
+            isPlayerSpeech,
+            isNarrator: !isPlayerSpeech,
             crewpointReturnId: cp.id,
-            speakerName: res.skillMeta
-              ? `${cp.title} · ${res.skillMeta.name}`
-              : `${cp.title}`,
-            speakerTitle: res.rollResult
-              ? `${actorName} ทอยได้ ${res.rollResult.total}`
-              : choice.label,
+            speakerName: isPlayerSpeech
+              ? actorName
+              : res.skillMeta
+                ? `${cp.title} · ${res.skillMeta.name}`
+                : `${cp.title}`,
+            speakerTitle: isPlayerSpeech
+              ? cp.title
+              : res.rollResult
+                ? `${actorName} ทอยได้ ${res.rollResult.total}`
+                : choice.label,
             hidePortrait: true,
             speakerIcon: '',
             speakerColor: '#E2E8F0',
