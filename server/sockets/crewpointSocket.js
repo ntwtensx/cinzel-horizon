@@ -1245,9 +1245,11 @@ export function registerCrewpointSocket(io, socket) {
             speakerTitle: res.rollResult
               ? `${actorName} ทอยได้ ${res.rollResult.total}`
               : choice.label,
-            speakerIcon: res.rollResult ? (res.passed ? '✦' : '❖') : '✨',
-            speakerColor: res.tierInfo?.color || '#FACC15',
-            privateBadge: res.tierInfo?.label || choice.label,
+            hidePortrait: true,
+            speakerIcon: '',
+            speakerColor: '#E2E8F0',
+            tier: res.tierInfo?.tier || '',
+            privateBadge: '',
             privateContext: rewardNotes.join('  ·  '),
             rollBreakdown: res.rollResult ? `${res.rollResult.formula} → ${res.rollResult.breakdown}` : '',
             lines: lines.length > 0 ? lines : [res.narrativeText],

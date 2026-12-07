@@ -37,6 +37,25 @@ function splitGraphemes(text) {
   return Array.from(text);
 }
 
+// แปลงระดับผลทอยลูกเต๋าเป็นจำนวนดาวแบบเป็นกลาง (ไม่แสดงข้อความ 10-... หรือสีตามระดับ)
+function resolvePrivateTierStars(dialogue) {
+  if (!dialogue) return null;
+  const tier = String(dialogue.tier || '').trim();
+  if (tier === 'exceptional') return { filled: 3, total: 3 };
+  if (tier === 'highPass') return { filled: 2, total: 3 };
+  if (tier === 'pass') return { filled: 1, total: 3 };
+  if (tier === 'fail') return { filled: 0, total: 3 };
+
+  // รองรับข้อความจากระบบ Event Choice เดิมที่ส่งมาเป็น privateBadge
+  const badge = String(dialogue.privateBadge || '').trim();
+  if (!badge) return null;
+  if (/18\+|ยอดเยี่ยม/.test(badge)) return { filled: 3, total: 3 };
+  if (/14[-–]17|ระดับสูง/.test(badge)) return { filled: 2, total: 3 };
+  if (/10[-–]13|ขั้นต้น/.test(badge)) return { filled: 1, total: 3 };
+  if (/<\s*10|ล้มเหลว/.test(badge)) return { filled: 0, total: 3 };
+  return null;
+}
+
 function hasBlockingModalOpen() {
   if (typeof document === 'undefined') return false;
   return Boolean(document.querySelector('[data-modal-layer="true"], .sheet-backdrop'));
@@ -150,7 +169,9 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
 
   if (typeof document === 'undefined') return null;
 
-  const accent = dialogue?.speakerColor || '#F2C679';
+  const accent = isPrivate ? '#E2E8F0' : dialogue?.speakerColor || '#F2C679';
+  const showPortrait = !isPrivate && !dialogue?.hidePortrait;
+  const privateTierStars = isPrivate ? resolvePrivateTierStars(dialogue) : null;
   const displayedText = isComplete ? fullText : graphemes.slice(0, visibleChars).join('');
   const remainingText = isComplete ? '' : graphemes.slice(visibleChars).join('');
 
@@ -224,32 +245,36 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
             transition={{ duration: 0.2, ease: 'easeOut' }}
             className="glass-panel hud-interactive dialogue-card"
             style={{
-              borderColor: `${accent}88`,
-              boxShadow: `0 18px 50px rgba(0, 0, 0, 0.78), 0 0 28px ${accent}28`,
+              borderColor: isPrivate ? 'rgba(226, 232, 240, 0.34)' : `${accent}88`,
+              boxShadow: isPrivate
+                ? '0 18px 50px rgba(0, 0, 0, 0.74), 0 0 22px rgba(226, 232, 240, 0.1)'
+                : `0 18px 50px rgba(0, 0, 0, 0.78), 0 0 28px ${accent}28`,
             }}
           >
             {/* เนื้อหาหลัก: Portrait ด้านซ้าย + ชื่อ & กล่องข้อความ Scroll ได้ */}
             <div className="dialogue-body-row">
-              <div
-                className="dialogue-portrait"
-                style={{
-                  borderRadius: dialogue.isNarrator ? 12 : '50%',
-                  background: `radial-gradient(circle at 35% 30%, ${accent}48, #121524)`,
-                  border: `2px solid ${accent}`,
-                  boxShadow: `0 0 16px ${accent}44`,
-                }}
-              >
-                {!dialogue.isNarrator && dialogue.speakerAvatar && !avatarFailed ? (
-                  <img
-                    src={dialogue.speakerAvatar}
-                    alt={dialogue.speakerName}
-                    onError={() => setAvatarFailed(true)}
-                    style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
-                  />
-                ) : (
-                  <span>{dialogue.speakerIcon || (dialogue.isNarrator ? '📜' : '💬')}</span>
-                )}
-              </div>
+              {showPortrait && (
+                <div
+                  className="dialogue-portrait"
+                  style={{
+                    borderRadius: dialogue.isNarrator ? 12 : '50%',
+                    background: `radial-gradient(circle at 35% 30%, ${accent}48, #121524)`,
+                    border: `2px solid ${accent}`,
+                    boxShadow: `0 0 16px ${accent}44`,
+                  }}
+                >
+                  {!dialogue.isNarrator && dialogue.speakerAvatar && !avatarFailed ? (
+                    <img
+                      src={dialogue.speakerAvatar}
+                      alt={dialogue.speakerName}
+                      onError={() => setAvatarFailed(true)}
+                      style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+                    />
+                  ) : (
+                    <span>{dialogue.speakerIcon || (dialogue.isNarrator ? '📜' : '💬')}</span>
+                  )}
+                </div>
+              )}
 
               <div className="dialogue-content-col">
                 <div className="dialogue-header-row">
@@ -274,19 +299,31 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                         บรรยายเนื้อเรื่อง
                       </span>
                     )}
-                    {isPrivate && dialogue.privateBadge && (
+                    {isPrivate && privateTierStars && (
                       <span
                         className="badge-pill"
+                        aria-label={`ระดับ ${privateTierStars.filled} จาก ${privateTierStars.total} ดาว`}
                         style={{
-                          padding: '1px 7px',
-                          fontSize: '0.62rem',
-                          fontWeight: 800,
-                          color: accent,
-                          borderColor: `${accent}66`,
-                          background: `${accent}1F`,
+                          padding: '1px 8px',
+                          fontSize: '0.68rem',
+                          letterSpacing: '0.08em',
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 1,
+                          borderColor: 'rgba(226, 232, 240, 0.28)',
+                          background: 'rgba(226, 232, 240, 0.08)',
                         }}
                       >
-                        {dialogue.privateBadge}
+                        {Array.from({ length: privateTierStars.total }).map((_, idx) => (
+                          <span
+                            key={idx}
+                            style={{
+                              color: idx < privateTierStars.filled ? '#F8FAFC' : 'rgba(148, 163, 184, 0.38)',
+                            }}
+                          >
+                            {idx < privateTierStars.filled ? '★' : '☆'}
+                          </span>
+                        ))}
                       </span>
                     )}
                   </div>
@@ -387,8 +424,13 @@ export default function DialogueOverlay({ isGM = false, roomCode = '' }) {
                   </div>
                   <button
                     type="button"
-                    className="btn-gold dialogue-advance-btn"
+                    className="btn-ghost dialogue-advance-btn"
                     onClick={handleGmAdvance}
+                    style={{
+                      background: 'rgba(241, 245, 249, 0.16)',
+                      borderColor: 'rgba(226, 232, 240, 0.42)',
+                      color: '#F8FAFC',
+                    }}
                   >
                     {!isComplete ? (
                       <>

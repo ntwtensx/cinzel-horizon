@@ -8,7 +8,7 @@ export const elysia = {
   icon: '🌟',
   avatar: '/avatars/elysia.png',
   color: '#6675ca',
-  palette: ['#3BAD82', '#EAB37B', '#1D2A43'],
+  palette: ['#3BAD82', '#EAB37B', '#5f4c75'],
   primaryStats: ['INT', 'WIS'],
 
   race: {
